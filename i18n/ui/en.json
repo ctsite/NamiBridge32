@@ -1566,5 +1566,9 @@
   "ci.keys": "Keys on the wall",
   "ci.link": "The link {name} joins this key with a lamp on it. Switching that lamp off by itself switches the key off as well.",
   "fk.radio": "Radio firmware",
-  "tr.map": "Show on the Map"
+  "tr.map": "Show on the Map",
+  "sup.hd": "Support NamiBridge32",
+  "sup.boba": "Buy Me a Boba",
+  "sup.paypal": "Tip with PayPal",
+  "sup.note": "NamiBridge32 is free and open source. Your support helps test more devices. A boba can be paid by card, without a PayPal account."
 }

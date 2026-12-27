@@ -35,7 +35,7 @@ async function mock(scenario) {
   const p = spawn('python3', [join(ROOT, 'tools/mock_server.py'), '--still', '--port', port, '--scenario', scenario || 'mode=normal,admin=declined'], {stdio: 'ignore'});
   const base = 'http://127.0.0.1:' + port;
   for (let i = 0; ; i++) {
-    try { if ((await fetch(base + '/')).ok) break; } catch (e) { if (i > 100) throw e; }
+    try { if ((await fetch(base + '/')).ok) break; } catch (e) { if (i > 400) throw e; } // many start at once
     await sleep(80);
   }
   const api = async (method, path, body) => (await fetch(base + path, {method, headers: {'X-Nami': '1'}, body: body && JSON.stringify(body)})).json();
@@ -3185,6 +3185,37 @@ const FLOWS = {
     await p.until(`document.querySelector('.sheet')?.innerText.includes('x.bin')`, 'it asks first');
     await p.tapNow('Update');
     await p.until(`location.hash==='#zigbee' && !!document.querySelector('[role=alert]')`, 'and says there what came of it');
+  },
+  // The ways to support the project, the same as on GitHub and the website.
+  async support(p, m) {
+    const want = [...readFileSync(join(ROOT, '.github/FUNDING.yml'), 'utf8').matchAll(/^ {2}- (\S+)$/gm)].map(x => x[1]);
+    ok(want.length === 2, 'two of them', want);
+    const at = `[...document.querySelectorAll('.sup a')]`;
+    for (const [lang, width, dark] of [['en', 390, false], ['zh-Hant', 390, true], ['en', 320, true], ['zh-Hant', 320, false]]) {
+      await Promise.all([p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true}), p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]})]);
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + width + '#fw');
+      await p.until(`${at}.length===2`, `${lang} ${width}: at the end of the Firmware page`);
+      const r = await p.run(`${at}.map(e=>{const b=e.getBoundingClientRect(),i=e.querySelector('svg').getBoundingClientRect();return {href:e.getAttribute('href'),target:e.target,rel:e.rel,text:e.innerText.trim(),high:b.height,left:b.left,right:b.right,top:b.top,pic:i.width>=24&&i.right<=b.right&&i.left>=b.left,mute:e.querySelector('svg').getAttribute('aria-hidden')}})`);
+      ok(JSON.stringify(r.map(x => x.href)) === JSON.stringify(want), `${lang}: the addresses`, r);
+      ok(r.every(x => x.target === '_blank' && /noopener/.test(x.rel) && /noreferrer/.test(x.rel)), `${lang}: in a new tab that isn't told where from`, r);
+      ok(r.every(x => x.text && x.pic && x.mute === 'true' && x.high >= 44 && x.left >= 0 && x.right <= width), `${lang} ${width}: a picture and a text on each, large to touch`, r);
+      ok(r[0].top === r[1].top ? r[0].right < r[1].left : r[0].left === r[1].left, `${lang} ${width}: beside or below each other`, r);
+      ok(width < 390 || r[0].top === r[1].top, `${lang} ${width}: beside each other`, r);
+      ok(await p.run(`!!(document.getElementById('fw-only').compareDocumentPosition(document.querySelector('.sup'))&4)&&!document.querySelector('.sup~.card,.sup~.hd')`), `${lang}: after everything about firmware`);
+      ok(await p.run(`!performance.getEntriesByType('resource').some(x=>!x.name.startsWith(location.origin))`), `${lang}: nothing is loaded from elsewhere`);
+      await p.run(`document.querySelector('.sup').scrollIntoView({block:'center'})`);
+      await sleep(300);
+      if (SHOTS) await p.shot(join(SHOTS, `support-${lang}-${width}.png`));
+    }
+    // By the hotspot there is no internet to follow them with.
+    const spot = await mock('mode=normal,admin=declined,via=hotspot');
+    try {
+      await p.open(spot.base + '/#fw');
+      await p.until(`document.querySelectorAll('#app h1').length>0`, 'by the hotspot');
+      await sleep(400);
+      ok(!await p.run(`document.querySelector('.sup')`), 'not by the hotspot');
+    } finally { spot.stop(); }
   },
   // Every screen at the narrowest width in both languages: nothing wider
   // than the screen, no control without a name, no key instead of a text.

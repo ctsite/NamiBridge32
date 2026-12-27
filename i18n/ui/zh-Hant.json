@@ -1531,5 +1531,9 @@
   "ci.keys": "牆上的按鍵",
   "ci.link": "「{name}」把這個按鍵和接在上面的燈連在一起，單獨關掉那盞燈時，按鍵也會跟著關。",
   "fk.radio": "無線模組韌體",
-  "tr.map": "在網路圖上看"
+  "tr.map": "在網路圖上看",
+  "sup.hd": "支持 NamiBridge32",
+  "sup.boba": "請我喝珍奶",
+  "sup.paypal": "用 PayPal 贊助",
+  "sup.note": "NamiBridge32 是免費的開源專案，你的支持能幫助測試更多裝置。珍奶可以直接刷卡，不需要 PayPal 帳號。"
 }
