@@ -2770,6 +2770,8 @@ def run(name):
             check(not stood, "it goes on while files are written", stood)
             held = sorted(set(re.findall(r"(\S+) was opened with the lock held", log)))
             check(not held, "nobody waits for a file with the bridge's lock", held)
+            raised = re.findall(r"went on at priority \d+", log)
+            check(not raised, "files are written behind the bridge's task, never beside it", len(raised), raised[:1])
         except Exception as e:  # noqa: BLE001
             check(False, "the test ran to its end:", "".join(traceback.format_exception(e)))
         finally:

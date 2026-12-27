@@ -501,6 +501,9 @@ static void save_devices(void)
 {
     // The bridge's task and a restart may both want to.
     xSemaphoreTake(s.save_lock, portMAX_DELAY);
+#if CONFIG_NB_BOARD_EMULATOR
+    const UBaseType_t own = uxTaskPriorityGet(NULL);
+#endif
 #ifdef USE_BLUETOOTH_KEYS
     if (!s.erased) {
         keys_save();
@@ -514,6 +517,11 @@ static void save_devices(void)
     if (!s.off) {
         ok = save_list(DEVICES_FILE, zigbee_at) && ok;
     }
+#if CONFIG_NB_BOARD_EMULATOR
+    if (uxTaskPriorityGet(NULL) != own) { // the tests look for this
+        ESP_LOGW(TAG, "The files went on at priority %u", (unsigned)uxTaskPriorityGet(NULL));
+    }
+#endif
     xSemaphoreGive(s.save_lock);
     if (!ok) {
         lock();
@@ -1300,7 +1308,12 @@ bool bridge_zigbee_on(void)
 
 esp_err_t nb_bridge_start(void)
 {
-    s.save_lock = xSemaphoreCreateMutex();
+    // Not a mutex: whoever writes takes the lock as well, inherits this task's
+    // priority there, and would keep it until everything is written.
+    s.save_lock = xSemaphoreCreateBinary();
+    if (s.save_lock) {
+        xSemaphoreGive(s.save_lock);
+    }
     s.lock = xSemaphoreCreateMutex();
     if (!s.lock || !s.save_lock) {
         return ESP_ERR_NO_MEM;

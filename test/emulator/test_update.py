@@ -22,6 +22,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -435,6 +436,8 @@ def daily(work, tasmota):
         check(r.status < 300 and not d["session"] and "update" not in d and h is None, "a stranger isn't told", r.status, d, h)
         d, h = told("info", cookie)
         check(d["session"] and d["update"] == h == "9.3.0", "who is signed in is", d, h)
+        raised = re.findall(r"went on at priority \d+", b.console())
+        check(not raised, "it looks behind everything else", len(raised), raised[:1])
     except (TimeoutError, ApiError, OSError) as e:
         check(False, "daily: to the end", repr(e), b.console()[-1500:])
     finally:

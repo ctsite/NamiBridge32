@@ -1001,7 +1001,11 @@ static esp_err_t check(cJSON **result)
 #define LOOK_LATER (10 * MINUTE_US)     // it isn't the moment
 #endif
 
-static SemaphoreHandle_t s_one;         // one check at a time: TLS takes some 40 KB
+// One check at a time: TLS takes some 40 KB. Not a mutex: FreeRTOS takes the
+// priority a task has inherited back only once it holds no mutex at all, so
+// with one held throughout, the whole check went on at the network's and the
+// bridge's task stood still for 3 seconds.
+static SemaphoreHandle_t s_one;
 static esp_timer_handle_t s_look;
 static bool (*s_idle)(void);
 
@@ -1023,7 +1027,15 @@ esp_err_t nb_ota_check(cJSON **result)
     if (s_one) {
         xSemaphoreTake(s_one, portMAX_DELAY);
     }
+#if CONFIG_NB_BOARD_EMULATOR
+    const UBaseType_t own = uxTaskPriorityGet(NULL);
+#endif
     const esp_err_t err = check(result);
+#if CONFIG_NB_BOARD_EMULATOR
+    if (uxTaskPriorityGet(NULL) != own) { // the tests look for this
+        ESP_LOGW(TAG, "The check went on at priority %u", (unsigned)uxTaskPriorityGet(NULL));
+    }
+#endif
     if (s_one) {
         xSemaphoreGive(s_one);
     }
@@ -1078,7 +1090,10 @@ static void look(void *arg)
 
 static void look_start(void)
 {
-    s_one = xSemaphoreCreateMutex();
+    s_one = xSemaphoreCreateBinary();
+    if (s_one) {
+        xSemaphoreGive(s_one);
+    }
     const esp_timer_create_args_t t = {.callback = look, .name = "nb_ota_look"};
     if (s_one && esp_timer_create(&t, &s_look) == ESP_OK) {
         look_in(LOOK_FIRST);
