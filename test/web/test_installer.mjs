@@ -185,6 +185,12 @@ const log = (tag, text) => `I (1234) ${tag}: ${text}\r\n`;
 // The dialog for a file is the browser's; the page gets the file from here.
 const PICK = `(async()=>{const c=HTMLInputElement.prototype.click;HTMLInputElement.prototype.click=function(){if(this.type!=='file')return c.call(this);const [k,n]=fake.file;fetch('/made/'+k).then(r=>r.arrayBuffer()).then(b=>{const t=new DataTransfer();t.items.add(new File([b],n));this.files=t.files;this.dispatchEvent(new Event('change'))})}})()`;
 
+// The sister projects end the last screen, each in the language of this page.
+async function kin(p, l) {
+  const r = await p.run(`[...document.querySelector('.scr').lastElementChild.querySelectorAll('a')].map(a=>a.href).join()`);
+  ok(r === ['kazebridge32', 'zigrouter'].map(s => `https://${s}.ctsite.cc/${l === 'zh' ? 'zh-TW/' : ''}`).join(), 'the sister projects at the very end', r);
+}
+
 const FLOWS = {
   // Out of Tasmota, with a backup and without.
   async net(b) {
@@ -213,7 +219,7 @@ const FLOWS = {
       await p.has(`python3 tasmota_backup.py install old-bridge 192.168.7.9 ${f.boards.zbbpro.image.file}`);
       await p.act('disc', 'page'); await p.until(`!!document.querySelector('a[href="http://192.168.7.9/"]')`); ok(!await p.run(`!!document.querySelector('a[href$="/up"]')`), 'not the page that Tasmota shows to its own only'); await p.sound('put'); await p.pic(n + '4-put');
       await p.act('nav', '#zbbpro/open'); await p.until(`!!document.querySelector('a[href="http://192.168.7.9/#move"]')`, 'where the devices move in');
-      await p.act('disc', 'lost'); await p.sound('open'); await p.pic(n + '5-open');
+      await p.act('disc', 'lost'); await kin(p, l); await p.sound('open'); await p.pic(n + '5-open');
       ok(await p.run(`[...document.querySelectorAll('a[target=_blank]')].every(a=>a.rel.includes('noopener'))`), 'links that open elsewhere');
       // The browser's own Back.
       await p.run('history.back()'); await p.until(`location.hash==='#zbbpro/put'`); await p.act('back'); await p.until(`location.hash==='#zbbpro/save'&&!!document.getElementById('host')`);
@@ -271,7 +277,7 @@ const FLOWS = {
       await p.run('fake.port.replug()'); await p.until(`!document.querySelector('.alert')||!/unplugged|拔掉了/.test(document.querySelector('.alert').innerText)`);
       await p.until('fake.port.is'); await p.run(`fake.port.rx(${JSON.stringify(log('boot', `NamiBridge32 ${VERSION} on ESP32-D0WD, start 1, restart reason power`))})`);
       await p.has(l === 'en' ? `NamiBridge32 ${VERSION} Runs` : `NamiBridge32 ${VERSION} 已啟動`);
-      await p.run(`fake.port.rx(${JSON.stringify(log('net', 'Setup hotspot NamiBridge32-BEEF is on'))})`); await p.has('NamiBridge32-BEEF'); await p.sound('done'); await p.pic(n + '10-done');
+      await p.run(`fake.port.rx(${JSON.stringify(log('net', 'Setup hotspot NamiBridge32-BEEF is on'))})`); await p.has('NamiBridge32-BEEF'); await kin(p, l); await p.sound('done'); await p.pic(n + '10-done');
       await p.run(`fake.port.rx(${JSON.stringify(log('net', 'Connected to "x", address 8.8.8.8') + log('net', 'Address 192.168.7.300.1.2') + log('net', 'Address 10.1'))})`); await sleep(100);
       ok(!await p.run(`!!document.querySelector('a[href^="http://"]')`), 'only an address at home becomes a link');
       await p.run(`fake.port.rx(${JSON.stringify(log('eth', 'Address 192.168.7.20; preferred over Wi-Fi'))})`); await p.until(`!!document.querySelector('a[href="http://192.168.7.20/"]')`);

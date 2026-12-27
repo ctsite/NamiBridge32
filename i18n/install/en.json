@@ -29,6 +29,7 @@
   "step.run": "Start",
   "step.undoing": "Write Back",
   "another": "Install Another Bridge",
+  "sisters": "Got an air conditioner or an older ZBBridge too? By the same author: KazeBridge32 adds HomeKit or Matter to compatible air conditioners with an ESP32, and ZigRouter turns the ZBBridge without the P into a Zigbee router.",
   "u.mb": "{n} MB",
 
   "sv.title": "Save the Old Bridge First",

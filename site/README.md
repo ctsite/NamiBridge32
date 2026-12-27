@@ -10,6 +10,7 @@ The project's website, published with GitHub Pages at <https://namibridge32.ctsi
 | `assets/site.css`, `assets/site.js`, `assets/icon.svg` | Look, the keys of the drawing, the mark | By hand |
 | `assets/demo.js` | The demo's bridge, which runs in the browser | By hand |
 | `assets/boba.png` | The picture on the button of Buy Me a Coffee | By hand |
+| `assets/family/` | The marks of the two sister projects, from their repositories | By hand |
 | `assets/img/` | The bridge's own page with a made-up home | `node tools/site_images.mjs --shots`, after the page changed |
 | `assets/og-*.jpg` | The pictures shown with a link | `node tools/site_images.mjs --og`, after a new headline or drawing |
 | `assets/font/` | Zen Antique with only the characters of the headlines, and its licence (OFL) | `node tools/site_images.mjs --font`, after a new headline |

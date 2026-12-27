@@ -21,6 +21,10 @@
 .wires .press.off { fill: var(--card); stroke: var(--mute); stroke-width: 2; stroke-opacity: 1; stroke-dasharray: 1 5; stroke-linecap: round; }
 @keyframes letgo { from { transform: none; } to { transform: translateX(-9px); } }
 
+/* The other projects, apart from what there is still to do. */
+.sis { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--sep); }
+.sis a { font-weight: 600; }
+
 ol.steps li > .tx { flex: 1; min-width: 0; }
 ol.steps .b { margin-top: 10px; }
 ol.steps .code { margin-top: 8px; }

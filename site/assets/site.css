@@ -141,6 +141,11 @@ p+.grid{margin-top:1.8em}
 .docs li{padding:7px 0;break-inside:avoid;display:grid;grid-template-columns:minmax(0,12.5em) minmax(0,1fr);gap:0 16px}
 .docs a{font-weight:600}
 .docs span{color:var(--soft)}
+/* the author's other projects: what each is for is louder than its name */
+.family h3{display:flex;align-items:center;gap:12px;font-size:17px;margin:4px 0 12px}
+.family img{border-radius:9px}
+.family .for{font-size:20px;line-height:1.4;font-weight:650;color:var(--ink);margin-bottom:.35em;text-wrap:balance}
+.go{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .last{padding-bottom:clamp(40px,6vw,72px)}
 .last .act{margin-top:.4em}
 

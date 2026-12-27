@@ -196,6 +196,11 @@ class Page:
         src = self.asset(n + ("-dark.webp" if dark_only else "-light.webp"))
         return f'<picture class="shot {cls}">{light}<img src="{src}" width="{w}" height="{h}" loading="lazy" decoding="async" alt="{esc(alt)}"></picture>'
 
+    def sister(self, name, for_, text, url, go):
+        """One of the author's other projects, with its own mark."""
+        return (f'    <div><h3><img src="{self.asset(f"family/{name.lower()}.svg")}" alt="" width="40" height="40" loading="lazy">{esc(name)}</h3>'
+                f'<p class="for">{words(for_)}</p><p>{words(text)}</p><p><a class="go" href="{url}">{esc(go)}</a></p></div>')
+
     def hero_art(self):
         t = self.t
         s = (SITE / "parts/hero.svg").read_text("utf8")
@@ -327,6 +332,14 @@ class Page:
   <ul class="docs">
 {chr(10).join(f'    <li><a href="{doc}{f}">{esc(a)}</a> <span>{esc(b)}</span></li>' for f, a, b in t['docs'])}
   </ul>
+</section>
+
+<section class="wrap" id="family" aria-labelledby="family-h">
+  {h2('family_h2', 'family')}
+  <p>{T('family_p')}</p>
+  <div class="grid family">
+{chr(10).join(self.sister(*x) for x in t['family'])}
+  </div>
 </section>
 
 <section class="wrap two last" id="support" aria-labelledby="support-h">

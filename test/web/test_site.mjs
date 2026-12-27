@@ -114,6 +114,8 @@ try {
         foreign:performance.getEntriesByType('resource').map(e=>e.name).filter(u=>!u.startsWith(location.origin)),
         mast:document.querySelector('.mast').offsetHeight,links:[...document.querySelectorAll('a')].map(a=>({href:a.href,text:a.textContent.trim(),h:seen(a)?a.getBoundingClientRect().height:99,btn:a.matches('.btn,nav a')})),
         gh:(g=>({href:g.href,right:Math.round(W-g.getBoundingClientRect().right),last:g===[...document.querySelectorAll('.mast a')].at(-1),say:g.getAttribute('aria-label')}))(document.querySelector('.mast .gh')),
+        kin:[...document.querySelectorAll('#family .grid>div')].map(d=>({name:d.querySelector('h3').textContent,img:d.querySelector('img').currentSrc,href:[...d.querySelectorAll('a')].map(a=>a.href).join(),h:d.querySelector('a').getBoundingClientRect().height,top:d.getBoundingClientRect().top})),
+        late:[...document.querySelectorAll('main>section')].slice(-3).map(s=>s.id).join(),
         pay:[...document.querySelectorAll('#support a')].map(a=>a.href),low:document.getElementById('support')===document.querySelector('main').lastElementChild,phone:document.querySelector('.phone').offsetHeight,demo:document.querySelector('#demo a.btn').href,
         over:${width > 820}&&end>art.top+art.height*.8?1:0,font:document.fonts.check('20px "Nami Title"')}})()`);
       ok(r.mast < 90 && !r.over, `${name}: the top runs into itself (${r.mast} px, ${r.over})`);
@@ -127,6 +129,8 @@ try {
       ok(r.font, `${name}: the headline font`);
       ok(r.gh.href === 'https://github.com/ctsite/NamiBridge32' && r.gh.last && r.gh.say.includes('GitHub') && r.gh.right <= Math.max(24, (width - 1120) / 2 + 1), `${name}: the project at the upper right ${JSON.stringify(r.gh)}`);
       ok(r.low && PAY.every(u => r.pay.some(a => a.startsWith(u))), `${name}: ways to support it at the end: ${r.pay}`);
+      ok(r.late === 'docs,family,support' && r.kin.map(k => k.href).join() === ['kazebridge32', 'zigrouter'].map(s => `https://${s}.ctsite.cc/${dir}`).join()
+        && r.kin.every(k => k.img.includes(`/family/${k.name.toLowerCase()}.svg`) && k.h >= 44) && (r.kin[0].top === r.kin[1].top) === (width > 820), `${name}: the sister projects after everything else ${r.late} ${JSON.stringify(r.kin)}`);
       ok(r.demo === `${HOST}/none/demo/?l=${code}` && (r.phone > 0) === (width > 820), `${name}: the demo ${r.demo}, ${r.phone} px`);
       ok(r.links.every(l => l.text && (!l.btn || l.h >= 44)), `${name}: a link without words, or a small button`);
       if (width === 320) await leads(r.links.map(l => l.href), name);

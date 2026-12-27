@@ -105,6 +105,12 @@
       ["firmware-update.md", "Updates", "how they go in, and what protects them"]
     ],
     "docs_note": "",
+    "family_h2": "Other devices at home?",
+    "family_p": "NamiBridge32 has two sister projects by the same author, free and open source like this one.",
+    "family": [
+      ["KazeBridge32", "Air conditioners and fans in HomeKit or Matter", "Firmware that adds HomeKit or Matter to compatible Daikin, Mitsubishi, Panasonic and Hitachi air conditioners and Dyson fans. Their own app and remote go on working. It needs an ESP32 of its own and doesn’t run on a Zigbee bridge.", "https://kazebridge32.ctsite.cc/", "Visit the KazeBridge32 site"],
+      ["ZigRouter", "For Zigbee devices that keep dropping off", "Firmware that turns a Sonoff ZBBridge into a Zigbee router: plugged in halfway, it passes messages on for the devices around it. It is for the older ZBBridge, without the P, and works beside NamiBridge32.", "https://zigrouter.ctsite.cc/", "Visit the ZigRouter site"]
+    ],
     "support_h2": "Support the project",
     "support_p": "NamiBridge32 is free. If it runs your home, you can help pay for the next board to test it on.",
     "support_boba": "Buy me a boba",
@@ -114,7 +120,7 @@
     "foot_releases": "Releases",
     "foot_issues": "Report a problem",
     "foot_notices": "Third-party notices",
-    "tm": "NamiBridge32 isn’t connected with Sonoff, ITead, SMLIGHT, Xiaomi, Tuya or Tasmota.",
+    "tm": "NamiBridge32 isn’t connected with Sonoff, ITead, SMLIGHT, Xiaomi, Tuya, Tasmota or the other makers named here.",
 
     "in_title": "Install NamiBridge32",
     "in_h1": "There is no release yet",
@@ -239,6 +245,12 @@
       ["firmware-update.md", "更新", "怎麼安裝，有哪些保護"]
     ],
     "docs_note": "文件是英文的。",
+    "family_h2": "家裡還有別的裝置？",
+    "family_p": "NamiBridge32 還有兩個姊妹專案，出自同一位作者，同樣免費、開源。",
+    "family": [
+      ["KazeBridge32", "讓冷氣和風扇加入 HomeKit 或 Matter", "為相容的大金、三菱電機、三菱重工、Panasonic 和日立冷氣，以及 Dyson 風扇加上 HomeKit 或 Matter 的韌體。原廠 App 和遙控器照常使用。要另外準備一片 ESP32，不能裝在 Zigbee 橋接器上。", "https://kazebridge32.ctsite.cc/zh-TW/", "前往 KazeBridge32 網站"],
+      ["ZigRouter", "給常斷線的 Zigbee 裝置", "把 Sonoff ZBBridge 變成 Zigbee 路由器的韌體：插在中間，替附近的裝置轉送訊號。適用舊款 ZBBridge（型號沒有 P），可以和 NamiBridge32 一起使用。", "https://zigrouter.ctsite.cc/zh-TW/", "前往 ZigRouter 網站"]
+    ],
     "support_h2": "支持這個專案",
     "support_p": "NamiBridge32 是免費的。如果它在你家派上用場，歡迎贊助下一塊測試用的板子。",
     "support_boba": "請我喝珍奶",
@@ -248,7 +260,7 @@
     "foot_releases": "版本列表",
     "foot_issues": "回報問題",
     "foot_notices": "第三方授權",
-    "tm": "NamiBridge32 與 Sonoff、ITead、SMLIGHT、小米、塗鴉和 Tasmota 都沒有關係。",
+    "tm": "NamiBridge32 與 Sonoff、ITead、SMLIGHT、小米、塗鴉、Tasmota，以及這裡提到的其他廠商都沒有關係。",
 
     "in_title": "安裝 NamiBridge32",
     "in_h1": "還沒有正式版",

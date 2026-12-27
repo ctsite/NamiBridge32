@@ -29,6 +29,7 @@
   "step.run": "啟動",
   "step.undoing": "寫回",
   "another": "安裝另一台橋接器",
+  "sisters": "家裡也有冷氣，或舊款 ZBBridge？同一位作者的 KazeBridge32 用一片 ESP32 讓相容的冷氣加入 HomeKit 或 Matter，ZigRouter 把沒有 P 的 ZBBridge 變成 Zigbee 路由器。",
   "u.mb": "{n} MB",
 
   "sv.title": "先備份舊的橋接器",

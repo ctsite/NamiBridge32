@@ -49,6 +49,15 @@ function out(label, href) {
   return '<a class="r lnk" target="_blank" rel="noopener noreferrer" href="' + esc(href) + '"><span class="tx">' + esc(label) + '</span></a>';
 }
 function file(label, href, cls) { return '<a class="b' + (cls ? ' ' + cls : '') + '" download href="' + esc(href) + '">' + ic('fw', 20) + '<span>' + esc(label) + '</span></a>'; }
+// The author's other projects, at the end of the last screen: whoever has just
+// installed one may have something at home for another. Their sites have the
+// default language at the top and any other in a folder, as this one's does.
+function sisters() {
+  var dir = S.lang === LANG_DEFAULT ? '' : LANGS[S.lang].html.replace(/-[A-Z][a-z]{3}\b/, '') + '/';
+  return '<p class="note sis">' + T('sisters').replace(/KazeBridge32|ZigRouter/g, function (n) {
+    return '<a target="_blank" rel="noopener noreferrer" href="https://' + n.toLowerCase() + '.ctsite.cc/' + dir + '">' + n + '</a>';
+  }) + '</p>';
+}
 // A text with something to type in it, which no line end may cut in two.
 function typed(k, p) { return T(k, p).replace(/--\w+/g, whole).replace(FOLDER, whole); }
 function whole(s) { return '<span class="nw">' + s + '</span>'; }
@@ -211,7 +220,7 @@ V.open = function () {
   return head(t('op.title'), t(h ? 'op.lead' : 'op.leadNo')) + (h ? '' : hostField()) +
     '<div class="ac">' + away(h ? t('op.go', {h: h}) : t('op.goNo'), h && 'http://' + h + '/') + '</div>' +
     (move ? hd(t('op.move')) + '<div class="box">' + typed('op.moveLead', {file: 'namibridge-import.jsonl', dir: FOLDER}) + '</div>' + away(t('op.moveGo'), h && 'http://' + h + '/#move', 'b2 mt') : '') +
-    disc('lost', t('op.lost'), function () { return steps(tl('op.lostSteps')); }) + btn(t('another'), 'nav', {v: '#', cls: 'b3 mt'});
+    disc('lost', t('op.lost'), function () { return steps(tl('op.lostSteps')); }) + btn(t('another'), 'nav', {v: '#', cls: 'b3 mt'}) + sisters();
 };
 
 // ---- With the case open ----------------------------------------------------------
@@ -381,7 +390,7 @@ V.done = function () {
   var spot = D.hotspot || 'NamiBridge32-…', name = D.hotspot && D.hotspot.toLowerCase() + '.local';
   return hero(D.version ? 'okc' : '', ic('check', 40)) + head(t(D.version ? 'dn.title' : 'dn.maybe', {v: D.version}), t('dn.lead')) + steps(tl('dn.steps' + u(), {name: spot})) +
     (S.board !== 'zbbpro' ? '<p class="note">' + (name ? T('dn.cable', {name: name}) : T('dn.cableNo')) + '</p>' : '') +
-    (D.ip ? '<div class="ac">' + away(t('op.go', {h: D.ip}), 'http://' + D.ip + '/') + '</div>' : '') + btn(t('another'), 'nav', {v: '#', cls: 'b2 mt'});
+    (D.ip ? '<div class="ac">' + away(t('op.go', {h: D.ip}), 'http://' + D.ip + '/') + '</div>' : '') + btn(t('another'), 'nav', {v: '#', cls: 'b2 mt'}) + sisters();
 };
 // Where the wires can be the reason. The rest says itself what helps.
 var LOOSE = ['noBoard', 'stopped', 'noFlash', 'portGone', 'copy', 'verify', 'write'];
