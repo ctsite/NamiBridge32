@@ -1,0 +1,316 @@
+{
+  "en": {
+    "skip": "Skip to content",
+    "other": "繁體中文",
+    "nav_install": "Install",
+    "nav_docs": "Documentation",
+    "gh_label": "{repo} on GitHub",
+    "title": "NamiBridge32 | Zigbee bridge firmware that runs by itself",
+    "desc": "Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself. Installs over Tasmota.",
+    "h1": "Your whole Zigbee home on one small bridge",
+    "lede": "NamiBridge32 is firmware for ESP32 Zigbee gateways. Your switches, lamps and sensors, and everything they set off, live on the bridge itself. It has a web page to run them and MQTT for whatever else listens. No server beside it, no account, no cloud.",
+    "cta_install": "Install",
+    "cta_demo": "Try the demo",
+    "rel_none": "There is no release yet. Until there is, you can [build it yourself]({build}).",
+    "rel_beta": "There is no release yet. The [beta {beta}]({beta_url}) can be tried.",
+    "rel_stable": "The current version is [{version}]({version_url}).",
+    "art_label": "A wall switch with three keys under a breaking wave. Its spray is a mesh of drops, and three of them are lamps.",
+    "art_hint": "Press a key",
+    "art_on": "{name}: on",
+    "art_off": "{name}: off",
+    "keys": ["Hall", "Porch", "Kitchen"],
+
+    "boards_h2": "Three boards can run it",
+    "boards_head": ["Board", "Speaks", "How it gets on", "So far"],
+    "boards": [
+      ["Sonoff Zigbee Bridge Pro", "ZBBridge-P", "Zigbee, Bluetooth, Wi-Fi", "Over your network, from Tasmota’s own upgrade page. The case stays closed.", "yes", "Runs in homes", "Three have run homes since December 2026, the largest with some 55 Zigbee devices."],
+      ["ZB-GW03 V1.2", "eWeLink Zigbee gateway", "Zigbee, Ethernet, Wi-Fi", "Over your network, from Tasmota’s own upgrade page. The case stays closed.", "part", "Runs on the board", "No Zigbee device has been paired with one yet, and nobody has tried its Ethernet."],
+      ["SMLIGHT SLZB-MR5U", "", "Zigbee, Bluetooth, Ethernet, Wi-Fi", "By USB-C, from a browser on a computer.", "no", "Not tried on a board", "It starts in an emulator. Nobody has run it on the hardware yet."]
+    ],
+    "boards_note": "Does your Sonoff or ZB-GW03 still run what its maker put on it? Then it has to be opened once, to connect a USB serial adapter.",
+
+    "move_h2": "Coming from Tasmota, nothing is paired again",
+    "move_p": "On the Sonoff Zigbee Bridge Pro, NamiBridge32 goes on with the Zigbee network that Tasmota had. Lamps and switches with mains power are back at once, battery devices as they wake.",
+    "move_gw": "The radio in the ZB-GW03 can’t be given another bridge’s network, so its devices are paired anew.",
+    "move_list": [
+      ["Devices", "Their names come along, and so does the name of each key of a switch."],
+      ["Rules and Berry scripts", "They become triggers where they can be converted. A report lists the ones left for you."],
+      ["Drivers", "Tasmota’s `.zb` files work as they are."],
+      ["MQTT", "The same server, the same topics, the same JSON."]
+    ],
+    "move_mqtt": "What a sensor says over MQTT, before and after:",
+
+    "keys_h2": "Every key has a name and knows its lamp",
+    "keys_p": "A wall switch with three keys is three lights, so it is shown as three. You run each one straight from the list.",
+    "keys_list": [
+      ["Lamps behind a switch", "When a wall switch cuts the power, a smart lamp goes silent. NamiBridge32 knows which key feeds it, so it says *No power* instead of calling the lamp broken. Turn the lamp on, and the bridge turns on the key first. Not on the ZB-GW03."],
+      ["Groups", "Give them names, see who is in them, and run several lamps with one message. Groups that were in the network before are found, except on the ZB-GW03."],
+      ["Two-way switches", "Link two keys, and each follows the other. They don’t set each other off in circles."]
+    ],
+    "keys_alt": "The device list: under the hall switch hang the lamps that its keys feed. The lit key and its lamps are yellow.",
+
+    "trig_h2": "A door opens, the hall lights up",
+    "trig_p": "A trigger reads like a sentence: when this happens, and only if that is so, do these things.",
+    "trig_list": [
+      ["When", "A key is pressed, a sensor changes, the clock says so, the sun rises or sets, or the bridge starts."],
+      ["Do", "Switch a device or a group, wait, call a web address, or send a message over MQTT."]
+    ],
+    "trig_after": "Triggers run on the bridge, so they go on when your computer and your internet connection don’t.",
+    "trig_alt": "The triggers page: a night light when the front door opens after dark, and one key that turns everything off.",
+
+    "map_h2": "See how the signal travels",
+    "map_p": "Zigbee devices pass messages on to each other. The map asks each of them whom it hears, and draws the network in three dimensions while they answer. A weak step is red, so you see where a repeater would help.",
+    "map_alt": "The network map: the bridge in the middle, devices around it, and lines whose colour tells how strong each link is.",
+
+    "demo_h2": "Try it before you install it",
+    "demo_p": "This is the page a bridge serves, with a made-up home behind it. All of it runs in your browser, so press whatever you like.",
+    "demo_tips": [
+      ["Cut the power", "Under *{ui:tab.devices}*, switch off a key of *{home:Hall switch}*: the lamps on it lose their power. Then turn one of those lamps on."],
+      ["Pair something", "Tap *{ui:add}* and wait. Two made-up devices join, one after the other."],
+      ["Write a trigger", "Under *{ui:tab.triggers}*, open *{home:Night light}*, change it, and let it run."],
+      ["Turn the network around", "*{ui:tab.map}* is under *{ui:tab.bridge}*. Drag it, and tap a device to see its way to the bridge."]
+    ],
+    "demo_note": "Nothing is sent anywhere. The page is the newest one, so it may have something the current version lacks.",
+    "demo_reset": "Start over",
+    "demo_open": "Open the demo",
+    "demo_frame": "Demo: the page of a bridge with a made-up home",
+    "demo_bar": "A demo. Nothing leaves your browser.",
+    "demo_back": "Back to the website",
+    "demo_no": "The demo leaves this out.",
+    "demo_ssid": "Home Wi-Fi",
+
+    "more_h2": "What else it speaks",
+    "more": [
+      ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth."],
+      ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. Not on the ZB-GW03."],
+      ["Tuya", "The TS0601 family too, by the definitions of zigbee-herdsman-converters, except on the ZB-GW03. For anything missing, upload a driver file."],
+      ["MQTT", "With Tasmota’s topics and JSON, so what listens to a Tasmota bridge goes on working. There is no Home Assistant discovery."]
+    ],
+
+    "inst_h2": "Installing starts with a backup",
+    "inst_p": "For a bridge that runs Tasmota. The install page gives you a kit with the firmware and the backup tool, and fills in the commands.",
+    "steps": [
+      ["Save what is there", "A tool on your computer saves Tasmota, its settings, its rules and the keys of the Zigbee network. That copy is also your way back, so keep it, and keep it to yourself."],
+      ["Install over the network", "Tasmota fetches the new firmware from your computer. It takes one to two minutes, and the bridge stays on your Wi-Fi."],
+      ["Take over", "On the new bridge’s page, choose the backup. The devices, their names and your triggers are there again."]
+    ],
+    "inst_warn": "Two bridges must never run in one Zigbee network. If you move to another board, the old one stays unplugged.",
+    "inst_open": "The install page hasn’t been tried with a real board yet. Keep the backup, and try it on a bridge you can do without.",
+    "cta_page": "Open the install page",
+    "cta_guide": "Read the whole way",
+
+    "safe_h2": "A bad update doesn’t lock you out",
+    "safe_p": "New versions come from this site. Once a day the bridge looks for one, and a green dot on its page tells you. It says nothing about itself or your devices. On the Firmware page you choose the channel, Stable or Beta, and when to install.",
+    "safe": [
+      ["Signed", "The bridge installs only versions signed by this project. Turn that off on its page for a build of your own. Official versions still go in afterwards."],
+      ["On trial", "A version that crashes at every start gives way to the one before, or to Tasmota’s rescue system. Cutting the power six times in a row does the same by hand."],
+      ["Back to Tasmota", "One command puts Tasmota back from your backup, with its settings, its files and the Zigbee network."]
+    ],
+
+    "tried_h2": "What has been tried, and what hasn’t",
+    "tried": [
+      ["Runs in homes", "Three Sonoff Zigbee Bridge Pros. All three took over the network of a Tasmota bridge from its backup."],
+      ["Works on a board", "Installing over Tasmota and going back, updates from a file, updating both kinds of Zigbee radio, triggers and web addresses, groups, the map, MQTT, one LampSmart Pro lamp and one Yeelight lamp."],
+      ["Tested on a computer only", "Links between switches, extending another Zigbee network as a router, Tuya’s TS0601 devices, updates from this site."],
+      ["Never tried", "The install page with a board, a Zigbee device on a ZB-GW03, Ethernet, the SLZB-MR5U."]
+    ],
+    "tried_p": "If you try something that nobody has, [tell us how it went]({issues}).",
+
+    "docs_h2": "Read on",
+    "docs": [
+      ["import.md", "Moving in from Tasmota", "and the way back"],
+      ["hardware.md", "The boards", "pins and radio firmware"],
+      ["mqtt.md", "MQTT", "topics, messages, commands"],
+      ["triggers.md", "Triggers and links", "everything they can do"],
+      ["circuits.md", "Circuits", "lamps behind a wall switch"],
+      ["drivers.md", "Device drivers", "for what isn’t known yet"],
+      ["http-api.md", "HTTP API", "what the page itself uses"],
+      ["firmware-update.md", "Updates", "how they go in, and what protects them"]
+    ],
+    "docs_note": "",
+    "support_h2": "Support the project",
+    "support_p": "NamiBridge32 is free. If it runs your home, you can help pay for the next board to test it on.",
+    "support_boba": "Buy me a boba",
+    "support_paypal": "Tip with PayPal",
+    "support_note": "You can pay for a boba by card, without a PayPal account.",
+    "foot": "Free software under the [GNU GPL, version 3 or later]({license}).",
+    "foot_releases": "Releases",
+    "foot_issues": "Report a problem",
+    "foot_notices": "Third-party notices",
+    "tm": "NamiBridge32 isn’t connected with Sonoff, ITead, SMLIGHT, Xiaomi, Tuya or Tasmota.",
+
+    "in_title": "Install NamiBridge32",
+    "in_h1": "There is no release yet",
+    "in_none": "Once there is one, you install it from here. Until then you can [build the firmware yourself]({build}); the way in from Tasmota is the same.",
+    "in_beta": "Once there is one, you install it from here. Until then, the files of the [beta {beta}]({beta_url}) are on GitHub, and you can also [build the firmware yourself]({build}).",
+    "in_guide": "How moving in from Tasmota works",
+    "in_home": "Back to the start page",
+
+    "og_alt": "A breaking wave in Prussian blue with a wall switch under it. One key is lit, and so is one lamp in the spray.",
+    "pic_names": {
+      "Hall switch": "Hall switch", "Living room switch": "Living room switch", "Desk plug": "Desk plug", "Bedroom lamp": "Landing lamp", "Landing repeater": "Landing repeater",
+      "Bathroom switch": "Bathroom switch", "樓梯開關": "Stairs switch", "Reading lamp": "Reading lamp", "Kitchen presence": "Kitchen presence", "Study switch": "Workshop switch",
+      "Balcony curtain": "Balcony curtain", "Garage switch": "Garage switch", "Bedside remote": "Bedside remote", "Dimmer knob": "Dimmer knob", "Landing climate": "Landing climate",
+      "主臥室溫濕度計": "Bedroom climate", "Front door": "Front door", "Study motion": "Workshop motion", "Sink leak sensor": "Sink leak sensor", "門廊吊燈": "Porch lantern", "Mirror lamp": "Mirror lamp", "Desk lamp": "Easel lamp",
+      "Hall light": "Hall light", "Porch light": "Porch light", "Ceiling light": "Ceiling light", "Wall lights": "Wall lights", "Corner lamp": "Corner lamp", "樓下樓梯燈": "Downstairs", "樓上樓梯燈": "Upstairs",
+      "Study light": "Workshop light", "Shelf light": "Shelf light", "Fan": "Fan", "Heater": "Heater", "樓梯燈": "Stairs", "Night light": "Night light", "Good night": "Good night", "Downstairs": "Downstairs"
+    }
+  },
+  "zh-Hant": {
+    "skip": "跳到內容",
+    "other": "English",
+    "nav_install": "安裝",
+    "nav_docs": "文件",
+    "gh_label": "GitHub 上的 {repo}",
+    "title": "NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體",
+    "desc": "給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑，可以直接從 Tasmota 換過來。",
+    "h1": "整個家的 Zigbee\n交給一台小橋接器",
+    "lede": "NamiBridge32 是給 ESP32 Zigbee 閘道器用的韌體。開關、燈、感應器，還有它們會觸發的事，全都在橋接器上執行。平常用網頁操作，其他系統用 MQTT 就能接上。不用另外開一台主機，不用註冊帳號，也不經過雲端。",
+    "cta_install": "安裝",
+    "cta_demo": "線上試用",
+    "rel_none": "目前還沒有正式版，想先用可以[自己建置]({build})。",
+    "rel_beta": "目前還沒有正式版，可以先試[測試版 {beta}]({beta_url})。",
+    "rel_stable": "目前的版本是 [{version}]({version_url})。",
+    "art_label": "大浪底下有一塊三個按鍵的牆面開關。浪花是一張相連的網，其中三滴是燈。",
+    "art_hint": "按按看",
+    "art_on": "{name}：開",
+    "art_off": "{name}：關",
+    "keys": ["走廊", "門廊", "廚房"],
+
+    "boards_h2": "三款硬體可以裝",
+    "boards_head": ["硬體", "連線方式", "怎麼裝", "目前狀況"],
+    "boards": [
+      ["Sonoff Zigbee Bridge Pro", "ZBBridge-P", "Zigbee、藍牙、Wi-Fi", "從 Tasmota 的升級頁面走網路安裝，不用拆外殼。", "yes", "已經在家裡使用", "2026 年 12 月起有三台實際在用，最多的一台接了約 55 個 Zigbee 裝置。"],
+      ["ZB-GW03 V1.2", "eWeLink Zigbee 閘道器", "Zigbee、有線網路、Wi-Fi", "從 Tasmota 的升級頁面走網路安裝，不用拆外殼。", "part", "實機跑得起來", "還沒有拿 Zigbee 裝置和它配對過，有線網路也還沒試過。"],
+      ["SMLIGHT SLZB-MR5U", "", "Zigbee、藍牙、有線網路、Wi-Fi", "接上 USB-C，用電腦的瀏覽器安裝。", "no", "還沒在實機上試過", "只在模擬器裡跑過，還沒有人裝到這塊板子上。"]
+    ],
+    "boards_note": "Sonoff 或 ZB-GW03 如果還是原廠韌體，要拆開外殼一次，接 USB 轉序列埠的線。",
+
+    "move_h2": "從 Tasmota 搬來\n不必重新配對",
+    "move_p": "在 Sonoff Zigbee Bridge Pro 上，NamiBridge32 會接著用 Tasmota 原本的 Zigbee 網路。插電的燈和開關馬上回來，用電池的裝置等下次醒來就會出現。",
+    "move_gw": "ZB-GW03 的無線晶片沒辦法接手別台的網路，裝置要重新配對。",
+    "move_list": [
+      ["裝置", "名稱照舊，多鍵開關每個按鍵的名稱也在。"],
+      ["規則和 Berry 腳本", "能轉換的會變成觸發，轉不了的列在報告裡，由你手動設定。"],
+      ["驅動檔", "Tasmota 的 `.zb` 檔可以直接用。"],
+      ["MQTT", "伺服器、主題和 JSON 格式都不變。"]
+    ],
+    "move_mqtt": "感應器送到 MQTT 的訊息，換過來之後一模一樣：",
+
+    "keys_h2": "按鍵都有名字\n也認得自己的燈",
+    "keys_p": "三個按鍵的牆面開關，管的是三盞燈，所以畫面上就是三個按鍵。每一個都能直接在清單上開關。",
+    "keys_list": [
+      ["接在開關後面的燈", "牆上的開關一關，後面的智慧燈就斷電，問它也不會回答。NamiBridge32 知道哪個按鍵供電給哪盞燈，會寫「沒通電」，不會當成故障。你要開那盞燈時，它會先把按鍵打開。ZB-GW03 沒有這個功能。"],
+      ["群組", "可以取名字、看裡面有誰，一則訊息就同時控制好幾盞燈。網路裡原本就有的群組也找得出來（ZB-GW03 除外）。"],
+      ["雙切開關", "把兩個按鍵設成連動，按哪一個，另一個都會跟上，也不會互相觸發個沒完。"]
+    ],
+    "keys_alt": "裝置清單：玄關開關底下掛著它的按鍵供電的燈，亮著的按鍵和燈是黃色。",
+
+    "trig_h2": "門一開\n走廊的燈就亮",
+    "trig_p": "觸發讀起來就像一句話：發生什麼事的時候，如果符合條件，就做這些事。",
+    "trig_list": [
+      ["什麼時候", "按下按鍵、感應器有變化、時間到了、日出日落，或橋接器開機。"],
+      ["做什麼", "開關裝置或群組、等一下、呼叫網址，或送出 MQTT 訊息。"]
+    ],
+    "trig_after": "觸發在橋接器上執行，電腦關機或外面的網路斷線時照樣會動。",
+    "trig_alt": "觸發頁面：天黑後大門打開就點亮玄關燈，以及長按一個按鍵就全部關燈。",
+
+    "map_h2": "看見訊號怎麼走",
+    "map_p": "Zigbee 裝置會互相轉送訊息。網路圖會逐一詢問每個裝置聽得到誰，一邊問，一邊把整張網路畫成立體圖。訊號弱的那一段是紅色，哪裡該加一台中繼器一看就知道。",
+    "map_alt": "網路圖：橋接器在中間，周圍是裝置，連線的顏色代表訊號強弱。",
+
+    "demo_h2": "先試用\n再決定要不要裝",
+    "demo_p": "這就是橋接器的網頁，後面接的是一個虛構的家。全部都在你的瀏覽器裡執行，可以放心亂按。",
+    "demo_tips": [
+      ["把燈斷電", "在「{ui:tab.devices}」關掉「{home:Hall switch}」的一個按鍵，接在上面的燈就沒電了。再試著打開其中一盞。"],
+      ["加入裝置", "點「{ui:add}」後等一下，會有兩個虛構的裝置先後加入。"],
+      ["改一個觸發", "在「{ui:tab.triggers}」打開「{home:Night light}」，改改看，再讓它跑一次。"],
+      ["轉動網路圖", "「{ui:tab.map}」在「{ui:tab.bridge}」裡。可以拖著轉，點一個裝置就會顯示它到橋接器的路徑。"]
+    ],
+    "demo_note": "不會送出任何資料。這裡用的是最新的網頁，可能會有目前版本還沒有的功能。",
+    "demo_reset": "重新開始",
+    "demo_open": "打開試用版",
+    "demo_frame": "試用版：橋接器的網頁，裡面是一個虛構的家",
+    "demo_bar": "這是試用版，不會送出任何資料。",
+    "demo_back": "回到網站",
+    "demo_no": "試用版不提供這項功能。",
+    "demo_ssid": "我家的 Wi-Fi",
+
+    "more_h2": "還接得上這些",
+    "more": [
+      ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。"],
+      ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。ZB-GW03 不支援。"],
+      ["塗鴉", "TS0601 系列也可以，依照 zigbee-herdsman-converters 的定義（ZB-GW03 除外）。缺少的裝置可以自己上傳驅動檔。"],
+      ["MQTT", "主題和 JSON 都和 Tasmota 相同，原本接在 Tasmota 橋接器上的程式可以照用。不支援 Home Assistant 自動探索。"]
+    ],
+
+    "inst_h2": "先存下原本的\n再裝新的",
+    "inst_p": "以下是正在跑 Tasmota 的橋接器的裝法。安裝頁會給你一包檔案，裡面有韌體和備份工具，要執行的指令也會幫你填好。",
+    "steps": [
+      ["備份原本的內容", "電腦上的工具會存下 Tasmota 韌體、設定、規則和 Zigbee 網路的金鑰。日後要換回去也靠這份備份，請收好，不要交給別人。"],
+      ["走網路安裝", "Tasmota 會從你的電腦抓新的韌體，大約一到兩分鐘。Wi-Fi 設定會保留。"],
+      ["接手", "在新橋接器的網頁上選擇剛才的備份，裝置、名稱和觸發就都回來了。"]
+    ],
+    "inst_warn": "同一個 Zigbee 網路裡不能有兩台橋接器同時運作。如果是換到另一台硬體，舊的那台要一直拔掉電源。",
+    "inst_open": "安裝頁還沒有在實機上試過。請保留備份，先拿一台暫時不用的橋接器試。",
+    "cta_page": "打開安裝頁",
+    "cta_guide": "看完整步驟（英文）",
+
+    "safe_h2": "更新出問題\n也救得回來",
+    "safe_p": "新版本從這個網站下載。橋接器每天會來查一次，有新版時網頁上會出現綠點。查詢時不會附上橋接器或裝置的資料。在「韌體」頁可以選穩定版或測試版，要不要裝由你決定。",
+    "safe": [
+      ["有簽章才裝", "橋接器只安裝本專案簽署過的版本。想裝自己建置的，在網頁上關掉這個限制就行，之後還是能裝回官方版本。"],
+      ["先試跑", "新版本如果每次開機都當機，會自動換回前一版，或進入 Tasmota 的救援系統。連續斷電六次也有同樣的效果。"],
+      ["回到 Tasmota", "一行指令就能用備份裝回 Tasmota，設定、檔案和 Zigbee 網路都在。"]
+    ],
+
+    "tried_h2": "試過的\n和還沒試過的",
+    "tried": [
+      ["已經在家裡使用", "三台 Sonoff Zigbee Bridge Pro，都是用備份接手 Tasmota 橋接器的網路。"],
+      ["在實機上試過", "從 Tasmota 安裝與換回、上傳檔案更新、更新兩種 Zigbee 無線晶片、觸發與呼叫網址、群組、網路圖、MQTT、一盞智光 PRO 燈和一盞 Yeelight 燈。"],
+      ["只在電腦上測過", "開關連動、當成路由器延伸別的 Zigbee 網路、塗鴉 TS0601 裝置、從這個網站更新。"],
+      ["還沒試過", "用安裝頁裝實機、ZB-GW03 接 Zigbee 裝置、有線網路、SLZB-MR5U。"]
+    ],
+    "tried_p": "如果你試了還沒有人試過的，請[告訴我們結果]({issues})。",
+
+    "docs_h2": "看更多文件",
+    "docs": [
+      ["import.md", "從 Tasmota 搬過來", "以及怎麼換回去"],
+      ["hardware.md", "支援的硬體", "腳位和無線晶片韌體"],
+      ["mqtt.md", "MQTT", "主題、訊息和指令"],
+      ["triggers.md", "觸發與連動", "能設定的全部內容"],
+      ["circuits.md", "迴路", "接在牆面開關後面的燈"],
+      ["drivers.md", "裝置驅動檔", "給還不認得的裝置"],
+      ["http-api.md", "HTTP API", "網頁自己用的介面"],
+      ["firmware-update.md", "更新", "怎麼安裝，有哪些保護"]
+    ],
+    "docs_note": "文件是英文的。",
+    "support_h2": "支持這個專案",
+    "support_p": "NamiBridge32 是免費的。如果它在你家派上用場，歡迎贊助下一塊測試用的板子。",
+    "support_boba": "請我喝珍奶",
+    "support_paypal": "用 PayPal 贊助",
+    "support_note": "珍奶可以直接刷卡，不需要 PayPal 帳號。",
+    "foot": "自由軟體，採用 [GNU GPL 第 3 版或更新版本]({license})授權。",
+    "foot_releases": "版本列表",
+    "foot_issues": "回報問題",
+    "foot_notices": "第三方授權",
+    "tm": "NamiBridge32 與 Sonoff、ITead、SMLIGHT、小米、塗鴉和 Tasmota 都沒有關係。",
+
+    "in_title": "安裝 NamiBridge32",
+    "in_h1": "還沒有正式版",
+    "in_none": "正式版發布後就能在這裡安裝。在那之前可以[自己建置韌體]({build})，從 Tasmota 換過來的步驟一樣。",
+    "in_beta": "正式版發布後就能在這裡安裝。在那之前，[測試版 {beta}]({beta_url}) 的檔案放在 GitHub，也可以[自己建置韌體]({build})。",
+    "in_guide": "從 Tasmota 換過來的步驟（英文）",
+    "in_home": "回首頁",
+
+    "og_alt": "普魯士藍的大浪，底下是一塊牆面開關。一個按鍵亮著，浪花裡也有一盞燈亮著。",
+    "pic_names": {
+      "Hall switch": "玄關開關", "Living room switch": "客廳開關", "Desk plug": "書桌插座", "Bedroom lamp": "樓梯吊燈", "Landing repeater": "走道中繼器",
+      "Bathroom switch": "浴室開關", "樓梯開關": "樓梯開關", "Reading lamp": "閱讀燈", "Kitchen presence": "廚房人體感應", "Study switch": "工作室開關",
+      "Balcony curtain": "陽台窗簾", "Garage switch": "車庫開關", "Bedside remote": "床頭遙控器", "Dimmer knob": "調光旋鈕", "Landing climate": "走道溫濕度計",
+      "主臥室溫濕度計": "主臥室溫濕度計", "Front door": "大門", "Study motion": "工作室移動感應", "Sink leak sensor": "水槽漏水感應", "門廊吊燈": "門廊壁燈", "Mirror lamp": "鏡前燈", "Desk lamp": "畫架燈",
+      "Hall light": "玄關燈", "Porch light": "門廊燈", "Ceiling light": "吸頂燈", "Wall lights": "壁燈", "Corner lamp": "角落燈", "樓下樓梯燈": "樓下", "樓上樓梯燈": "樓上",
+      "Study light": "工作室燈", "Shelf light": "層架燈", "Fan": "風扇", "Heater": "電暖器", "樓梯燈": "樓梯燈", "Night light": "夜燈", "Good night": "晚安", "Downstairs": "一樓的燈"
+    }
+  }
+}

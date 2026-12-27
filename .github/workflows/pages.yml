@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Pages
+
+# Builds the website with the latest release and the newest beta
+# (tools/pages.py) and deploys it to GitHub Pages, whose source has to be
+# "GitHub Actions". Bridges look for updates there, and the web installer is
+# there as well. A release published by release.yml can't start other
+# workflows, so this one follows the Release workflow's end. Every deploy
+# replaces the whole site.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'installer/**'
+      - 'i18n/site.json'
+      - 'i18n/install/**'
+      - 'i18n/languages.json'
+      - 'i18n/ui/**'
+      - 'web/src/**'
+      - 'tools/build_demo.py'
+      - 'tools/build_installer.py'
+      - 'tools/build_site.py'
+      - 'tools/build_web.py'
+      - 'tools/mock_home.py'
+      - 'tools/mock_server.py'
+      - 'tools/pages.py'
+      - 'tools/shrink_page.mjs'
+      - 'tools/tasmota_*.py'
+      - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The website, with what is released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NB_SMALL_PAGE: required
+        run: python3 tools/pages.py --repo "$GITHUB_REPOSITORY" --out _site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

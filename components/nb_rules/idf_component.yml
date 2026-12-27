@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+dependencies:
+  espressif/cjson:
+    version: "^1.7.19"
+    require: public

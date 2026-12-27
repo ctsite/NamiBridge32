@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# For boards with 16 MB of flash that never had Tasmota: the SLZB-MR5U. Two
+# slots for updates, room for what is stored to grow, and 7 MB nobody uses yet.
+# It is written once, with the first installation over USB. Updates over the
+# network never touch it, so what is here is here for good.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x10000
+otadata,  data, ota,     0x19000,  0x2000
+app0,     app,  ota_0,   0x20000,  0x400000
+app1,     app,  ota_1,   0x420000, 0x400000
+spiffs,   data, spiffs,  0x820000, 0x100000

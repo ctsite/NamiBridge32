@@ -1,0 +1,241 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Made by tools/build_site.py from i18n/site.json. Don't edit it here. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{if(!localStorage.lang&&!document.referrer.startsWith(location.origin)){const to=[["en",""],["zh-hant","zh-TW/"],["zh-hk","zh-TW/"],["zh-mo","zh-TW/"],["zh-tw","zh-TW/"]];for(const l of navigator.languages){const m=to.find(x=>l.toLowerCase().startsWith(x[0]));if(m){if(m[1])location.replace(''+m[1]+''+location.search+location.hash);break}}}}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NamiBridge32 | Zigbee bridge firmware that runs by itself</title>
+<meta name="description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself. Installs over Tasmota.">
+<link rel="canonical" href="https://namibridge32.ctsite.cc/">
+<link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/">
+<link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/">
+<link rel="alternate" hreflang="x-default" href="https://namibridge32.ctsite.cc/">
+<meta property="og:site_name" content="NamiBridge32">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NamiBridge32 | Zigbee bridge firmware that runs by itself">
+<meta property="og:description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself. Installs over Tasmota.">
+<meta property="og:url" content="https://namibridge32.ctsite.cc/">
+<meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-en.jpg?v=12b7a60115">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A breaking wave in Prussian blue with a wall switch under it. One key is lit, and so is one lamp in the spray.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0B2443">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
+<link rel="preload" href="assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css?v=cd5c27d838">
+<script src="assets/site.js?v=3eb9c853dc" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap mast">
+  <a class="mark" href="./"><img src="assets/icon.svg?v=177c66dfd5" alt="" width="30" height="30">NamiBridge32</a>
+  <nav>
+    <a class="some" href="install/">Install</a>
+    <a class="wide" href="https://github.com/ctsite/NamiBridge32/tree/main/docs">Documentation</a>
+    <a href="zh-TW/" hreflang="zh-TW" lang="zh-Hant-TW" data-lang="zh-TW">繁體中文</a>
+    <a class="gh" href="https://github.com/ctsite/NamiBridge32" aria-label="ctsite/NamiBridge32 on GitHub"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg><span><b>ctsite/NamiBridge32</b></span></a>
+  </nav>
+</header>
+<main id="main">
+<section class="hero" aria-labelledby="top-h">
+<div class="wrap top">
+  <div class="say">
+    <h1 id="top-h">Your whole Zigbee home on one small bridge</h1>
+    <p class="lede">NamiBridge32 is firmware for ESP32 Zigbee gateways. Your switches, lamps and sensors, and everything they set off, live on the bridge itself. It has a web page to run them and MQTT for whatever else listens. No server beside it, no account, no cloud.</p>
+    <p class="act"><a class="btn" href="install/">Install</a><a class="btn quiet" href="#demo">Try the demo</a></p>
+    <p class="rel">There is no release yet. Until there is, you can <a href="https://github.com/ctsite/NamiBridge32#building">build it yourself</a>.</p>
+  </div>
+  <div class="art" data-on="{name}: on" data-off="{name}: off">
+<svg viewBox="0 -170 960 852" role="img" aria-label="A wall switch with three keys under a breaking wave. Its spray is a mesh of drops, and three of them are lamps.">
+<defs><radialGradient id="glow"><stop offset=".2" stop-color="#FFC247" stop-opacity=".5"/><stop offset="1" stop-color="#FFC247" stop-opacity="0"/></radialGradient></defs>
+<g class="mesh"><path d="M715 350L706 62"/><path d="M706 62L590 -6"/><path d="M590 -6L468 44"/><path d="M468 44L372 104"/><path d="M706 62L808 14"/><path d="M590 -6L690 -84"/><path d="M808 14L690 -84"/><path d="M590 -6L500 -86"/><path d="M468 44L500 -86"/><path d="M372 104L360 -24"/><path d="M500 -86L360 -24"/><path d="M500 -86L604 -122"/><path d="M808 14L872 -76"/></g>
+<g class="ways"><path data-way="1" d="M715 350L706 62L590 -6L468 44L360 -24"/><path data-way="2" d="M715 350L706 62L590 -6L690 -84L604 -122"/><path data-way="3" d="M715 350L706 62L808 14L872 -76"/></g>
+<g class="drops"><circle cx="706" cy="62" r="11"/><circle cx="590" cy="-6" r="13"/><circle cx="468" cy="44" r="10"/><circle cx="372" cy="104" r="8"/><circle cx="808" cy="14" r="10"/><circle cx="690" cy="-84" r="9"/><circle cx="500" cy="-86" r="7"/></g>
+<g class="lamp on" data-lamp="1" transform="translate(360 -24)"><circle class="halo" r="92"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<g class="lamp" data-lamp="2" transform="translate(604 -122)"><circle class="halo" r="92"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<g class="lamp" data-lamp="3" transform="translate(872 -76)"><circle class="halo" r="92"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<path class="wave" d="M-1200 612C-1184 612 -1138 612 -1107 612C-1076 612 -1045 612 -1014 612C-983 612 -952 612 -921 612C-890 612 -859 612 -828 612C-797 612 -766 612 -735 611C-704 611 -673 611 -642 610C-611 610 -580 609 -549 608C-518 608 -486 607 -455 605C-424 604 -394 603 -363 601C-332 599 -301 597 -270 595C-239 592 -208 589 -177 586C-146 583 -115 579 -85 574C-54 570 -23 566 7 559C37 551 67 542 95 528C122 515 149 497 172 477C196 458 217 434 238 411C258 388 276 362 294 337C312 312 328 285 347 261C367 237 387 213 411 193C434 173 461 155 489 143C516 130 547 121 577 116C608 111 640 111 670 114C701 117 733 123 761 135C789 147 818 163 839 185C859 206 877 235 886 264C895 292 891 341 892 356L892 356C884 344 865 302 845 282C824 262 796 246 769 237C742 228 710 225 681 226C652 228 621 234 596 248C571 262 548 286 534 310C520 335 512 368 514 396C515 424 525 456 541 478C558 501 587 517 612 531C638 545 667 553 695 562C723 571 753 577 782 583C811 588 840 593 869 597C899 601 928 604 957 608C987 611 1016 614 1046 616C1075 618 1105 619 1134 620C1164 622 1194 622 1223 623C1253 623 1282 623 1312 623C1342 623 1371 623 1401 622C1430 622 1460 621 1490 620C1519 620 1549 619 1578 618C1608 617 1638 616 1667 616C1697 615 1726 614 1756 613C1786 612 1815 612 1845 611C1874 610 1904 609 1934 609C1963 608 1993 608 2022 607C2052 607 2082 607 2111 606C2141 606 2185 606 2200 606L2200 677L-1200 677Z"/>
+<g class="bands"><path d="M241 499C247 491 263 469 273 453C284 436 295 418 305 399C316 381 326 361 337 341C348 321 358 300 371 281C384 262 398 243 414 226C430 209 448 193 468 180C487 167 509 156 531 148C553 140 577 134 600 132C624 129 648 129 671 131C695 133 719 137 741 144C764 151 786 161 806 174C825 187 846 211 857 223C868 235 869 243 872 247L872 247C869 243 868 235 857 223C846 211 824 189 805 176C786 163 763 154 741 147C719 141 695 137 672 135C648 134 625 134 602 137C579 140 555 146 534 155C512 163 491 174 472 188C454 201 436 217 421 234C405 250 392 270 380 289C368 308 358 328 347 348C337 367 328 386 318 404C307 422 297 439 285 455C272 471 249 492 242 499Z"/><path d="M277 555C280 550 289 539 296 528C303 518 311 505 318 491C325 478 331 462 338 446C344 430 350 413 357 394C364 376 370 357 379 337C388 318 397 298 409 279C421 261 435 243 450 227C466 212 484 197 503 186C522 175 543 165 565 159C586 152 609 149 632 147C654 146 677 147 700 151C722 154 745 160 765 168C786 177 807 188 824 202C841 217 857 239 867 254C877 268 880 284 883 291L883 291C880 285 877 269 867 254C857 240 840 218 823 204C806 191 785 180 765 172C744 164 722 159 700 157C678 154 655 153 633 155C611 156 589 160 568 167C547 174 526 184 508 196C490 207 473 222 458 238C444 254 431 272 420 290C410 308 401 329 394 347C386 366 381 385 375 403C370 420 365 437 360 452C354 468 349 482 342 495C334 508 327 520 317 530C306 540 286 550 279 555Z"/><path d="M400 542C400 536 399 523 399 511C399 500 400 487 400 473C401 458 401 443 403 426C405 410 407 392 411 373C416 355 422 334 430 316C439 297 449 279 461 262C474 246 489 230 505 218C522 205 541 194 560 186C580 178 601 172 622 169C644 167 666 167 687 168C708 170 730 174 750 180C770 187 791 196 808 207C826 219 842 234 855 251C867 267 878 298 883 307L883 307C878 298 867 268 854 252C841 235 825 221 807 210C790 198 770 190 750 184C729 178 708 175 687 173C666 172 644 172 624 176C603 179 582 185 563 193C544 201 526 213 510 226C494 239 480 255 468 271C457 287 447 306 440 324C432 343 427 363 423 381C419 399 419 417 418 432C416 448 417 463 416 477C416 490 415 502 413 513C410 524 403 537 401 542Z"/><path d="M506 570C503 567 490 559 484 552C478 544 475 536 470 526C465 517 461 506 457 494C453 481 449 468 446 453C443 438 441 421 441 404C442 386 445 366 450 348C455 330 462 311 472 294C482 277 494 260 508 246C522 232 539 220 557 210C575 201 594 194 614 190C634 185 655 184 675 185C695 185 716 187 736 192C756 197 776 204 793 213C811 223 828 235 842 249C855 264 868 287 875 299C882 311 882 318 884 321L884 321C882 318 882 311 875 299C868 288 855 265 841 251C827 237 810 226 792 217C775 208 755 202 735 198C716 193 696 192 676 192C656 192 635 194 616 199C597 203 578 211 561 221C544 231 528 244 515 258C502 272 491 289 483 306C474 323 468 342 464 360C461 378 459 397 460 414C460 431 465 448 469 462C473 476 479 488 484 500C489 511 494 521 499 530C503 539 507 546 509 553C511 560 509 567 509 570Z"/><path d="M555 528C549 523 530 509 519 497C509 485 499 472 493 457C486 442 481 424 480 407C478 389 480 370 485 352C489 334 495 316 504 299C513 283 526 268 539 255C553 242 570 231 587 223C604 215 623 210 642 207C661 204 681 204 700 205C719 207 738 210 756 215C775 221 793 228 809 238C825 248 841 263 852 276C863 288 873 307 877 314L877 314C872 308 863 289 851 276C840 264 824 250 808 240C792 231 774 224 756 219C738 214 718 211 700 210C681 209 661 210 643 213C625 217 606 222 589 231C573 239 557 250 544 263C531 276 519 292 511 308C502 324 496 342 493 360C490 378 488 397 490 414C492 431 498 448 505 463C511 477 522 489 530 500C539 511 552 524 556 528Z"/></g>
+<g class="foam"><circle cx="384" cy="214" r="10"/><circle cx="405" cy="193" r="13"/><circle cx="429" cy="174" r="12"/><circle cx="453" cy="156" r="15"/><circle cx="479" cy="141" r="18"/><circle cx="507" cy="130" r="15"/><circle cx="536" cy="119" r="18"/><circle cx="565" cy="112" r="20"/><circle cx="595" cy="109" r="16"/><circle cx="625" cy="106" r="19"/><circle cx="656" cy="106" r="21"/><circle cx="686" cy="111" r="16"/><circle cx="716" cy="115" r="19"/><circle cx="745" cy="123" r="20"/><circle cx="773" cy="135" r="15"/><circle cx="800" cy="149" r="16"/><circle cx="825" cy="166" r="17"/><circle cx="846" cy="188" r="12"/><circle cx="865" cy="211" r="12"/><circle cx="880" cy="238" r="11"/><circle cx="889" cy="267" r="8"/><circle cx="894" cy="296" r="6"/><circle cx="896" cy="326" r="6"/><circle cx="894" cy="356" r="6"/><path d="M702 222Q705 240 692 253Q717 250 720 223Z"/><path d="M741 226Q742 251 720 266Q757 268 767 232Z"/><path d="M785 238Q781 260 760 269Q791 277 806 248Z"/><path d="M821 257Q810 283 779 288Q817 309 845 276Z"/><path d="M849 280Q837 299 812 299Q839 319 865 298Z"/><path d="M869 303Q852 322 825 318Q851 346 884 327Z"/><path d="M888 335Q872 347 853 341Q868 364 896 354Z"/></g>
+<g class="spray"><circle cx="427" cy="145" r="4"/><circle cx="468" cy="118" r="5"/><circle cx="513" cy="99" r="5"/><circle cx="561" cy="91" r="2"/><circle cx="609" cy="83" r="5"/><circle cx="657" cy="88" r="5"/><circle cx="704" cy="92" r="4"/><circle cx="752" cy="100" r="4"/><circle cx="797" cy="122" r="2"/><circle cx="843" cy="143" r="3"/><circle cx="875" cy="184" r="5"/><circle cx="902" cy="228" r="5"/><circle cx="918" cy="276" r="4"/></g>
+<g class="plate"><rect class="wall" x="588" y="350" width="254" height="196" rx="26"/>
+<g class="key on" data-key="1" data-name="Hall"><rect class="face" x="598" y="360" width="77" height="176" rx="17"/><rect class="light" x="622" y="380" width="29" height="7" rx="3.5"/><text x="636.5" y="516">Hall</text></g>
+<g class="key" data-key="2" data-name="Porch"><rect class="face" x="677" y="360" width="77" height="176" rx="17"/><rect class="light" x="701" y="380" width="29" height="7" rx="3.5"/><text x="715.5" y="516">Porch</text></g>
+<g class="key" data-key="3" data-name="Kitchen"><rect class="face" x="755" y="360" width="77" height="176" rx="17"/><rect class="light" x="779" y="380" width="29" height="7" rx="3.5"/><text x="793.5" y="516">Kitchen</text></g>
+</g>
+<path class="swell" d="M-1200 618C-900 590-700 640-420 616S-80 596 160 622 470 652 700 616 1060 590 1300 618 1800 640 2200 608V677H-1200Z"/>
+<path class="shore" d="M-1200 652C-860 630-640 668-380 648S0 634 240 652 560 672 800 646 1200 632 1420 650 1900 664 2200 646V840H-1200Z"/>
+<circle class="pulse" r="9" hidden=""/>
+<text class="hint" x="715" y="332" hidden="">Press a key</text>
+</svg>
+    <p class="vh" role="status"></p>
+  </div>
+</div>
+</section>
+
+<section class="wrap boards" id="boards" aria-labelledby="boards-h">
+  <h2 id="boards-h">Three boards can run it</h2>
+  <table>
+    <thead><tr><th scope="col">Board</th><th scope="col">Speaks</th><th scope="col">How it gets on</th><th scope="col">So far</th></tr></thead>
+    <tbody>
+<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="Speaks">Zigbee, Bluetooth, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Over your network, from Tasmota’s own upgrade page. The case stays closed.</td><td data-h="So far"><strong class="so yes">Runs in homes</strong> Three have run homes since December 2026, the largest with some 55 Zigbee devices.</td></tr>
+<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee gateway</span></th><td data-h="Speaks">Zigbee, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Over your network, from Tasmota’s own upgrade page. The case stays closed.</td><td data-h="So far"><strong class="so part">Runs on the board</strong> No Zigbee device has been paired with one yet, and nobody has tried its Ethernet.</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="Speaks">Zigbee, Bluetooth, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">By <span class="nb">USB-C</span>, from a browser on a computer.</td><td data-h="So far"><strong class="so no">Not tried on a board</strong> It starts in an emulator. Nobody has run it on the hardware yet.</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Does your Sonoff or <span class="nb">ZB-GW03</span> still run what its maker put on it? Then it has to be opened once, to connect a USB serial adapter.</p>
+</section>
+
+<section class="wrap two move" id="move" aria-labelledby="move-h">
+  <div>
+    <h2 id="move-h">Coming from Tasmota, nothing is paired again</h2>
+    <p>On the Sonoff Zigbee Bridge Pro, NamiBridge32 goes on with the Zigbee network that Tasmota had. Lamps and switches with mains power are back at once, battery devices as they wake.</p>
+    <p class="note">The radio in the <span class="nb">ZB-GW03</span> can’t be given another bridge’s network, so its devices are paired anew.</p>
+  </div>
+  <div class="over">
+    <div><h3>Devices</h3><p>Their names come along, and so does the name of each key of a switch.</p></div>
+<div><h3>Rules and Berry scripts</h3><p>They become triggers where they can be converted. A report lists the ones left for you.</p></div>
+<div><h3>Drivers</h3><p>Tasmota’s <code>.zb</code> files work as they are.</p></div>
+<div><h3>MQTT</h3><p>The same server, the same topics, the same JSON.</p></div>
+  </div>
+  <figure>
+    <figcaption>What a sensor says over MQTT, before and after:</figcaption>
+    <pre tabindex="0"><b>tele/zigbee/Attic_sensor/SENSOR</b>
+{&quot;ZbReceived&quot;:{&quot;Attic sensor&quot;:{&quot;Device&quot;:&quot;0x1A2B&quot;,<wbr>&quot;Name&quot;:&quot;Attic sensor&quot;,<wbr>&quot;Temperature&quot;:21.35,<wbr>&quot;Humidity&quot;:61.1,<wbr>&quot;BatteryPercentage&quot;:50,<wbr>&quot;Endpoint&quot;:1,<wbr>&quot;LinkQuality&quot;:90}}}</pre>
+  </figure>
+</section>
+
+<section class="wrap two pic" id="keys" aria-labelledby="keys-h">
+  <div>
+    <h2 id="keys-h">Every key has a name and knows its lamp</h2>
+    <p>A wall switch with three keys is three lights, so it is shown as three. You run each one straight from the list.</p>
+    <div class="facts">
+    <div><h3>Lamps behind a switch</h3><p>When a wall switch cuts the power, a smart lamp goes silent. NamiBridge32 knows which key feeds it, so it says <em>No power</em> instead of calling the lamp broken. Turn the lamp on, and the bridge turns on the key first. Not on the <span class="nb">ZB-GW03</span>.</p></div>
+<div><h3>Groups</h3><p>Give them names, see who is in them, and run several lamps with one message. Groups that were in the network before are found, except on the <span class="nb">ZB-GW03</span>.</p></div>
+<div><h3>Two-way switches</h3><p>Link two keys, and each follows the other. They don’t set each other off in circles.</p></div>
+    </div>
+  </div>
+  <picture class="shot "><source srcset="assets/img/devices-en-dark.webp?v=6d77b9b7d7" media="(prefers-color-scheme: dark)"><img src="assets/img/devices-en-light.webp?v=d5da7a1b87" width="390" height="780" loading="lazy" decoding="async" alt="The device list: under the hall switch hang the lamps that its keys feed. The lit key and its lamps are yellow."></picture>
+</section>
+
+<section class="wrap two pic left" id="triggers" aria-labelledby="triggers-h">
+  <div>
+    <h2 id="triggers-h">A door opens, the hall lights up</h2>
+    <p>A trigger reads like a sentence: when this happens, and only if that is so, do these things.</p>
+    <div class="facts">
+    <div><h3>When</h3><p>A key is pressed, a sensor changes, the clock says so, the sun rises or sets, or the bridge starts.</p></div>
+<div><h3>Do</h3><p>Switch a device or a group, wait, call a web address, or send a message over MQTT.</p></div>
+    </div>
+    <p>Triggers run on the bridge, so they go on when your computer and your internet connection don’t.</p>
+  </div>
+  <picture class="shot "><source srcset="assets/img/triggers-en-dark.webp?v=bcad49dd34" media="(prefers-color-scheme: dark)"><img src="assets/img/triggers-en-light.webp?v=279afc80c8" width="390" height="560" loading="lazy" decoding="async" alt="The triggers page: a night light when the front door opens after dark, and one key that turns everything off."></picture>
+</section>
+
+<section class="deep" id="map" aria-labelledby="map-h">
+  <div class="wrap two pic">
+    <div>
+      <h2 id="map-h">See how the signal travels</h2>
+      <p>Zigbee devices pass messages on to each other. The map asks each of them whom it hears, and draws the network in three dimensions while they answer. A weak step is red, so you see where a repeater would help.</p>
+    </div>
+    <picture class="shot big"><img src="assets/img/map-en-dark.webp?v=46ecdc7ad1" width="560" height="620" loading="lazy" decoding="async" alt="The network map: the bridge in the middle, devices around it, and lines whose colour tells how strong each link is."></picture>
+  </div>
+</section>
+
+<section class="wrap two pic demo" id="demo" aria-labelledby="demo-h">
+  <div>
+    <h2 id="demo-h">Try it before you install it</h2>
+    <p>This is the page a bridge serves, with a made-up home behind it. All of it runs in your browser, so press whatever you like.</p>
+    <div class="facts">
+    <div><h3>Cut the power</h3><p>Under <em>Devices</em>, switch off a key of <em>Hall switch</em>: the lamps on it lose their power. Then turn one of those lamps on.</p></div>
+<div><h3>Pair something</h3><p>Tap <em>Add</em> and wait. Two made-up devices join, one after the other.</p></div>
+<div><h3>Write a trigger</h3><p>Under <em>Triggers</em>, open <em>Night light</em>, change it, and let it run.</p></div>
+<div><h3>Turn the network around</h3><p><em>Map</em> is under <em>Bridge</em>. Drag it, and tap a device to see its way to the bridge.</p></div>
+    </div>
+    <p class="note">Nothing is sent anywhere. The page is the newest one, so it may have something the current version lacks.</p>
+    <p class="act"><a class="btn" href="demo/?l=en">Open the demo</a><button type="button" class="btn quiet" data-reset hidden>Start over</button></p>
+  </div>
+  <div class="phone"><iframe src="demo/?l=en" title="Demo: the page of a bridge with a made-up home" loading="lazy"></iframe></div>
+</section>
+
+<section class="wrap" id="more" aria-labelledby="more-h">
+  <h2 id="more-h">What else it speaks</h2>
+  <div class="grid">
+  <div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth.</p></div>
+<div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. Not on the <span class="nb">ZB-GW03</span>.</p></div>
+<div><h3>Tuya</h3><p>The TS0601 family too, by the definitions of <span class="nb">zigbee-herdsman-converters</span>, except on the <span class="nb">ZB-GW03</span>. For anything missing, upload a driver file.</p></div>
+<div><h3>MQTT</h3><p>With Tasmota’s topics and JSON, so what listens to a Tasmota bridge goes on working. There is no Home Assistant discovery.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="installing" aria-labelledby="installing-h">
+  <h2 id="installing-h">Installing starts with a backup</h2>
+  <p>For a bridge that runs Tasmota. The install page gives you a kit with the firmware and the backup tool, and fills in the commands.</p>
+  <ol class="steps">
+    <li><h3>Save what is there</h3><p>A tool on your computer saves Tasmota, its settings, its rules and the keys of the Zigbee network. That copy is also your way back, so keep it, and keep it to yourself.</p></li>
+    <li><h3>Install over the network</h3><p>Tasmota fetches the new firmware from your computer. It takes one to two minutes, and the bridge stays on your <span class="nb">Wi-Fi</span>.</p></li>
+    <li><h3>Take over</h3><p>On the new bridge’s page, choose the backup. The devices, their names and your triggers are there again.</p></li>
+  </ol>
+  <p class="warn">Two bridges must never run in one Zigbee network. If you move to another board, the old one stays unplugged.</p>
+  <p class="note">The install page hasn’t been tried with a real board yet. Keep the backup, and try it on a bridge you can do without.</p>
+  <p class="act"><a class="btn" href="install/">Open the install page</a><a class="btn quiet" href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">Read the whole way</a></p>
+</section>
+
+<section class="wrap" id="safety" aria-labelledby="safety-h">
+  <h2 id="safety-h">A bad update doesn’t lock you out</h2>
+  <p>New versions come from this site. Once a day the bridge looks for one, and a green dot on its page tells you. It says nothing about itself or your devices. On the Firmware page you choose the channel, Stable or Beta, and when to install.</p>
+  <div class="grid three">
+  <div><h3>Signed</h3><p>The bridge installs only versions signed by this project. Turn that off on its page for a build of your own. Official versions still go in afterwards.</p></div>
+<div><h3>On trial</h3><p>A version that crashes at every start gives way to the one before, or to Tasmota’s rescue system. Cutting the power six times in a row does the same by hand.</p></div>
+<div><h3>Back to Tasmota</h3><p>One command puts Tasmota back from your backup, with its settings, its files and the Zigbee network.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="status" aria-labelledby="status-h">
+  <h2 id="status-h">What has been tried, and what hasn’t</h2>
+  <dl class="tried">
+    <div class="k0"><dt>Runs in homes</dt><dd>Three Sonoff Zigbee Bridge Pros. All three took over the network of a Tasmota bridge from its backup.</dd></div>
+    <div class="k1"><dt>Works on a board</dt><dd>Installing over Tasmota and going back, updates from a file, updating both kinds of Zigbee radio, triggers and web addresses, groups, the map, MQTT, one LampSmart Pro lamp and one Yeelight lamp.</dd></div>
+    <div class="k2"><dt>Tested on a computer only</dt><dd>Links between switches, extending another Zigbee network as a router, Tuya’s TS0601 devices, updates from this site.</dd></div>
+    <div class="k3"><dt>Never tried</dt><dd>The install page with a board, a Zigbee device on a <span class="nb">ZB-GW03</span>, Ethernet, the <span class="nb">SLZB-MR5U</span>.</dd></div>
+  </dl>
+  <p>If you try something that nobody has, <a href="https://github.com/ctsite/NamiBridge32/issues">tell us how it went</a>.</p>
+</section>
+
+<section class="wrap" id="docs" aria-labelledby="docs-h">
+  <h2 id="docs-h">Read on</h2>
+  <ul class="docs">
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">Moving in from Tasmota</a> <span>and the way back</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/hardware.md">The boards</a> <span>pins and radio firmware</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/mqtt.md">MQTT</a> <span>topics, messages, commands</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/triggers.md">Triggers and links</a> <span>everything they can do</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/circuits.md">Circuits</a> <span>lamps behind a wall switch</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/drivers.md">Device drivers</a> <span>for what isn’t known yet</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/http-api.md">HTTP API</a> <span>what the page itself uses</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/firmware-update.md">Updates</a> <span>how they go in, and what protects them</span></li>
+  </ul>
+</section>
+
+<section class="wrap two last" id="support" aria-labelledby="support-h">
+  <div>
+    <h2 id="support-h">Support the project</h2>
+    <p>NamiBridge32 is free. If it runs your home, you can help pay for the next board to test it on.</p>
+  </div>
+  <div>
+    <p class="act"><a class="btn" href="https://tasict.bobaboba.me"><img src="assets/boba.png?v=fcb7d9773b" alt="" width="26" height="26">Buy me a boba</a><a class="btn quiet" href="https://paypal.me/tasict">Tip with PayPal</a></p>
+    <p class="note">You can pay for a boba by card, without a PayPal account.</p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap foot">
+  <p>Free software under the <a href="https://github.com/ctsite/NamiBridge32/blob/main/LICENSE">GNU GPL, version 3 or later</a>.</p>
+  <p class="links"><a href="https://github.com/ctsite/NamiBridge32">GitHub</a><a href="https://github.com/ctsite/NamiBridge32/releases">Releases</a><a href="https://github.com/ctsite/NamiBridge32/issues">Report a problem</a><a href="https://github.com/ctsite/NamiBridge32/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a></p>
+  <p>NamiBridge32 isn’t connected with Sonoff, ITead, SMLIGHT, Xiaomi, Tuya or Tasmota.</p>
+</footer>
+</body>
+</html>

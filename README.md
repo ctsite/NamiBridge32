@@ -1,0 +1,106 @@
+# NamiBridge32
+
+Firmware that turns an ESP32 Zigbee gateway into a bridge that runs by itself: Zigbee and Bluetooth devices, a web page to run them, triggers, and MQTT. No server beside it, no account, no cloud.
+
+It installs from Tasmota's own upgrade page, without opening the case, and speaks Tasmota's MQTT: topics, names and JSON stay as they were, so what listens to a Tasmota Zigbee bridge goes on working. On the Sonoff Zigbee Bridge Pro it takes over the whole Zigbee network, and nothing has to be paired again.
+
+Website: <https://namibridge32.ctsite.cc/>, also in [繁體中文](https://namibridge32.ctsite.cc/zh-TW/), with a [demo](https://namibridge32.ctsite.cc/demo/) of the bridge's page. Firmware: [Releases](https://github.com/ctsite/NamiBridge32/releases).
+
+## Boards
+
+| | |
+|---|---|
+| Sonoff Zigbee Bridge Pro (ZBBridge-P) | Zigbee, Bluetooth, Wi-Fi |
+| ZB-GW03 V1.2 (eWeLink Zigbee gateway) | Zigbee, Ethernet, Wi-Fi |
+| SMLIGHT SLZB-MR5U | Zigbee, Bluetooth, Ethernet, Wi-Fi. **Not tried on a board yet** |
+
+Pins, radio firmware and partition layouts: [docs/hardware.md](docs/hardware.md).
+
+## Status
+
+| | |
+|---|---|
+| Runs in homes | Three Bridge Pros since December 2026, the largest with some 55 Zigbee devices. All three took over a Tasmota bridge's network from its backup |
+| Works on a board | Installing over Tasmota with its Wi-Fi kept, updates from a file, the rescue system and back, updating both kinds of Zigbee radio, triggers and webhooks, groups, the map, MQTT, a LampSmart Pro lamp, a Yeelight lamp |
+| Tested in QEMU and on a computer only | Links between switches, strengthening another Zigbee network as a router, encrypted Xiaomi sensors, Tuya's `TS0601` devices, updates from the project's site |
+| Never tried | The web installer on a board, a Zigbee device on a ZB-GW03, updating a Zigbee device's own firmware, Ethernet, the SLZB-MR5U |
+
+Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://github.com/ctsite/NamiBridge32/releases) marked as pre-releases, and bridges are offered them only when *Channel* on their Firmware page is set to Beta.
+
+## What it does
+
+- **Devices.** Switches and lamps are run from the list, key by key. Every device has a name, and so has every key of a wall switch. Readings are shown as Tasmota's list has them.
+- **Triggers.** When something happens, do something: switch a device, call a webhook, send a message over MQTT. By a device, the time, sunrise and sunset, or a start.
+- **Links** for two-way switches, which don't set each other off for ever.
+- **Circuits.** Lamps that a wall switch cuts off from power are bound to its key: whoever turns the lamp on turns on the key first ([docs/circuits.md](docs/circuits.md)).
+- **Groups** with names, those that were in the network before included.
+- **A map of the network** in 3D, with how strong each link is.
+- **Bluetooth**, on boards with room for it: sensors of Xiaomi, Qingping, BTHome, ATC and pvvx, and LampSmart Pro lamps.
+- **Yeelight lamps** on Wi-Fi, beside the Zigbee ones.
+- **Tuya devices**, the `TS0601` family included, by the definitions of zigbee-herdsman-converters. Tasmota's `.zb` files can be uploaded for others ([docs/drivers.md](docs/drivers.md)).
+- **MQTT** as Tasmota has it ([docs/mqtt.md](docs/mqtt.md)). There is no Home Assistant discovery.
+- **The web page** is in English and 繁體中文, and comes from the bridge.
+
+## Installing
+
+**Save the old bridge first.** A copy of Tasmota, its settings and its Zigbee network is the way back, and what the new bridge takes over from:
+
+```sh
+tools/tasmota_backup.py save 192.0.2.7 --out ~/backups/bridge
+tools/tasmota_backup.py install ~/backups/bridge 192.0.2.7 namibridge32-<version>-<board>.bin
+```
+
+Then, on the new bridge's page: Zigbee network › Take Over a Tasmota Bridge › Use Its Backup. The whole way, and the way back: [docs/import.md](docs/import.md).
+
+**Two bridges must never run in one Zigbee network.** After the new one took over, the old one stays unplugged.
+
+The network can't be taken over on a ZB-GW03: its devices are paired anew.
+
+For a board without Tasmota, and for the SLZB-MR5U, there is a [web installer](https://namibridge32.ctsite.cc/install/) that writes the chip by USB or a serial adapter. It has the latest release, never a beta ([docs/installer.md](docs/installer.md)).
+
+The bootloader and the partition table of the first two boards stay Tasmota's. Six short times of power in a row bring back the version before, or Tasmota's rescue system ([docs/firmware-update.md](docs/firmware-update.md)).
+
+## Updates
+
+The bridge looks for a new version on the project's website once a day, or when somebody presses *Check for Updates*. The page then says so, and installs it only when told to. It takes only versions signed by this project, unless **Official Versions Only** is off. A file can be uploaded as well. [docs/firmware-update.md](docs/firmware-update.md) has the rest, and how a release is made.
+
+## Building
+
+With [ESP-IDF](https://docs.espressif.com/projects/esp-idf/) v6.1.1 and its Python environment:
+
+```sh
+. ~/esp/esp-idf-v6.1.1/export.sh
+tools/build.sh zbbpro        # or zbgw03, mr5u
+```
+
+The image is `~/esp/build/namibridge32/<board>/namibridge32.bin`; `NB_BUILD_ROOT` changes the folder. With Node.js the web page inside is made smaller; without it, it is only larger.
+
+Without the project's signing key the image is unsigned. Tasmota takes it as it is. A bridge that runs NamiBridge32 takes it once **Official Versions Only** on its Firmware page is off, and takes the project's versions again afterwards.
+
+## Trying it without a bridge
+
+| | |
+|---|---|
+| `tools/mock_server.py --port 8090` | The page with a made-up home, at <http://127.0.0.1:8090/>. `--help` lists what can be set |
+| `tools/build.sh emulator && tools/emulator.py --fresh` | The whole firmware in Espressif's QEMU, at <http://127.0.0.1:8032/> |
+
+## Tests
+
+| | |
+|---|---|
+| `make -j4 -C test/host` | The firmware's logic on this computer, with made-up radios and devices. Needs one earlier build, which fetches cJSON |
+| `tools/i18n.py check` | The texts of the page in both languages |
+| `node test/web/test_page.mjs` | The page, in a Chrome without a window |
+| `node test/web/test_installer.mjs` | The web installer, the same way |
+| `test/emulator/test_home.py` | The firmware in QEMU with a made-up home. After `make -C test/host fake_home && tools/build.sh emulator` |
+| `test/emulator/test_update.py` | Updates, and the way in from Tasmota and back. Needs the signing keys `tools/build.sh` looks for in `keys/`; for your own, `espsecure generate-signing-key` makes them |
+
+## Documents
+
+[Web page](docs/web-ui.md), [HTTP API](docs/http-api.md), [MQTT](docs/mqtt.md), [triggers](docs/triggers.md), [circuits](docs/circuits.md), [drivers](docs/drivers.md), [moving in from Tasmota](docs/import.md), [updates](docs/firmware-update.md), [web installer](docs/installer.md), [boards](docs/hardware.md).
+
+## Licence
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). What others made and the firmware or the installer contains is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+NamiBridge32 isn't connected with Sonoff, ITead, SMLIGHT, Xiaomi, Tuya or Tasmota.

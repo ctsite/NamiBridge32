@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+# Pushing an annotated tag named after a bare version (0.10.0), whose message
+# is the release notes, builds every board, signs it with the project's keys and
+# publishes the release. A beta (0.10.0-beta.1) becomes a pre-release, which is
+# offered on the Beta channel only. Pages (pages.yml) follows by itself.
+# docs/firmware-update.md, "Making a release".
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+', '[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: The version of version.txt, with notes
+        run: |
+          [ "$TAG" = "$(tr -d ' \r\n' < version.txt)" ] || { echo "::error::The tag is $TAG, version.txt says $(cat version.txt)"; exit 1; }
+          # Checkout may leave a lightweight one.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || { echo "::error::Tag with git tag -a, and the notes as its message, a line starting with '- ' for each"; exit 1; }
+          git tag -l --format='%(contents)' "$TAG" | grep -q '^- ' || { echo "::error::The tag's message has no line starting with '- '"; exit 1; }
+
+  firmware:
+    name: Firmware
+    needs: check
+    uses: ./.github/workflows/firmware.yml
+    with:
+      release: true
+    secrets:
+      NB_SIGNING_KEY_ECDSA: ${{ secrets.NB_SIGNING_KEY_ECDSA }}
+      NB_SIGNING_KEY_RSA3072: ${{ secrets.NB_SIGNING_KEY_RSA3072 }}
+
+  publish:
+    name: Publish
+    needs: firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          merge-multiple: true
+          path: builds
+      - name: The release's files
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git tag -l --format='%(contents)' "$TAG" > "$RUNNER_TEMP/notes.md"
+          NB_BUILD_ROOT=builds python3 tools/release.py --out assets --notes "$RUNNER_TEMP/notes.md"
+          for b in zbgw03 zbbpro mr5u; do mv "builds/$b/symbols.elf.gz" "assets/symbols-$TAG-$b.elf.gz"; done
+          (cd assets && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" . && cat SHA256SUMS)
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=()
+          [[ "$TAG" == *-* ]] && pre=(--prerelease --latest=false)
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}" assets/*

@@ -1,0 +1,9 @@
+# Espressif's QEMU: its Ethernet, and no radio hardware at all.
+CONFIG_NB_BOARD_EMULATOR=y
+CONFIG_ETH_USE_ESP32_EMAC=n
+CONFIG_ETH_USE_OPENETH=y
+CONFIG_ESP_TASK_WDT_EN=n
+CONFIG_ESP_INT_WDT=n
+# Off on a board, but tested here.
+CONFIG_NB_BLUETOOTH_KEYS=y
+CONFIG_NB_DEVICE_UPDATES=y

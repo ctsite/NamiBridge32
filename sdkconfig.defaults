@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# NamiBridge32: classic ESP32, 4 MB flash. boards/ adds what one board needs.
+
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_ESP_TIMER_TASK_STACK_SIZE=4096
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
+
+# Updates (docs/firmware-update.md): rollback, and images signed with the
+# project key, checked on update only. ECDSA, because the classic ESP32's
+# RSA scheme needs chip revision 3. Secure Boot and flash encryption stay
+# off, so serial flashing stays open (GPL-3.0). The key file is git-ignored;
+# CI writes it from a repository secret.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
+CONFIG_SECURE_SIGNED_APPS_ECDSA_SCHEME=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="keys/signing_key_ecdsa.pem"
+
+# mbedTLS for the release check and download (and MQTT over TLS): buffers
+# only while a connection needs them, the common CAs, and no copy of the
+# peer's certificate after the handshake (about 4 KB less).
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="certs/more_roots.pem"
+# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_COLORS=n
+CONFIG_LOG_TIMESTAMP_SOURCE_RTOS=y
+
+# Wi-Fi: the setup hotspot runs beside the station. Traffic is light, so
+# few buffers: memory is what a board without PSRAM is short of. Not so the
+# dynamic receive buffers, which exist only while a packet waits: with 8 of
+# them, packets waiting for a missing one held them all, nothing more came in,
+# and an upload stood still for seconds (measured on a ZB-GW03).
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_RX_BA_WIN=4
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+
+# esp-mqtt sends one queued message each time it stops waiting for the broker.
+# By default that is once a second: ten switches took ten seconds to be told.
+# In the middle of a message it waits longer: components/nb_mqtt/esp_mqtt_wait.h.
+CONFIG_MQTT_USE_CUSTOM_CONFIG=y
+CONFIG_MQTT_POLL_READ_TIMEOUT_MS=20
+
+# Web page 9, MQTT, the setup DNS server, an outgoing webhook, Yeelight.
+CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LWIP_SNTP_MAX_SERVERS=2
+CONFIG_LWIP_DHCP_GET_NTP_SRV=y
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
+
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+CONFIG_HTTPD_PURGE_BUF_LEN=128
+
+CONFIG_MDNS_MAX_SERVICES=6
+CONFIG_MDNS_TASK_STACK_SIZE=4096
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
+
+
+# The DNS servers follow the interface that carries the traffic.
+CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF=y
+
+# Tasmota's bootloader and partition table stay on the board, so nothing here
+# may depend on ours; the table is at Tasmota's (and ESP-IDF's) offset.
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# A web call of a trigger may go to a device with a self-signed certificate;
+# only calls marked so skip the check (nb_out.c).
+CONFIG_ESP_TLS_INSECURE=y
+CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
+
+# With one slot of Tasmota's, an update waits behind the running image, so two
+# images must fit in it (tools/build.sh, docs/firmware-update.md).
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+# Leaves out what ESP-IDF says when a call inside it fails. Our code logs its own.
+CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_SOFTAP=n
+CONFIG_ETH_USE_SPI_ETHERNET=n
+CONFIG_MBEDTLS_ERROR_STRINGS=n
+CONFIG_MBEDTLS_PEM_WRITE_C=n
+CONFIG_MBEDTLS_X509_CRL_PARSE_C=n
+CONFIG_MBEDTLS_X509_CSR_PARSE_C=n
+CONFIG_MBEDTLS_ECP_DP_BP256R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED=n
+# The bridge calls others over TLS and serves nothing over it.
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+CONFIG_MBEDTLS_CIPHER_MODE_CFB=n
+CONFIG_MBEDTLS_CIPHER_MODE_OFB=n
+CONFIG_MBEDTLS_CIPHER_MODE_XTS=n
+CONFIG_MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+# What only a server does with TLS, and what nothing here asks for.
+CONFIG_MBEDTLS_SSL_CACHE_C=n
+CONFIG_MBEDTLS_SERVER_SSL_SESSION_TICKETS=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_SELF_TEST=n
+CONFIG_MBEDTLS_PKCS5_C=n
+CONFIG_MBEDTLS_FS_IO=n
+CONFIG_MBEDTLS_X509_REMOVE_INFO=y
+# No interface is ever given an IPv6 address.
+CONFIG_LWIP_IPV6=n
+CONFIG_MDNS_ENABLE_BROWSE=n
+# MQTT goes over TCP only (nb_mqtt.c).
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=n
+# Nobody listens to what the web server and the client tell about each request.
+CONFIG_HTTPD_ENABLE_EVENTS=n
+# JSON nested deeper than anything the bridge reads or writes would only
+# overflow the stack of the task that parses it.
+CONFIG_CJSON_NESTING_LIMIT=32

@@ -1,0 +1,3238 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The page in a headless Chrome against tools/mock_server.py:
+//
+//     node test/web/test_page.mjs [--shots folder] [--part 1/3] [--at-once 8] [one of FLOWS…]
+//
+// Each flow has a page and a mock bridge of its own, so they run side by
+// side: all of them at once, unless --at-once says how many a slower computer
+// has room for. It checks what the page does, not what the firmware does:
+// test/emulator/ has the other half.
+
+import {spawn} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {browser, sleep} from './browser.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1] : null;
+const HALL = 'FADEC000A55A1A01', LIVING = 'FADEC000A55A1A02', LAMP = 'FADEC000A55A1A04', BATH = 'FADEC000A55A1A06', STAIRS = 'FADEC000A55A1A07',
+  STUDY = 'FADEC000A55A1A0A', CURTAIN = 'FADEC000A55A1A0B', GARAGE = 'FADEC000A55A1A0C', REMOTE = 'FADEC000A55A2B01', DOOR = 'FADEC000A55A2B05', LEAK = 'FADEC000A55A2B07',
+  STRIP = 'FADEC000A55A3C04', CHARGER = 'FADEC000A55A4D1C';
+let checks = 0, failed = 0;
+const ok = (c, what, more) => { checks++; if (!c) { failed++; console.log('FAILED: ' + what + (more === undefined ? '' : ': ' + JSON.stringify(more))); } };
+
+// From the ticked ones to what about them. A second tap that comes at once
+// is taken for a double tap.
+const next = async (p) => { await p.run(`document.querySelector('.sheet [data-a=pkGo]').click()`); await p.until(`!!document.querySelector('.sheet [data-a=pkSel]')`, 'what about it'); await sleep(450); };
+
+const freePort = () => new Promise(r => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+async function mock(scenario) {
+  const port = await freePort();
+  const p = spawn('python3', [join(ROOT, 'tools/mock_server.py'), '--still', '--port', port, '--scenario', scenario || 'mode=normal,admin=declined'], {stdio: 'ignore'});
+  const base = 'http://127.0.0.1:' + port;
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(base + '/')).ok) break; } catch (e) { if (i > 100) throw e; }
+    await sleep(80);
+  }
+  const api = async (method, path, body) => (await fetch(base + path, {method, headers: {'X-Nami': '1'}, body: body && JSON.stringify(body)})).json();
+  return {base, api, get: path => api('GET', '/api/' + path), poke: d => api('POST', '/api/mock/home', d), stop: () => p.kill()};
+}
+
+// The bridge helps another network, and comes back. The mock's first search
+// finds that network closed, the second one two that are open.
+const strengthen = async (p, m, lang) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, 20000), pic = n => shot(lang, 'rp-' + n);
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#zigbee');
+  await act('rpAsk');
+  await p.until(`!!document.querySelector('.sheet')`);
+  ok(/19/.test(await p.run(`document.querySelector('.sheet').innerText`)), 'it says how many devices rest', await p.run(`document.querySelector('.sheet').innerText`));
+  await pic('question');
+  await act('zbSetGo');
+  await has(zh ? '尋找網路' : 'Find the Network', 'back after the restart, with one step');
+  ok(!(await text()).includes('PAN ID'), 'on no network');
+  await pic('start');
+  await act('rpDo');
+  await p.until(`!!document.querySelector('.hero.ripple.on')&&/0:[23]\\d/.test(document.body.innerText)`, 'it searches, and counts');
+  await pic('search');
+  await has(zh ? '網路沒有開放加入' : 'The Network Isn’t Open', 'what to do about a closed one');
+  await act('rpDo');
+  await p.until(`document.querySelectorAll('[data-a=rpDo][data-v]').length===2`, 'two to choose from', 20000);
+  await pic('choose');
+  await act('rpDo', 1);
+  await has(zh ? '正在增強網路' : 'Strengthening the Network', 'in it');
+  ok((zh ? /頻道\s+25[\s\S]*微弱，經由其他裝置/ : /Channel\s+25[\s\S]*Weak, through a device/).test(await text()) && (await text()).includes(zh ? '請放在主機與需要增強的裝置中間' : 'about halfway'), 'where it stands badly, it says where to put it', await text());
+  await pic('weak');
+  await p.run(`location.hash='#bridge'`);
+  await has(zh ? '增強器，頻道 25' : 'Repeater, channel 25');
+  await p.run(`location.hash='#devices'`);
+  await p.until(`!!document.querySelector('[data-a=rpBack]')`, 'the list says why its devices rest');
+  ok((await text()).includes(zh ? '橋接器目前是增強器' : 'The bridge is a repeater') && !/Zigbee is off|Zigbee 已關閉/.test(await text()), 'and not that Zigbee is off');
+  await pic('devices');
+  await p.run(`location.hash='#triggers'`);
+  await has(zh ? '目前是增強器。用到' : 'is a repeater. Triggers', 'so do the triggers');
+  await p.run(`location.hash='#zigbee'`);
+  await act('rpLeave');
+  await act('rpLeaveGo');
+  await has(zh ? '尋找網路' : 'Find the Network', 'it left');
+  await act('rpBack');
+  await act('zbSetGo');
+  await p.until(`!!document.querySelector('[data-a=rpAsk]')`, 'its own network again', 20000);
+  ok((await m.get('zigbee')).repeater === false && (await m.get('devices')).state === 'online', 'with its devices');
+};
+
+// What one device sends over MQTT, triggers as the old bridge's scripts had
+// them, and why the bridge started.
+const scripts = async (p, m, lang) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', pic = n => shot(lang, 'sc-' + n), dev = async id => (await m.get('devices')).devices.find(x => x.ieee === id);
+  const submit = async () => { await p.run(`document.querySelector('.sheet button[type=submit]').click()`); await p.until(`!document.querySelector('.sheet')`, 'the sheet closes'); };
+  const edit = async a => { await p.run(`document.querySelector('[data-a=tpEdit][data-v=${a}]').click()`); await p.until(`!!document.getElementById('tp-on')`); };
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#device/' + DOOR);
+  await p.until(`!!document.querySelector('[data-v="#topics/${DOOR}"]')`, 'the way there, on the device');
+  await pic('device');
+  await p.run(`document.querySelector('[data-v="#topics/${DOOR}"]').click()`);
+  await p.until(`document.querySelectorAll('[data-a=tpEdit]').length===3&&!document.body.innerText.includes('/…/')`, 'its values, and the bridge\'s topic');
+  ok((await text()).split('…/Contact').length === 3 && (await text()).includes('/Front_door/SENSOR'), 'as they always were sent', await text());
+  await pic('topics');
+  await edit('ZoneStatusChange');
+  ok(/Front_door\/Contact/.test(await text()) && (await text()).includes(zh ? '也用這個名稱' : 'has this name, too'), 'two on one topic are told');
+  await p.type('tp-name', 'Door state');
+  ok(await p.run(`document.querySelector('.sheet button[type=submit]').disabled`) && (await text()).includes(zh ? '不能有空格' : 'No spaces'), 'not every name can be a topic');
+  await p.type('tp-name', 'State');
+  await p.run(`document.getElementById('tp-keep').click()`);
+  await pic('value');
+  await submit();
+  await p.until(`document.body.innerText.includes('…/State')`, 'under its new name');
+  ok(JSON.stringify((await dev(DOOR)).mqtt) === '{"alone":{"ZoneStatusChange":{"name":"State","retain":false}}}', 'only what differs is kept', (await dev(DOOR)).mqtt);
+  await edit('BatteryPercentage');
+  await p.run(`document.getElementById('tp-on').click()`);
+  await p.until(`!document.getElementById('tp-name')`, 'nothing to name when it is not sent');
+  await submit();
+  await p.run(`document.getElementById('tp-all').click()`);
+  await p.until(`document.getElementById('tp-all').getAttribute('aria-checked')==='true'&&!document.getElementById('tp-all').disabled`, 'the whole message is retained');
+  ok(JSON.stringify((await dev(DOOR)).mqtt) === '{"alone":{"ZoneStatusChange":{"name":"State","retain":false},"BatteryPercentage":false},"retain":true}', 'and one stays out', (await dev(DOOR)).mqtt);
+  await pic('changed');
+  // Back to how it was leaves nothing.
+  await edit('ZoneStatusChange');
+  await p.type('tp-name', 'Contact');
+  await p.run(`document.getElementById('tp-keep').click()`);
+  await submit();
+  await edit('BatteryPercentage');
+  await p.run(`document.getElementById('tp-on').click()`);
+  await submit();
+  await p.run(`document.getElementById('tp-all').click()`);
+  await p.until(`document.getElementById('tp-all').getAttribute('aria-checked')==='false'&&!document.getElementById('tp-all').disabled`);
+  ok((await dev(DOOR)).mqtt === undefined, 'back to always', (await dev(DOOR)).mqtt);
+  // Two of a kind.
+  const [one, two] = ['FADEC000A55A2B03', 'FADEC000A55A2B04'];
+  await p.run(`location.hash='#topics/${one}'`);
+  await p.until(`!!document.querySelector('[data-v=Humidity]')`);
+  ok(!await p.run(`!!document.querySelector('[data-a=tpLike]')`), 'they are alike');
+  await edit('Humidity');
+  await p.type('tp-name', 'RH');
+  await submit();
+  await p.until(`!!document.querySelector('[data-a=tpLike]')`, 'and then not');
+  await pic('like');
+  await act('tpLike');
+  await p.until(`!document.querySelector('[data-a=tpLike]')`, 'both have it');
+  ok((await dev(two)).mqtt.alone.Humidity.name === 'RH', 'the other one, too');
+  // Any or all, and every report.
+  await p.run(`location.hash='#trigger/new'`);
+  const choose = async (id, label) => {
+    await p.until(`!!document.querySelector('.sheet [data-a=pkTick][data-v^="${id}"]')`);
+    await p.run(`document.querySelector('.sheet [data-a=pkTick][data-v^="${id}"]').click()`);
+    await sleep(100);
+    await next(p);
+    await p.run(`[...document.querySelectorAll('[data-a=pkSel]')].find(e=>e.innerText.includes(${JSON.stringify(label)})).click()`);
+  };
+  await choose(one, zh ? '溫度高於' : 'Temperature above');
+  await p.run(`document.getElementById('pk-each').click()`);
+  await pic('each');
+  await submit();
+  ok((await text()).includes(zh ? '（每次回報）' : '(every report)') && !await p.run(`!!document.querySelector('[data-v^="tr-all"]')`), 'one is always any', await text());
+  await act('trAdd');
+  await choose(one, zh ? '濕度低於' : 'Humidity below');
+  await submit();
+  await p.until(`!!document.querySelector('[data-v="tr-all/all"]')`, 'two of one device can be asked for together');
+  await p.run(`document.querySelector('[data-v="tr-all/all"]').click()`);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(zh ? '同一則訊息裡全部符合' : 'one message says all of this')})`);
+  await pic('all');
+  await p.run(`document.querySelector('[data-a=trAdd][data-v=do]').click()`);
+  await p.until(`!!document.querySelector('[data-a=pkOther][data-v=yeelight]')`);
+  await p.run(`document.querySelector('[data-a=pkOther][data-v=yeelight]').click()`);
+  await p.until(`!!document.getElementById('fo-host')`);
+  await p.type('fo-host', '192.0.2.9');
+  await p.run(`document.querySelector('[data-v="fo-yv/on"]').click()`);
+  await p.until(`!!document.getElementById('fo-br')`);
+  await p.type('fo-br', '100');
+  await pic('yeelight');
+  await submit();
+  await act('trSave');
+  await p.until(`location.hash.startsWith('#topics/')`);
+  const r = (await m.get('rules')).rules.at(-1);
+  ok(r.all === true && r.when.length === 2 && !r.when.some(w => 'each' in w) && r['do'][0].bright === 100, 'saved so', r);
+  await pic('triggers');
+  await p.run(`location.hash='#trigger/${'${r.id}'}'`.replace('${r.id}', r.id));
+  await p.until(`document.querySelector('[data-v="tr-all/all"]')?.getAttribute('aria-pressed')==='true'`, 'and read so');
+  await p.run(`document.querySelector('[data-a=trDel][data-v="when/1"]').click()`);
+  await p.run(`document.querySelector('[data-a=trEdit][data-v="when/0"]').click()`);
+  await p.until(`!!document.getElementById('pk-each')`);
+  await p.run(`document.getElementById('pk-each').click()`);
+  await submit();
+  await act('trSave');
+  await p.until(`location.hash.startsWith('#topics/')`);
+  const now = (await m.get('rules')).rules.at(-1);
+  ok(!('all' in now) && now.when[0].each === true, 'one alone needs no all', now);
+  // Keys with names of their own say the whole message under them.
+  await p.run(`location.hash='#topics/${LIVING}'`);
+  await p.until(`document.querySelectorAll('.tpc').length>1&&!document.body.innerText.includes('/…/')`, 'a topic for each key');
+  const living = await dev(LIVING), tops = await p.run(`[...document.querySelectorAll('.tpc')].map(e=>e.textContent.split('/').slice(2).join('/'))`);
+  ok(JSON.stringify(tops) === JSON.stringify([...new Set(living.eps.map(e => (e.name || living.name).replace(/[+# ]/g, '_') + '/SENSOR'))]), 'under the names they have', tops);
+  await pic('keys');
+  // What went round rests, and says so.
+  const l = (await m.get('rules')).links[0];
+  await m.poke({loop: 'link/' + l.id});
+  await m.poke({loop: r.id});
+  await p.run(`location.hash='#triggers'`);
+  await p.until(`document.querySelectorAll('.t3.bad').length===2`, 'both in the list');
+  await pic('loops');
+  await p.run(`location.hash='#link/${'${l.id}'}'`.replace('${l.id}', l.id));
+  await p.until(`document.querySelector('.alert.w')?.innerText.includes(${JSON.stringify(zh ? '一直互相觸發' : 'kept setting each other off')})`, 'the switches say it');
+  await pic('loop');
+  await p.run(`location.hash='#trigger/${'${r.id}'}'`.replace('${r.id}', r.id));
+  await p.until(`document.querySelector('.alert.w')?.innerText.includes(${JSON.stringify(zh ? '一直重複執行' : 'kept setting itself off')})`, 'and the trigger');
+  await p.run(`location.hash='#info'`);
+  await p.until(`!!document.querySelector('[data-v="#restarts"]')`);
+  await p.run(`document.querySelector('[data-v="#restarts"]').click()`);
+  await p.until(`document.querySelectorAll('.main .r').length===4&&document.querySelector('.main .r').innerText.includes('0.6.0')`, 'the latest start first');
+  ok(await p.run(`document.querySelectorAll('.t1.bad').length`) === 2, 'those that went wrong stand out');
+  await pic('restarts');
+};
+
+// For the flows about Bluetooth lamps.
+const lampTools = p => {
+  const text = () => p.run('document.body.innerText'), has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, 20000);
+  const act = async (a, n = 0) => {
+    await p.until(`(e=>e&&!e.disabled)(document.querySelectorAll('[data-a=${a}]')[${n}])`, a + ' can be pressed', 8000);
+    await p.run(`document.querySelectorAll('[data-a=${a}]')[${n}].click()`);
+  };
+  const blink = async (n, again) => {
+    await act('lmBlink', again ? 1 : 0);
+    await p.until(`(e=>e&&e.disabled)(document.querySelector('[data-a=lmYes]'))&&/${n} 種，共 4|${n} of 4/.test(document.body.innerText)`, 'way ' + n + ', and no answer before the lamp had its time');
+  };
+  const shot = async (lang, name) => { await sleep(400); ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), 'lamp ' + lang + ' ' + name + ' fits'); if (SHOTS) await p.shot(join(SHOTS, 'lamp-' + lang + '-' + name + '.png')); };
+  return {text, act, blink, has, shot};
+};
+const addLamp = async (p, m, lang) => {
+  const {text, act, blink, shot} = lampTools(p), ID = '0001C0FFEE005A1E';
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#add');
+  await p.until(`!!document.querySelector('[data-v="#lamp"]')`, 'lamps are on the page for new devices');
+  await shot(lang, 'add');
+  await p.run(`document.querySelector('[data-v="#lamp"]').click()`);
+  await p.until(`!!document.querySelector('[data-a=lmPair]')`);
+  await shot(lang, 'start');
+  await act('lmPair');
+  await p.until(`!!document.querySelector('.hero.ripple.on')&&/0:[34]\\d/.test(document.body.innerText)`, 'it calls for 40 seconds');
+  await shot(lang, 'pair');
+  await blink(1);
+  await blink(2);
+  await blink(3);
+  await blink(3, true);
+  await shot(lang, 'ask');
+  await act('lmYes');
+  await p.until(`!!document.getElementById('nm')`, 'its name is asked for at once');
+  ok((await m.get('devices')).devices.some(x => x.ieee === ID), 'the lamp is there');
+  await p.type('nm', 'Dining lamp');
+  await p.run(`document.querySelector('.sheet button[type=submit]')?.click()`);
+  await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('Dining lamp')`);
+  ok(/can’t answer|不會回報狀態/.test(await text()) && !/Ask It Again|Signal/.test(await text()), 'its page says that it can not answer');
+  ok(await p.run(`(e=>e.min==='154'&&e.max==='370')(document.querySelector('[id=sl-ct1]'))`), 'warmth within its range');
+  await p.run(`document.querySelector('[data-a=key]').click()`);
+  await p.until(`document.querySelector('[data-a=key]').getAttribute('aria-checked')==='false'`, 'its switch works');
+  await act('more');
+  await shot(lang, 'device');
+  await act('lmFollow');
+  await p.until(`!!document.querySelector('.sheet')`);
+  await shot(lang, 'follow');
+  await p.until(`/Heard It|聽到了/.test(document.querySelector('.sheet')?.innerText||'')`, 'an app was heard', 8000);
+  await act('close');
+  await p.until(`!!document.querySelector('[data-a=lmAlone]')&&/follows 1 sender|跟隨 1 個來源/.test(document.body.innerText)`, 'and is followed');
+  await act('lmAlone');
+  await p.until(`!document.querySelector('[data-a=lmAlone]')`, 'until it is told to stop');
+  await p.run(`location.hash='#group/new'`);
+  await act('mbAdd');
+  await p.until(`document.querySelectorAll('.sheet .r').length>3`);
+  ok(!(await p.run(`document.querySelector('.sheet').innerText`)).includes('Dining lamp'), 'a Zigbee group can not have it');
+  await act('close');
+  await p.run(`location.hash='#link/new'`);
+  await p.until(`document.querySelector('.scr').getAttribute('data-k').startsWith('link')`);
+  await act('mbAdd');
+  await p.until(`document.querySelectorAll('.sheet .r').length>3`);
+  ok((await p.run(`document.querySelector('.sheet').innerText`)).includes('Dining lamp'), 'a link can', await text());
+  await m.api('DELETE', '/api/devices/' + ID);
+};
+
+// What else Bluetooth hears, on a Bridge Pro: by how near it is, and carrying
+// a device to the bridge brings it to the top.
+// The bridge's time zone and place: what the browser gives by itself, what is
+// chosen, and what the page says about both.
+const time = async (p, m, lang) => {
+  const zh = lang !== 'en', w = (a, b) => zh ? a : b, body = () => p.run('document.body.innerText'), dark = zh;
+  const shot = async n => { await sleep(300); ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ': ' + n + ' fits'); if (SHOTS) await p.shot(join(SHOTS, 'time-' + lang + '-' + n + '.png'), true); };
+  const has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x);
+  await p.call('Emulation.setTimezoneOverride', {timezoneId: 'Europe/Berlin'});
+  if (dark) await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'dark'}]});
+  await m.api('PUT', '/api/lang', {lang});
+  await m.api('PUT', '/api/rules', {links: [], rules: []});
+  await p.open(m.base + '/?' + lang + '#devices');
+  let z;
+  for (let i = 0; i < 50 && (z = await m.get('timezone')).name !== 'Europe/Berlin'; i++) await sleep(100);
+  ok(z.auto && z.name === 'Europe/Berlin' && z.rule === '<+01>-1<+02>,M3.5.0,M10.5.0/3', lang + ': the browser gives its zone, with daylight saving', z);
+  await p.run(`location.hash='#bridge'`);
+  await p.until(`/${w('時間與位置', 'Time and place')}\\s+\\d\\d:\\d\\d/.test(document.body.innerText)`, 'the time beside the way there');
+  await shot('bridge');
+  await p.run(`document.querySelector('[data-v="#time"]').click()`);
+  await has(w('在下面填上位置', 'Enter the place below'), 'without a place it asks for one');
+  ok(/Europe\/Berlin UTC\+0[12]:00/.test(await body()) && w(/夏令時間\s+(3|10)月\d+日 0[23]:00 (開始|結束)/, /Daylight saving time\s+(Starts March|Ends October) \d+ 0[23]:00/).test(await body()), lang + ': the zone and its next change', await body());
+  const save = `[data-a=tzSave]`, off = () => p.run(`document.querySelector('${save}').disabled`);
+  ok(await off(), 'nothing to save yet');
+  await shot('empty');
+  await p.type('pl-lat', '52.5');
+  ok(await off(), 'half a place is none');
+  await p.type('pl-lat', '91');
+  await p.type('pl-lon', '13.4');
+  ok(await off(), 'nor is one off the earth');
+  await p.run(`(e=>{for(const x of ['5','52','52,','52,5']){e.value=x;e.dispatchEvent(new Event('input',{bubbles:true}))}})(document.getElementById('pl-lat'))`);
+  ok(await p.run(`document.getElementById('pl-lat').value+'|'+document.getElementById('pl-lon').value`) === '52,5|13.4' && await off(), 'a comma typed is not a pair');
+  // Both from the clipboard, as a map gives them.
+  await p.run(`(e=>{e.value='52.5200, 13.4050';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.getElementById('pl-lon'))`);
+  ok(await p.run(`document.getElementById('pl-lat').value+'|'+document.getElementById('pl-lon').value`) === '52.5200|13.4050', 'a pasted pair fills both');
+  await p.run(`document.querySelector('${save}').click()`);
+  await p.until(`!!document.querySelector('.sun svg')`, 'the day is drawn');
+  z = await m.get('timezone');
+  const hm = x => ('0' + (x / 60 | 0)).slice(-2) + ':' + ('0' + x % 60).slice(-2);
+  ok(z.place.lat === 52.52 && z.place.lon === 13.405 && z.auto, 'the place alone was saved', z);
+  ok((await body()).includes(hm(z.sunrise)) && (await body()).includes(hm(z.sunset)), 'with the bridge\'s sunrise and sunset', await body());
+  ok(await off(), 'saved, so nothing is left to save');
+  await shot('day');
+  // Another zone by hand: it no longer fits the place, and the page says so.
+  await p.run(`document.querySelector('[data-a=tzA]').click()`);
+  await p.until(`document.querySelectorAll('#tzz option').length>300`, 'zones to choose from');
+  await p.run(`(e=>{e.value='Australia/Lord_Howe';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.getElementById('tzz'))`);
+  await p.run(`document.querySelector('${save}').click()`);
+  await has(w('時區和位置對不上', 'don’t match'), 'a zone that does not fit the place');
+  z = await m.get('timezone');
+  ok(!z.auto && z.rule === '<+1030>-10:30<+11>-11,M10.1.0,M4.1.0', 'its rule, by half an hour', z);
+  await shot('odd');
+  for (const [name, rule] of [['Asia/Taipei', '<+08>-8'], ['America/New_York', '<-05>5<-04>,M3.2.0,M11.1.0'], ['Asia/Katmandu', '<+0545>-5:45'],
+    ['America/St_Johns', '<-0330>3:30<-0230>,M3.2.0,M11.1.0'], ['Australia/Sydney', '<+10>-10<+11>,M10.1.0,M4.1.0/3']]) {
+    await p.run(`(e=>{e.value='${name}';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.getElementById('tzz'))`);
+    await p.until(`!document.querySelector('${save}').disabled`, name + ' can be saved');
+    await p.run(`document.querySelector('${save}').click()`);
+    // The button is off while it saves, too.
+    for (let i = 0; i < 50 && (await m.get('timezone')).name !== name; i++) await sleep(50);
+    await p.until(`(b=>b.disabled&&b.innerText.trim()===${JSON.stringify(w('儲存', 'Save'))})(document.querySelector('${save}'))`, name + ' is saved');
+    z = await m.get('timezone');
+    ok(z.name === name && z.rule === rule, 'the rule of ' + name, z);
+  }
+  // Far north in winter or summer there is nothing to draw.
+  await p.type('pl-lat', '-89.5');
+  await p.until(`!document.querySelector('${save}').disabled`, 'the pole can be saved');
+  await p.run(`document.querySelector('${save}').click()`);
+  await p.until(`!document.querySelector('.sun')`, 'no sunrise at the pole');
+  ok(w(/太陽不會/, /sun doesn’t/).test(await body()), 'in words', await body());
+  // Back to automatic, which takes this browser's zone at once.
+  await p.run(`document.querySelector('[data-a=tzA]').click()`);
+  await p.until(`!document.querySelector('${save}').disabled`, 'which can be saved');
+  await p.run(`document.querySelector('${save}').click()`);
+  await p.until(`/Europe\\/Berlin UTC/.test(document.body.innerText)&&document.querySelector('${save}').disabled`, 'automatic again');
+  await p.run(`document.querySelector('[data-a=back]').click()`);
+  await p.until(`location.hash==='#bridge'`, 'back to the Bridge tab');
+};
+const around = async (p, m, lang) => {
+  const {text, shot} = lampTools(p), en = lang === 'en', has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, lang + ': ' + (why || x));
+  const part = n => p.run(`(()=>{const h=[...document.querySelectorAll('.hd')][${n}];return h?h.innerText+' '+h.nextElementSibling.innerText:''})()`);
+  await m.api('PUT', '/api/lang', {lang});
+  await m.poke({quiet: true});
+  // Whoever opens the bridge and wonders about Bluetooth finds it there, and at its switch.
+  const back = async to => { await p.run(`document.querySelector('[data-a=back]').click()`); await p.until(`location.hash==='${to}'`, lang + ': and back to ' + to); };
+  await p.open(m.base + '/?' + lang + '#devices');
+  await has(en ? 'About 14 devices heard' : '聽到約 14 個裝置', 'on the first page');
+  await shot(lang, 'ar-home');
+  await p.run(`document.querySelector('[data-v="#around"]').click()`);
+  await has('LYWSD03MMC');
+  await back('#devices');
+  await p.run(`location.hash='#bridge'`);
+  await p.until(`!!document.querySelector('.lr [data-v="#around"]')`, lang + ': at the switch');
+  ok((await text()).includes(en ? 'About 14 devices heard' : '聽到約 14 個裝置'), lang + ': which says how many', await text());
+  await shot(lang, 'ar-bridge');
+  await p.run(`document.querySelector('[data-v="#around"]').click()`);
+  await has('LYWSD03MMC');
+  await back('#bridge');
+  await p.open(m.base + '/?' + lang + '#add');
+  await p.until(`!!document.querySelector('.hero.ripple.on')`, lang + ': pairing is on');
+  await has(en ? 'about 14' : '約 14 個', 'how many are heard, while Zigbee is on');
+  ok((await text()).includes(en ? 'are only listed' : '只會列出名稱') && !await p.run(`!!document.querySelector('[data-v="#keys"]')`), lang + ': and nothing of keys in a build without them');
+  ok((await text()).includes(en ? 'BTHome, ATC' : 'BTHome、ATC') && await p.run(`!!document.querySelector('.hero.ripple.on')`), lang + ': and what can be added, beside the pairing', await text());
+  await shot(lang, 'ar-add');
+  await p.run(`document.querySelector('[data-v="#around"]').click()`);
+  await has('LYWSD03MMC');
+  const top = await part(0), mid = await part(1), far = await part(2);
+  ok(!top.includes('Apple') && top.includes(en ? 'Bring the device' : '拿到橋接器旁邊'), lang + ': an iPhone beside the bridge is not what is looked for', top);
+  ok(mid.includes('[TV] Den') && mid.includes('Samsung') && mid.includes('0x0863') && !mid.includes('Apple') && /Google\s+1/.test(mid) && mid.includes('C0:00:00:5A:01:01'), lang + ': nearby', mid);
+  ok(far.includes('Kitchen scale') && far.includes(en ? 'service code 0x181D' : '服務代碼 0x181D') && !far.includes('Apple') && /Samsung\s+1/.test(far), lang + ': far away', far);
+  await shot(lang, 'ar-far');
+  // Apple's are one row, whatever their distance, and listed behind it.
+  const apple = await p.run(`[...document.querySelectorAll('[data-v="#around/apple"]')].map(e=>e.innerText).join('|')`);
+  ok(/^Apple\s/.test(apple) && apple.includes(en ? '6 devices' : '6 個') && !apple.includes('|'), lang + ': one row for Apple', apple);
+  await p.run(`scrollTo(0,1e5)`);
+  await sleep(300);
+  await shot(lang, 'ar-maker');
+  await p.run(`document.querySelector('[data-v="#around/apple"]').click()`);
+  await p.until(`document.querySelector('h1').innerText==='Apple'&&document.querySelectorAll('.card .r').length===6`, lang + ': all six at once, without waiting');
+  ok((await part(0)).includes('5A:00:00:5A:01:04') && ((await part(1)).match(/5A:/g) || []).length > 2 && !(await text()).includes('Samsung'), lang + ': by distance, and nobody else', await text());
+  await p.until(`document.documentElement.scrollWidth<=innerWidth`, lang + ': and fits');
+  await sleep(2300);
+  ok(await p.run(`document.querySelectorAll('.card .r').length`) === 6, lang + ': also after asking again');
+  await shot(lang, 'ar-apple');
+  await back('#around');
+  await has('LYWSD03MMC');
+  await m.poke({scale: -46});
+  await p.until(`(()=>{const h=document.querySelector('.hd');return h.nextElementSibling.innerText.includes('Kitchen scale')})()`, lang + ': carried to the bridge, it is on top');
+  await sleep(1800);
+  await shot(lang, 'ar-near');
+  await m.poke({scale: -58});
+  await sleep(2600);
+  ok((await part(0)).includes('Kitchen scale'), lang + ': and stays there at the edge');
+  await p.run(`document.querySelector('[data-a=back]').click()`);
+  await p.until(`location.hash==='#add'&&!!document.querySelector('.hero')`);
+  await m.api('PUT', '/api/bluetooth', {on: false});
+  await p.run(`location.hash='#around'`);
+  await has(en ? 'Bluetooth is off' : '藍牙已關閉');
+};
+
+// Keys out of a Xiaomi account: on a phone by a link, elsewhere by a code to
+// scan; what was heard is added at once, the rest waits.
+const signIn = async (p, m, lang, phone) => {
+  const {text, act, shot} = lampTools(p), en = lang === 'en', w = (a, b) => en ? a : b, has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, lang + ': ' + (why || x), 20000);
+  const as = (phone ? 'ky-' : 'ky-wide-'), pic = n => shot(lang, as + n), sheetErr = () => p.until(`!!document.querySelector('.sheet .fe')`, 'what is wrong with it');
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#add');
+  await has('MCCGQ02HL');
+  ok(await p.run(`document.querySelectorAll('.pill[data-v="#keys"]').length`) === 1, lang + ': the one that is encrypted leads there');
+  await pic('add');
+  await p.run(`document.querySelector('.pill[data-v="#keys"]').click()`);
+  await has(w('Sign In with Xiaomi', '用小米帳號登入'));
+  ok((await text()).includes(w('never sees your account or password', '看不到帳號和密碼')), lang + ': it says what becomes of the password', await text());
+  await pic('start');
+  await act('kyGo');
+  await p.until(`!!document.querySelector('.qr img')&&document.querySelector('.qr img').naturalWidth>0`, lang + ': the code');
+  const main = await p.run(`[...document.querySelectorAll('.main a.b')].map(a=>[a.className,a.target,a.rel,a.href.split('?')[0]])`);
+  ok(main.length === 1 && main[0][0] === (phone ? 'b mt' : 'b b3') && main[0][1] === '_blank' && /noopener/.test(main[0][2]) && main[0][3] === 'https://account.xiaomi.com/longPolling/login', lang + ': the link comes first on a phone only', main);
+  ok(/[45]:\d\d/.test(await text()), lang + ': and how long it is good for');
+  await pic('code');
+  // Another page sees that somebody signs in, and no code.
+  const other = await fetch(m.base + '/api/bluetooth/keys?view=somebody-else-1234').then(r => r.json());
+  ok(other.state === 'wait' && !other.qr && !other.link, 'the code is for one page', other);
+  await p.run(`window.kept=sessionStorage.ky;sessionStorage.ky='another-page-000';location.reload()`);
+  await has(w('Another Page Is Signing In', '另一個頁面正在登入'));
+  await pic('other');
+  await act('kyStop');
+  await has(w('Sign In with Xiaomi', '用小米帳號登入'));
+  // What may go wrong.
+  await act('kyGo');
+  await p.until(`!!document.querySelector('.qr img')`);
+  await m.poke({scan: 'expired'});
+  await has(w('before the code ran out', '過期前沒有人登入'));
+  await pic('expired');
+  await act('kyGo');
+  await p.until(`!!document.querySelector('.qr img')`);
+  if (phone) {      // a device without the internet
+    await p.run(`document.querySelector('.qr img').src='data:image/png,no'`);
+    await p.until(`!document.querySelector('.qr')&&!!document.querySelector('.main a.b.mt')`, lang + ': no code to see, but the link');
+  }
+  await m.poke({scan: true});
+  await p.until(`!!document.querySelector('.hero.ripple.on')&&!!document.querySelector('.prog')`, lang + ': it fetches');
+  await sleep(1200);
+  await pic('fetch');
+  await has(w('3 Keys Fetched', '取得 3 個密鑰'));
+  await has('Front door');
+  await p.until(`document.querySelectorAll('[data-a=btKeep]').length===1&&document.body.innerText.includes('Bedside button')`, lang + ': one can be added now');
+  await pic('done');
+  await act('btKeep');
+  await p.until(`!!document.getElementById('nm')`, lang + ': added, and named');
+  await act('close');
+  await p.until(`!document.querySelector('[data-a=btKeep]')&&document.body.innerText.includes('Bedside button')`, lang + ': the others wait');
+  const door = Object.values((await m.get('devices')).devices).find(d => d.ieee === '0000A4C138005A03').ieee;
+  await act('kyStop');
+  await has(w('Sign In with Xiaomi', '用小米帳號登入'));
+  // Its key doesn't fit any more: said in the list and on its page, and typed in.
+  await m.poke({lock: door});
+  await p.run(`location.hash='#devices'`);
+  await has(w('Its key doesn’t fit', '密鑰不符'));
+  await p.run(`location.hash='#device/${door}'`);
+  await p.until(`!!document.querySelector('[data-a=kyOf]')`);
+  await pic('device');
+  await act('kyOf');
+  await act('kyType');
+  await p.until(`!!document.getElementById('ky-key')`);
+  await p.type('ky-key', '0011');
+  await p.run(`document.querySelector('.sheet [type=submit]').click()`);
+  await sheetErr();
+  ok(/24/.test(await p.run(`document.querySelector('.sheet .fe').innerText`)), lang + ': too short');
+  await p.run(`document.getElementById('ky-key').value=''`);
+  await p.type('ky-key', 'ff112233445566778899aabbccddeeff');
+  await p.run(`document.querySelector('.sheet [type=submit]').click()`);
+  await p.until(`/${w('doesn’t fit', '不符')}/.test((document.querySelector('.sheet .fe')||{}).innerText)`, lang + ': the wrong one');
+  await pic('wrong');
+  await p.run(`document.getElementById('ky-key').value=''`);
+  await p.type('ky-key', '00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff');
+  await p.run(`document.querySelector('.sheet [type=submit]').click()`);
+  await p.until(`!document.querySelector('.sheet')&&/${w('The key fits', '密鑰正確')}/.test(document.body.innerText)`, lang + ': the right one');
+  await p.run(`document.querySelector('[data-a=back]').click()`);
+  await p.until(`location.hash==='#device/${door}'&&!document.querySelector('[data-a=kyOf]')`, lang + ': and back to its page');
+  // Leaving takes the code along.
+  await p.run(`location.hash='#keys'`);
+  await act('kyGo');
+  await p.until(`!!document.querySelector('.main a.b')`);
+  await p.run(`document.querySelector('[data-a=back]').click()`);
+  for (let i = 0; i < 20 && (await m.get('bluetooth/keys')).state !== 'off'; i++) await sleep(100);
+  ok((await m.get('bluetooth/keys')).state === 'off', lang + ': a code nobody looks at is given back');
+};
+
+// On a Bridge Pro: a Tasmota bridge's place is taken, and what that board
+// hasn't isn't offered.
+const moving = async (p, m, lang) => {
+  const {text, act, shot} = lampTools(p), w = lang === 'en' ? {none: 'doesn’t answer', opt: 'SetOption66 0', run: 'Reading the Old Bridge', got: '12 Devices Can Move In', done: '12 Devices Moved In', wait: '12 devices ready', rp: 'Repeater'} :
+    {none: '沒有回應', opt: 'SetOption66 0', run: '正在讀取舊橋接器', got: '12 個裝置可以搬過來', done: '12 個裝置搬過來了', wait: '12 個裝置待搬', rp: '增強器'};
+  const has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, lang + ': ' + (why || x), 20000), pic = async n => { await sleep(350); await shot(lang, 'mv-' + n); };
+  const read = async host => { await p.run(`document.getElementById('mv-host').value=''`); await p.type('mv-host', host); await p.run(`document.querySelector('form[data-f=mvRead] button[type=submit]').click()`); };
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#zigbee');
+  await p.until(`!!document.querySelector('[data-v="#move"]')`, 'the way in');
+  ok(!(await text()).includes(w.rp) && (await text()).includes('Z-Stack'), lang + ': no repeater on this board');
+  await pic('row');
+  await p.run(`document.querySelector('[data-v="#move"]').click()`);
+  await p.until(`!!document.getElementById('mv-host')`);
+  await pic('start');
+  await read('0.0.0.0');
+  await has(w.none, 'nobody there');
+  await read('http://0.0.0.1/');
+  await has(w.opt, 'what to turn off there');
+  await pic('option');
+  await read('192.0.2.9');
+  await has(w.run);
+  await p.until(`+document.querySelector('.hero.ripple.on b')?.innerText>3`, lang + ': the devices are counted', 20000);
+  await pic('reading');
+  await p.open(m.base + '/?' + lang + '#zigbee');
+  await has(w.wait, 'it goes on without the page');
+  await p.run(`document.querySelector('[data-v="#move"]').click()`);
+  await has(w.got);
+  ok(!(await p.run(`!!document.querySelector('.hero.ripple.on')`)), lang + ': the water is still again');
+  await pic('ready');
+  await act('mvGo');
+  await p.until(`/19/.test(document.querySelector('.sheet')?.innerText)`, 'with devices of its own it says what is lost');
+  ok((await p.run(`document.querySelector('.sheet').innerText`)).includes(lang === 'en' ? 'Is the Old Bridge Unplugged?' : '舊橋接器拔掉電源了嗎？'), lang + ': and asks whether the old one is off');
+  await pic('question');
+  if (lang === 'en') {
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 320, height: 640, deviceScaleFactor: 2, mobile: true});
+    await pic('question-narrow');
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+  }
+  await p.run(`document.querySelector('.sheet [data-a=close]').click()`);
+  await p.until(`!document.querySelector('.sheet')&&!!document.querySelector('[data-a=mvGo]')`, 'who hasn’t unplugged it can go back');
+  await act('mvGo');
+  await act('mvGoGo');
+  await has(w.done);
+  await pic('done');
+  await p.run(`document.querySelector('[data-v="#devices"].b').click()`);
+  await p.until(`location.hash==='#devices'&&document.querySelectorAll('.r').length>3`, lang + ': and on to the devices');
+  await p.run(`location.hash='#move'`);
+  await p.until(`!!document.getElementById('mv-host')`, lang + ': the end is shown once');
+  await p.run(`location.hash='#zigbee'`);
+  await p.until(`!!document.querySelector('[data-a=zbFw]')`);
+  await p.run(`HTMLInputElement.prototype.click=function(){}`);
+  await act('zbFw');
+  ok(await p.run(`document.getElementById('f-any').accept`) === '.hex', 'its radio takes .hex files');
+};
+
+// Zigbee is off here and the old bridge still runs: everything is put in its
+// place, and before Zigbee goes on somebody has to say that the old one is off.
+const ahead = async (p, m, lang) => {
+  const {text, act, shot} = lampTools(p), en = lang === 'en', w = (a, b) => en ? a : b, has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, lang + ': ' + (why || x), 20000);
+  const pic = async n => { await sleep(350); await shot(lang, 'ahead-' + n); };
+  if (!en) await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'dark'}]});
+  await m.api('PUT', '/api/lang', {lang});
+  await m.api('PUT', '/api/zigbee', {on: false});
+  await sleep(4500);
+  await p.open(m.base + '/?' + lang + '#zigbee');
+  await p.until(`!!document.querySelector('[data-v="#move"]')`, lang + ': the way in while Zigbee is off');
+  await p.run(`document.querySelector('[data-v="#move"]').click()`);
+  await p.until(`!!document.getElementById('mv-host')`);
+  await p.type('mv-host', '192.0.2.9');
+  await p.run(`document.querySelector('form[data-f=mvRead] button[type=submit]').click()`);
+  await has(w('12 Devices Can Move In', '12 個裝置可以搬過來'));
+  ok((await text()).includes(w('can go on running', '可以繼續運作')) && !(await text()).includes(w('Now unplug', '現在請拔掉')), lang + ': the old one may go on', await text());
+  await pic('ready');
+  await act('mvGo');
+  await p.until(`!!document.querySelector('.sheet')`);
+  await act('mvGoGo');
+  await has(w('12 Devices Moved In', '12 個裝置搬過來了'));
+  ok((await text()).includes('192.0.2.9') && (await text()).includes(w('once Zigbee is on', '開啟 Zigbee 後')), lang + ': what is left to do', await text());
+  await pic('done');
+  await p.run(`document.querySelector('[data-v="#devices"].b').click()`);
+  await p.until(`location.hash==='#devices'&&document.querySelectorAll('.card.rest .r').length>3`, lang + ': the devices are listed');
+  ok(/樓下樓梯燈.*樓上樓梯燈/.test(await p.run(`[...document.querySelectorAll('.card.rest')].at(-1).innerText`)), lang + ': with the names of their keys, before they have told what they are');
+  await pic('devices');
+  // Also where Zigbee takes Bluetooth's place, which has a question of its own.
+  if (en) {
+    await m.poke({tight: true});
+    ok((await m.get('bluetooth')).one_radio, 'only one radio fits');
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 320, height: 640, deviceScaleFactor: 2, mobile: true});
+  }
+  await p.run(`document.querySelector('[data-a=zbSet]').click()`);
+  await p.until(`/192\.0\.2\.9/.test(document.querySelector('.sheet')?.innerText)`, lang + ': the question names the old bridge');
+  await pic('question');
+  ok((await p.run(`document.querySelector('.sheet').innerText`)).includes(w('Is the old bridge unplugged?', '舊橋接器拔掉電源了嗎？')), lang + ': and asks whether it is unplugged');
+  ok((await m.api('PUT', '/api/zigbee', {on: true})).error?.code === 'changed' || !(await m.get('zigbee')).on, lang + ': not without that answer');
+  await act('zbSetGo');
+  await p.until(`location.hash==='#devices'&&!document.querySelector('.card.rest')&&document.querySelectorAll('.lrb[data-a=nav]').length>3`, lang + ': on, and they work', 20000);
+};
+
+// The old bridge's backup in place of the bridge: here it was this board.
+const backup = async (p, m, lang) => {
+  const {text, act, shot} = lampTools(p), w = lang === 'en' ? {bad: 'isn’t a backup', title: 'The Backup of old-bridge', hand: 'Left for You', got: '12 Devices Can Move In', here: 'nothing to unplug', plug: 'Leave the old bridge unplugged', left: 'stay behind', done: '12 Devices Moved In'} :
+    {bad: '不是給這台橋接器的備份', title: 'old-bridge 的備份', hand: '需要自己處理', got: '12 個裝置可以搬過來', here: '沒有東西要拔', plug: '請不要再接上', left: '不會搬過來', done: '12 個裝置搬過來了'};
+  const has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, lang + ': ' + (why || x), 20000), pic = async n => { await sleep(350); await shot(lang, 'mvf-' + n); };
+  const pick = lines => p.run(`(()=>{const i=document.getElementById('f-any'),d=new DataTransfer();d.items.add(new File([${JSON.stringify(lines.map(x => JSON.stringify(x)).join('\n') + '\n')}],'x.jsonl'));i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  const rule = (id, name) => ({id, name, on: true, when: [{t: 'value', dev: HALL, ep: 1, attr: 'Power', op: 'changes'}], do: [{a: 'set', dev: LAMP, cmd: 'Power', v: ['$']}]});
+  await m.api('PUT', '/api/lang', {lang});
+  const own = (await m.get('rules')).rules.length;
+  await p.open(m.base + '/?' + lang + '#move');
+  await p.until(`!!document.querySelector('[data-a=mvPick]')`);
+  await p.run(`HTMLInputElement.prototype.click=function(){}`);
+  await pic('start');
+  await act('mvPick');
+  await pick([{type: 'something else'}]);
+  await has(w.bad, 'another file');
+  await act('mvPick');
+  await pick([{namibridge32: 'import', v: 1, host: '192.0.2.7', name: 'old-bridge', tasmota: '13.0.0.1', at: 1, devices: 12}, {cmd: 'ZbConfig', answer: {}}, {put: 'mqtt', body: {enabled: true, host: '192.0.2.20', port: 1883, user: ''}},
+    {put: 'drivers/made_up.zb', text: '#Z2Tv1\n:ACME*\n'}, {put: 'rules', body: {rules: [rule('t1', 'Old one'), rule('t2', 'Old two')], links: []}}, {note: 'script', name: 'odd.be', line: 7, text: "tasmota.add_rule('Odd#Thing', def () end)", why: 'what sets it off'}]);
+  await has(w.title);
+  const said = await text();
+  ok(said.includes(w.hand) && said.includes('odd.be:7'), lang + ': what is left to do by hand');
+  ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ': the backup fits');
+  await pic('holds');
+  for (const again of [false, true]) {
+    if (again) { await act('mvDrop'); await p.until(`!!document.querySelector('[data-a=mvPick]')`); await pick([{namibridge32: 'import', v: 1, host: '192.0.2.7', name: 'old-bridge', devices: 12}, {cmd: 'ZbConfig', answer: {}}, {put: 'rules', body: {rules: [rule('t1', 'Old one'), rule('t2', 'Old two')], links: []}}]); await has(w.title); }
+    await act('mvBring');
+    await has(w.got);
+    ok((await m.get('rules')).rules.length === own + 2, lang + ': its triggers beside our own' + (again ? ', once' : ''));
+  }
+  ok((await m.get('drivers')).drivers.some(d => d.name === 'made_up.zb' || d.name === 'made_up'), lang + ': its driver');
+  const ready = await text();
+  ok(ready.includes(w.here) && !ready.includes(w.left), lang + ': it was this board');
+  await pic('ready');
+  await act('mvGo');
+  await p.until(`!!document.querySelector('.sheet')`);
+  ok((await p.run(`document.querySelector('.sheet').innerText`)).includes(lang === 'en' ? 'nothing has to be paired again' : '不需要重新配對'), lang + ': the same network, so no word of pairing again');
+  await pic('question');
+  await act('mvGoGo');
+  await has(w.done);
+  ok(!(await text()).includes(w.plug), lang + ': no other bridge to keep off');
+  await pic('done');
+};
+
+// A Yeelight lamp on the home's network: found, added, run as any lamp, and what
+// is said when it can't be found or doesn't answer.
+const DESK = '00021A2B3C4D5E6F';
+const wifi = async (p, m, lang, pre) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b, pic = n => shot(pre, 'yl-' + n);
+  const has = (x, why, ms) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, ms || 8000);
+  const ask = async host => { await p.type('yl-ip', host); await p.run(`document.getElementById('yl-ip').form.requestSubmit()`); };
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#add');
+  await p.until(`!!document.querySelector('[data-v="#yeelight"]')`, 'under Add');
+  await pic('add');
+  await p.run(`document.querySelector('[data-v="#yeelight"]').click()`);
+  await has(w('正在搜尋燈', 'Searching for lamps'));
+  if (zh) {
+    // A router that keeps the search from the lamps.
+    await has('沒有找到燈');
+    await pic('none');
+    await ask('192.168.1');
+    await has('位址不正確', 'half an address');
+    await pic('bad');
+    ok(await p.run(`document.activeElement.id`) === 'yl-ip', 'and the field has the focus');
+    await ask('192.168.1.250');
+    await has('正在詢問 192.168.1.250');
+    await has('192.168.1.250 沒有回應');
+    await pic('nobody');
+    await ask('192.168.1.31');
+  } else {
+    await p.until(`document.querySelectorAll('[data-a=ylKeep]').length===2`, 'both lamps that answer');
+    await pic('found');
+  }
+  await p.until(`!!document.querySelector('[data-a=ylKeep]')`);
+  await p.run(`document.querySelector('[data-a=ylKeep][data-v="${DESK}"]').click()`);
+  await p.until(`location.hash==='#device/${DESK}'&&!!document.getElementById('nm')`, 'its name is asked for at once');
+  await p.type('nm', w('書桌燈', 'Desk lamp'));
+  await p.run(`document.getElementById('nm').form.requestSubmit()`);
+  await p.until(`!document.querySelector('.sheet')&&document.querySelector('h1').innerText===${JSON.stringify(w('書桌燈', 'Desk lamp'))}`);
+  await pic('device');
+  ok(/Wi-Fi/.test(await text()) && (await text()).includes('192.168.1.31'), 'how it is reached');
+  ok(!await p.run(`!!document.querySelector('[data-a=dvAsk],[data-v="#map/${DESK}"]')`), 'nothing that is Zigbee’s');
+  ok(await p.run(`(()=>{const e=document.getElementById('sl-ct1');return e.min+'-'+e.max})()`) === '154-370', 'the warmth it can do');
+  await p.run(`document.querySelector('.pwr').click()`);
+  await has(w('裝置已確認', 'Confirmed'));
+  ok(await p.run(`document.querySelector('.pwr').getAttribute('aria-checked')`) === 'false', 'off');
+  await act('more');
+  ok((await text()).includes('Yeelight desklamp') && !await p.run(`!!document.getElementById('rw-cmd')`), 'more about it, without raw commands');
+  await p.run(`document.querySelector('[data-a=dvRm]').click()`);
+  await has(w('橋接器不再控制它', 'stops controlling it'));
+  await pic('remove');
+  await act('close');
+  await p.run(`location.hash='#add'`);
+  await p.until(`!!document.querySelector('[data-v="#yeelight"]')`);
+  await p.run(`document.querySelector('[data-v="#yeelight"]').click()`);
+  await p.until(`!!document.getElementById('yl-ip')`);
+  if (zh) await ask('192.168.1.31');
+  await p.until(`!!document.querySelector('.bdg')`, 'known the next time');
+  ok((await text()).includes(w('書桌燈', 'Desk lamp')) , 'by its name');
+  await pic('known');
+};
+// One that lost its power.
+const wifiGone = async (p, m) => {
+  const {text, shot} = lampTools(p);
+  await p.open(m.base + '/?en#device/' + DESK);
+  await p.until(`document.body.innerText.includes('LAN Control')`, 'it says what to check');
+  await p.run(`document.querySelector('.pwr').click()`);
+  await p.until(`document.body.innerText.includes('trying again')`, 'the bridge goes on trying', 9000);
+  await shot('gone', 'yl-trying');
+  await p.until(`document.body.innerText.includes('Not confirmed')||document.body.innerText.includes('previous state')||document.body.innerText.includes('No confirmation')`, 'and gives up', 14000);
+  ok(await p.run(`document.querySelector('.pwr').getAttribute('aria-checked')`) === 'false' && (await text()).includes('State unknown'), 'and nobody says that it is on');
+  await p.run(`document.querySelector('[data-v="#yeelight/${DESK}"]').click()`);
+  await p.until(`document.querySelectorAll('.bdg').length===1`, 'searched again from there');
+  await p.run(`document.querySelector('.top [data-a]').click()`);
+  await p.until(`location.hash==='#device/${DESK}'`, 'and back to it');
+  ok(!(await text()).includes('undefined'), 'whole');
+};
+
+// A Bridge Pro without Bluetooth, whose lamps on the home's network don't need it.
+// Without Bluetooth Zigbee is switched off all the same, for another bridge to
+// take over or to get this one ready beside it, and on again.
+const zigbeeOff = async (p, m, pre, pages) => {
+  for (const [lang, off, on, ask] of [['zh-Hant', 'Zigbee 已關閉', '開啟 Zigbee', '關閉 Zigbee？'], ['en', 'Zigbee is off', 'Turn On Zigbee', 'Turn off Zigbee?']]) {
+    const {text, act, shot} = lampTools(p), has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, lang + ' ' + (why || x), 20000);
+    await m.api('PUT', '/api/lang', {lang});
+    if (lang === 'en') {    // once on a small phone, in the dark
+      await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'dark'}]});
+      await p.call('Emulation.setDeviceMetricsOverride', {width: 320, height: 640, deviceScaleFactor: 2, mobile: true});
+    }
+    await p.open(m.base + '/?' + lang + '#bridge');
+    await shot(lang, pre + '-on-bridge');
+    await act('zbSet');
+    await has(ask);
+    ok(!/bluetooth|藍牙/i.test(await text()), lang + ': the question speaks of Bluetooth', await text());
+    ok((await text()).includes(lang === 'en' ? 'save a backup first' : '請先儲存備份'), lang + ': it says what to do first', await text());
+    await shot(lang, pre + '-off-ask');
+    await act('zbSetGo');
+    await p.until(`document.querySelector('[data-a=zbSet]')?.getAttribute('aria-checked')==='false'&&!document.querySelector('.sheet')`, lang + ': off after a restart', 20000);
+    ok((await m.get('zigbee')).state === 'disabled', lang + ': it is off');
+    for (const s of pages.split(' ')) {
+      await p.run(`location.hash='#${s}'`);
+      await p.until(`location.hash==='#${s}'`, lang + ' ' + s);
+      if (/^(devices|groups|add|map|zigbee|triggers|device\/)/.test(s)) await has(off, s + ': says that Zigbee is off');
+      await sleep(400);
+      const t = await text();
+      if (/^(devices|groups|add|map|zigbee|device\/)/.test(s)) ok(t.includes(on), lang + ' ' + s + ': and offers to turn it on', t);
+      ok(!/bluetooth|藍牙|undefined/i.test(t), lang + ' ' + s + ': speaks of Bluetooth while Zigbee is off', t);
+      ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ' ' + s + ' fits');
+      await shot(lang, pre + '-off-' + s.split('/')[0]);
+    }
+    await p.run(`location.hash='#bridge'`);
+    await act('zbSet');
+    await act('zbSetGo');
+    await p.until(`document.querySelector('[data-a=zbSet]')?.getAttribute('aria-checked')==='true'&&!document.querySelector('.sheet')`, lang + ': on again', 20000);
+    ok((await m.get('zigbee')).on, lang + ': it is on');
+  }
+};
+const wifiOnly = async (p, m) => {
+  const {text, shot} = lampTools(p), no = async where => ok(!/Bluetooth|undefined/.test(await text()), where + ': not a word of Bluetooth', (await text()).match(/.*Bluetooth.*/g));
+  await p.open(m.base + '/?en#devices');
+  await p.until(`document.body.innerText.includes('Desk lamp')`, 'the lamp is in the list');
+  await no('the list');
+  await p.run(`document.querySelector('[data-v="#device/${DESK}"]').click()`);
+  await p.until(`!!document.querySelector('.pwr')`);
+  const was = await p.run(`document.querySelector('.pwr').getAttribute('aria-checked')`);
+  await p.run(`document.querySelector('.pwr').click()`);
+  await p.until(`document.querySelector('.pwr').getAttribute('aria-checked')!=='${was}'&&document.body.innerText.includes('Confirmed')`, 'it is switched');
+  await no('its page');
+  await shot('only', 'yl-device');
+  for (const s of ['bridge', 'radios', 'add', 'groups', 'triggers']) {
+    await p.run(`location.hash='#${s}'`);
+    await sleep(700);
+    await no(s);
+    if (s === 'add') await shot('only', 'yl-add');
+  }
+  await p.run(`location.hash='#add'`);
+  await p.until(`!!document.querySelector('[data-v="#yeelight"]')`, 'and another can be added');
+  await zigbeeOff(p, m, 'wifi', 'bridge devices groups add map zigbee move triggers device/' + HALL);
+};
+
+// What can be set on Tuya's devices: asked when the page opens, shown as the
+// device says it, and nothing it doesn't know.
+const PLUG = 'FADEC000A55A1A03';
+// New firmware for a device, of a build that has it (USE_DEVICE_UPDATES).
+const updates = async (p, m, lang, pre) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b, pic = n => shot(pre, 'up-' + n);
+  const has = (x, why, ms) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, ms || 8000);
+  // A maker puts something of its own before the file, and after it.
+  const pick = (version, type = 513, magic = 0x1E, size = 3000) => p.run(`(()=>{const n=${size},b=new Uint8Array(20+n+9),v=new DataView(b.buffer);b.set([${magic},0xF1,0xEE,0x0B],20);v.setUint16(30,4742,true);v.setUint16(32,${type},true);v.setUint32(34,${version},true);v.setUint32(72,n,true);const i=document.getElementById('f-any'),d=new DataTransfer();d.items.add(new File([b],'x.ota'));i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#device/' + HALL);
+  await p.until(`!!document.querySelector('[data-v="#devfw/${HALL}"]')`, 'the way there, on the device');
+  await p.run(`HTMLInputElement.prototype.click=function(){}`);
+  await pic('device');
+  await p.run(`document.querySelector('[data-v="#devfw/${HALL}"]').click()`);
+  await has(w('正在詢問裝置', 'Asking the device'));
+  await has('0x00001005', 'what it runs');
+  await pic('known');
+
+  // Zigbee2MQTT's list, which the page asks GitHub for when it is told to.
+  const HUB = 'https://raw.githubusercontent.com/Koenkk/zigbee-OTA/', asked = [];
+  const {model, manuf: maker} = (await m.api('GET', '/api/devices')).devices.find(d => d.ieee === HALL);
+  const entry = (v, more) => ({fileName: 'x.ota', fileVersion: v, fileSize: 3085, url: HUB + 'master/images/' + v + '.ota', imageType: 513, manufacturerCode: 4742, sha512: '', otaHeaderString: '', ...more});
+  const file = (v, cut = 0) => { const b = Buffer.alloc(3085 - cut); b.set([0x1E, 0xF1, 0xEE, 0x0B], 20); b.writeUInt16LE(4742, 30); b.writeUInt16LE(513, 32); b.writeUInt32LE(v, 34); b.writeUInt32LE(3000, 72); return b; };
+  let list = null, body = null;
+  await p.serve(HUB, (url, q) => { asked.push([url, q]); return url === HUB + 'master/index.json' ? list && {body: JSON.stringify(list)} : body && {body}; });
+  // The page keeps the list for ten minutes.
+  const check = async say => { await p.run('Date.now=(o=>()=>o()+660000)(Date.now)'); await act('upCheck'); await has(say); };
+  ok(!asked.length, 'nobody outside is asked by itself');
+  await check(w('連不到 GitHub', 'GitHub can’t be reached'));
+  await pic('offline');
+  list = [entry(0x1010, {imageType: 514}), entry(0x1010, {modelId: 'other'}), entry(0x1010, {manufacturerName: ['nobody']}), entry(0x1010, {hardwareVersionMin: 2, hardwareVersionMax: 3}), entry(0x1010, {url: 'https://example.com/x.ota'})];
+  await check(w('清單裡沒有這款裝置', 'no firmware for this kind'));
+  await pic('none');
+  list.push(entry(0x1005), entry(0x1001));
+  await check(w('已經是清單上最新', 'newest version on the list'));
+  await pic('newest');
+  list.push(entry(0x2000, {minFileVersion: 0x1006}));
+  await check(w('不能從裝置目前的版本', 'not one that can follow'));
+  list.push(entry(0x1008), entry(0x1010, {modelId: model, manufacturerName: ['nobody', maker], minFileVersion: 0x1005, maxFileVersion: 0x1007}));
+  await check(w('有新版 0x00001010', 'Version 0x00001010 is available'));
+  ok(!await p.run(`!!document.querySelector('[data-a=upCheck]')`), 'the button is for updating now');
+  await pic('found');
+  const n = asked.length;
+  await act('upNew');
+  await p.until(`/0x00001005.*0x00001010/s.test(document.querySelector('.sheet')?.innerText)`, 'the question comes before the download');
+  ok(asked.length === n, 'nothing is fetched yet');
+  await act('upFetchGo');
+  await has(w('下載沒有完成', 'download didn’t finish'));
+  for (const wrong of [file(0x1010, 5), file(0x1011)]) {
+    body = wrong;
+    await act('upNew');
+    await act('upFetchGo');
+    await has(w('和清單不符', 'isn’t the one on the list'));
+  }
+  await pic('download');
+  ok(/0x00001005/.test(await text()), 'and the device keeps what it has');
+  ok(asked.length > 6 && asked.every(([url, q]) => !url.includes('?') && q.method === 'GET' && q.referrerPolicy === 'no-referrer' && !q.headers.Referer && (!q.headers.Origin || q.headers.Origin === 'null') && !JSON.stringify(q).includes('127.0.0.1')), 'GitHub isn’t told whose page it is', JSON.stringify(asked[0]));
+
+  for (const [v, type, magic, say] of [[0x1010, 513, 0, w('不是 Zigbee', 'isn’t firmware')], [0x1010, 514, 0x1E, w('另一款裝置', 'another kind')], [0x1005, 513, 0x1E, w('沒有比裝置', 'isn’t newer')]]) {
+    await act('upPick');
+    await pick(v, type, magic);
+    await has(say, 'turned away before it is sent');
+  }
+  ok(!await p.run(`!!document.querySelector('.sheet')`), 'and not asked about');
+  await pic('wrong');
+  // The bridge itself can't take it.
+  await act('upPick');
+  await pick(0x1010, 513, 0x1E, 250000);
+  await act('upGo');
+  await has(w('檔案太大', 'file is too large'), 'the bridge says why not');
+  ok(/0x00001005/.test(await text()), 'and another file can be picked');
+  await act('upPick');
+  await pick(0x1010);
+  await p.until(`/0x00001005.*0x00001010/s.test(document.querySelector('.sheet')?.innerText)`, 'the question says from what to what');
+  await pic('question');
+  await act('upGo');
+  await has(w('正在傳送到裝置', 'Sending to the device'));
+  await pic('sending');
+  ok(/%/.test(await text()), 'how far it is');
+  // Another device has to wait, and this one goes on without its page.
+  await p.run(`location.hash='#devfw/${PLUG}'`);
+  await has(w('正在更新另一個裝置', 'Another device is being updated'));
+  await pic('other');
+  await p.run(`location.hash='#devfw/${HALL}'`);
+  await has(w('更新完成', 'Updated'), 'it goes on without the page', 20000);
+  ok((await text()).includes('0x00001010'), 'and names the new version');
+  await pic('done');
+  await act('nav');
+  await p.until(`location.hash==='#device/${HALL}'`);
+  // Stopped on the way.
+  await p.run(`location.hash='#devfw/${PLUG}'`);
+  await has('0x00001005');
+  await act('upPick');
+  await pick(0x2000);
+  await act('upGo');
+  await has(w('正在傳送到裝置', 'Sending to the device'));
+  await act('upStop');
+  await has(w('已停止更新', 'was stopped'));
+  await pic('stopped');
+  // From the list to the end.
+  list = [entry(0x1010)];
+  body = file(0x1010);
+  await act('upAsk');
+  await has('0x00001005');
+  await check(w('有新版 0x00001010', 'Version 0x00001010 is available'));
+  await act('upNew');
+  await act('upFetchGo');
+  await has(w('正在傳送到裝置', 'Sending to the device'));
+  await has(w('更新完成', 'Updated'), 'with the file from the list', 20000);
+  // One that finds the file unfit, and one that never answers.
+  await p.run(`location.hash='#devfw/${BATH}'`);
+  await has('0x00001005');
+  await act('upPick');
+  await pick(0x2000);
+  await act('upGo');
+  await has(w('沒有接受這個檔案', 'didn’t take this file'), '', 20000);
+  await pic('refused');
+  await p.run(`location.hash='#devfw/${GARAGE}'`);
+  await has(w('裝置沒有回應', 'No answer from the device'));
+  await pic('silent');
+  await act('upAsk');
+  await has(w('正在詢問裝置', 'Asking the device'));
+};
+
+const tuya = async (p, m, lang, pre) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b, pic = n => shot(pre, 'tuya-' + n);
+  const set = v => p.run(`document.querySelector('[data-a=tuSet][data-v="${v}"]').click()`), on = v => p.run(`document.querySelector('[data-a=tuSet][data-v="${v}"]').getAttribute('aria-pressed')==='true'`);
+  const ready = () => p.until(`!!document.querySelector('[data-a=tuSet]')&&!document.querySelector('[data-a=tuSet][disabled]')`, 'it has answered', 8000);
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#device/' + LEAK);
+  await p.until(`!!document.querySelector('[data-a=dvRm]')`);
+  ok(!await p.run(`!!document.querySelector('[data-v^="#tuya/"]')`), 'a sensor has none');
+  await p.run(`location.hash='#device/${HALL}'`);
+  await p.until(`!!document.querySelector('[data-v="#tuya/${HALL}"]')`, 'the way there, on the device');
+  await pic('device');
+  await p.run(`document.querySelector('[data-v="#tuya/${HALL}"]').click()`);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('正在詢問', 'Asking the device'))})`, 'it says that it asks');
+  await pic('asking');
+  await ready();
+  ok(await p.run(`document.getElementById('tu-backlight').getAttribute('aria-checked')`) === 'true' && await on('led/0/1') && await on('start/1/2') && await on('start/2/0'), 'as the device has it');
+  ok((await text()).includes('Hall light') && !(await text()).includes(w('鎖住', 'Lock the')), 'by the names of its keys, and only what it has', await text());
+  ok(!await p.run(`!!document.querySelector('[data-v="led/0/3"]')`), 'a switch has no light that is always on');
+  await pic('switch');
+  // An answer that gets lost is asked for again.
+  await p.run(`(()=>{const f=window.fetch;let n=0;window.fetch=(u,o)=>/settings$/.test(u)&&o.method==='GET'&&!n++?Promise.reject(new Error('lost')):f(u,o)})()`);
+  await p.run(`location.hash='#device/${HALL}'`);
+  await p.until(`!!document.querySelector('[data-v="#tuya/${HALL}"]')`);
+  await p.run(`document.querySelector('[data-v="#tuya/${HALL}"]').click()`);
+  // It was asked before: what there is stands there at once, and only how it is set is read.
+  await p.until(`!!document.querySelector('[data-a=tuSet][disabled]')&&document.body.innerText.includes(${JSON.stringify(w('正在讀取目前的設定', 'Reading how it is set'))})`, 'its controls at once, without a value yet');
+  ok(!await p.run(`!!document.querySelector('.seg [aria-pressed=true]')&&!!document.querySelector('#tu-backlight[disabled]')`), 'and none it doesn’t know');
+  await pic('reading');
+  const tall = await p.run(`document.querySelector('.main').scrollHeight`);
+  await ready();
+  await p.until(`!!document.querySelector('[data-a=tuAsk][data-v=anew]')`, 'and it can be asked again');
+  ok(await p.run(`document.querySelector('.main').scrollHeight`) === tall, 'nothing has moved by it');
+  await pic('read');
+  await set('backlight/0/0');
+  await p.until(`document.getElementById('tu-backlight').getAttribute('aria-checked')==='false'&&document.body.innerText.includes(${JSON.stringify(w('傳送中', 'Sending'))})`, 'at once, and it says that it is under way');
+  await pic('busy');
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('裝置已確認', 'Confirmed by the device'))})&&!document.body.innerText.includes(${JSON.stringify(w('傳送中', 'Sending'))})`, 'the device has said yes', 8000);
+  await set('start/2/2');
+  await p.until(`document.querySelector('[data-v="start/2/2"]').getAttribute('aria-pressed')==='true'`);
+  await sleep(2500);
+  const own = (await m.get('devices/' + HALL + '/settings')).items;
+  ok(own.find(x => x.key === 'backlight').value === 0 && own.find(x => x.key === 'start' && x.ep === 2).value === 2 && own.find(x => x.key === 'start' && x.ep === 1).value === 2, 'each key for itself', own);
+  // Its like, never asked, has them at once as well; and asked anew it is asked for all of them.
+  await p.run(`location.hash='#tuya/${STAIRS}'`);
+  await p.until(`!!document.querySelector('[data-v="start/2/0"]')&&document.body.innerText.includes('樓下樓梯燈')`, 'its like', 600);
+  await ready();
+  await p.run(`document.querySelector('[data-a=tuAsk][data-v=anew]').click()`);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('正在詢問', 'Asking the device'))})`, 'asked anew');
+  await ready();
+  // A plug, whose lock refuses.
+  await p.run(`location.hash='#tuya/${PLUG}'`);
+  await p.until(`!!document.getElementById('tu-lock')`, 'a plug has others', 8000);
+  ok(await on('led/0/3') && !await p.run(`!!document.getElementById('tu-backlight')`), 'its light is always on');
+  await pic('plug');
+  await p.run(`document.getElementById('tu-lock').click()`);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('沒有接受', 'didn’t accept'))})`, 'it says that nothing came of it', 8000);
+  ok(await p.run(`document.getElementById('tu-lock').getAttribute('aria-checked')`) === 'false', 'and shows what is so');
+  // Another page asks another device: this one waits, and asks again.
+  await p.run(`location.hash='#tuya/${HALL}'`);
+  await p.until(`!!document.querySelector('#tu-backlight[disabled]')`);
+  await m.api('POST', '/api/devices/' + PLUG + '/settings');
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('正在詢問', 'Asking the device'))})`, 'another one was asked');
+  await p.until(`!!document.querySelector('#tu-backlight:not([disabled])')`, 'in its turn', 12000);
+  // A scene switch: each key either switches or only tells.
+  await p.run(`location.hash='#tuya/${LIVING}'`);
+  await p.until(`!!document.querySelector('[data-v="mode/3/1"]')`, 'what its keys are for', 8000);
+  ok(await on('mode/1/0') && await on('mode/3/1'), 'each for itself');
+  await set('mode/1/1');
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('裝置已確認', 'Confirmed by the device'))})`);
+  await p.run(`document.querySelector('[data-v="mode/3/1"]').scrollIntoView({block:'center'})`);
+  await pic('mode');
+  // Sonoff's adapter, and one that has a setting and doesn't say how it is.
+  await p.run(`location.hash='#device/${CHARGER}'`);
+  await p.until(`!!document.querySelector('[data-v="#tuya/${CHARGER}"]')`, 'not only Tuya has settings');
+  await p.run(`location.hash='#tuya/${CHARGER}'`);
+  await p.until(`!!document.getElementById('tu-turbo')`, 'how strong it sends', 8000);
+  await pic('turbo');
+  await p.run(`document.getElementById('tu-turbo').click()`);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('傳送中', 'Sending'))})`);
+  await p.until(`!document.body.innerText.includes(${JSON.stringify(w('傳送中', 'Sending'))})&&document.getElementById('tu-turbo').getAttribute('aria-checked')==='true'`, 'it has taken that', 8000);
+  await p.run(`location.hash='#tuya/${STRIP}'`);
+  await p.until(`!!document.querySelector('#tu-stay_off[disabled]')&&document.body.innerText.includes(${JSON.stringify(w('裝置沒有回應', 'No answer from the device'))})`, 'a value nobody knows', 8000);
+  await p.run(`document.getElementById('tu-stay_off').click()`);
+  ok(!(await m.get('devices/' + STRIP + '/settings')).items[0].busy, 'isn’t set blindly');
+  await pic('unsaid');
+  // Bright by steps, a lamp, a curtain; none, and one that keeps quiet.
+  await p.run(`location.hash='#tuya/${STUDY}'`);
+  await p.until(`!!document.querySelector('[data-v="level/0/2"]')`, 'how bright', 8000);
+  await pic('level');
+  await p.run(`location.hash='#tuya/${LAMP}'`);
+  await p.until(`!!document.getElementById('tu-stay_off')`, 'a lamp', 8000);
+  await pic('lamp');
+  await p.run(`location.hash='#tuya/${CURTAIN}'`);
+  await p.until(`!!document.querySelector('[id^=tu-reverse]')`, 'a curtain', 8000);
+  await pic('curtain');
+  await p.run(`location.hash='#tuya/${BATH}'`);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('沒有可以調整', 'Nothing to Set'))})&&!!document.querySelector('[data-a=tuAsk][data-v=anew]')`, 'one that has none says so', 8000);
+  await pic('none');
+  await p.run(`location.hash='#tuya/${GARAGE}'`);
+  await p.until(`!!document.querySelector('.main [data-a=tuAsk],[data-a=tuAsk]')`, 'one that keeps quiet can be asked again', 12000);
+  await pic('silent');
+  await act('tuAsk');
+  await p.until(`!document.querySelector('[data-a=tuAsk]')`);
+  await p.run(`location.hash='#device/${GARAGE}'`);
+  await p.until(`!!document.querySelector('[data-a=dvRm]')`);
+};
+
+// Lamps on the keys of wall switches: without power, starting, held values, and
+// saying which key feeds which lamp.
+const circuits = async (p, m, lang) => {
+  const {text, act} = lampTools(p), zh = lang !== 'en', w = (en, tw) => zh ? tw : en;
+  const SPOT = 'FADEC000A55A5E01', PORCH = 'FADEC000A55A5E02', MIRROR = 'FADEC000A55A5E03', SHED = 'FADEC000A55A5E04', READING = 'FADEC000A55A1A08';
+  const dev = async id => (await m.get('devices')).devices.find(x => x.ieee === id), power = async (id, ep = 1) => (await dev(id)).eps[ep - 1].values.Power;
+  const pic = async n => { await sleep(400); ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), 'circuits ' + lang + ' ' + n + ' fits'); if (SHOTS) await p.shot(join(SHOTS, 'circuits-' + lang + '-' + n + '.png'), !/sheet/.test(n)); };
+  const row = id => `document.querySelector('.fl [data-v="#device/${id}"]')`, sws = id => `document.querySelector('.fl [data-v="${id}/1"]')`;
+  const wire = nm => `[...document.querySelectorAll('.fw')].find(e=>e.getAttribute('aria-label').includes(${JSON.stringify(nm)}))`;
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#devices');
+  await p.until(`document.querySelectorAll('.fw').length===3`, 'a wire for each key that feeds something');
+  // The list: below their switch, and nowhere else unless they are in trouble.
+  const list = await text();
+  ok(await p.run(`(e=>e.classList.contains('on')&&[...e.querySelectorAll('.t1')].map(x=>x.innerText).join())(${wire('Hall light')})`) === 'Bedroom lamp,Coat rack spot,' + w('Ordinary bulbs', '一般燈泡'), 'the lit wire and what hangs on it');
+  ok(await p.run(`(e=>!e.classList.contains('on')&&e.innerText.includes(${JSON.stringify(w('No power', '沒通電'))}))(${wire('Porch light')})`), 'the dark one, with a lamp without power');
+  ok(await p.run(`${wire('Bathroom switch')}.classList.contains('solo')&&!${wire('Bathroom switch')}.querySelector('.fk')`), 'one key without a name of its own isn’t named twice');
+  ok(list.split('Bedroom lamp').length === 2 && list.split('Mirror lamp').length === 2, 'each once');
+  ok(list.split('Coat rack spot').length === 3 && new RegExp(w('Needs a look', '需要留意') + '[\\s\\S]*Coat rack spot[\\s\\S]*' + w('All the others', '其他裝置')).test(list), 'one that doesn’t answer with its key on needs a look, too', list.slice(0, 300));
+  ok(!new RegExp(w('Not responding', '沒有回應')).test(await p.run(`${row(PORCH)}.innerText`)) && list.includes(w('May have no power', '可能沒通電')), 'no power is no fault', list.slice(0, 200));
+  ok(list.includes(w('23 devices', '23 個裝置')), 'and all are counted', list.slice(-200));
+  await pic('list');
+  await p.type('find', 'mirror');
+  await p.until(`!document.body.innerText.includes('Hall switch')`, 'the search');
+  ok((await text()).includes('Bathroom switch') && !!await p.run(`!!${row(MIRROR)}`), 'finds a lamp where it hangs');
+  await p.type('find', '');
+  await p.until(`document.querySelectorAll('.fw').length===3`);
+  // On: its key first, and that is said.
+  await p.run(`${sws(PORCH)}.click()`);
+  await p.until(`${wire('Porch light')}.classList.contains('on')`, 'the wire is lit at once', 1000);
+  ok((await text()).includes(w('Switching on Porch light', '正在打開「Porch light」')) && (await p.run(`${row(PORCH)}.innerText`)).includes(w('Starting…', '正在通電…')), 'it says what else happens', await p.run(`${row(PORCH)}.innerText`));
+  await p.until(`${row(PORCH)}.innerText.includes('25%')`, 'on, with what it was to have');
+  ok(await power(HALL, 2) === 1 && await power(PORCH) === 1, 'the bridge switched both');
+  // Off by itself: the key stays on.
+  await p.run(`${sws(PORCH)}.click()`);
+  await p.until(`${row(PORCH)}.innerText.includes(${JSON.stringify(w('Off', '關'))})`);
+  await sleep(300);
+  ok(await power(HALL, 2) === 1 && await power(PORCH) === 0, 'one lamp off, its key on');
+  // The lamp's own page, without power.
+  await p.run(`location.hash='#device/${MIRROR}'`);
+  await p.until(`!!document.querySelector('.box.why')`, 'why it is dark');
+  ok(/Bathroom switch/.test(await p.run(`document.querySelector('.box.why').innerText`)) && !await p.run(`!!document.querySelector('.alert')`), 'and nothing red');
+  await pic('lamp');
+  await act('white', 0);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('Kept until it has power', '通電後就會套用'))})`, 'a white waits');
+  await sleep(300);
+  ok((await dev(MIRROR)).held.CT === 333 && await power(BATH) === 0, 'and switches nothing on', await dev(MIRROR));
+  await sleep(6500);
+  ok(!(await text()).includes(w('didn’t answer', '沒有回應')) && await p.run(`document.querySelectorAll('[data-a=white]')[0].getAttribute('aria-checked')||document.querySelectorAll('[data-a=white]')[0].getAttribute('aria-pressed')`) === 'true', 'nobody waits for an answer, and it stays chosen');
+  // The key's page: all of them at once.
+  await p.run(`document.querySelector('[data-v="#circuit/${BATH}-1"]').click()`);
+  await p.until(`location.hash==='#circuit/${BATH}-1'&&document.querySelectorAll('.fl').length===1`);
+  await p.run(`(e=>{e.value=30;e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('[data-i=ciSlide]'))`);
+  await p.until(`document.body.innerText.includes('30%')`);
+  await sleep(600);
+  ok((await dev(MIRROR)).held.Dimmer === 76 && await power(BATH) === 0, 'brightness waits on every lamp of it', (await dev(MIRROR)).held);
+  await act('ciWhite', 2);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('Cool', '白光'))})&&document.querySelectorAll('[data-a=ciWhite]')[2].getAttribute('aria-pressed')==='true'`, 'one white for all');
+  await sleep(300);
+  const white = (await dev(MIRROR)).held.CT;
+  ok(white < 200 && await power(BATH) === 0, 'which waits as well', white);
+  await p.run(`document.querySelector('.pwr').click()`);
+  await p.until(`document.querySelector('.fw.on')&&${row(MIRROR)}.innerText.includes('30%')`, 'on, and as it was set');
+  ok(await power(BATH) === 1, 'the key');
+  await pic('circuit');
+  // Its lamps: a tick counts at once, and nothing moves under the finger.
+  await act('ciAdd');
+  await p.until(`!!document.querySelector('.sheet [data-a=ciTick]')`);
+  ok(await p.run(`document.querySelector('.sheet [data-a=ciTick]').innerText.includes('Reading lamp')`), 'those without a key come first', await p.run(`document.querySelector('.sheet').innerText`));
+  await pic('sheet-add');
+  await act('ciTick', 0);
+  await p.until(`document.querySelector('.sheet [data-a=ciTick]').getAttribute('aria-checked')==='true'`);
+  await sleep(500);
+  ok(JSON.stringify((await dev(READING)).fed) === JSON.stringify({dev: BATH, ep: 1}) && await p.run(`document.querySelector('.sheet [data-a=ciTick]').innerText.includes('Reading lamp')`), 'bound, and still at its place', (await dev(READING)).fed);
+  // One of another key comes over, and goes back where it was.
+  const tick = `document.querySelector('.sheet [data-v="${PORCH}"]')`;
+  await p.run(tick + '.click()');
+  await p.until(tick + `.getAttribute('aria-checked')==='true'`);
+  await sleep(400);
+  ok((await dev(PORCH)).fed.dev === BATH, 'moved from another key');
+  await p.run(tick + '.click()');
+  await p.until(tick + `.getAttribute('aria-checked')==='false'`);
+  await sleep(400);
+  ok(JSON.stringify((await dev(PORCH)).fed) === JSON.stringify({dev: HALL, ep: 2}), 'and back', (await dev(PORCH)).fed);
+  await p.run(`document.querySelector('.sheet .row2 button').click()`);
+  await p.until(`!document.querySelector('.sheet')&&document.querySelectorAll('.fl').length===2`, 'both hang there');
+  // The key's page and the lamp's open each other; Back doesn't go round.
+  for (let i = 0; i < 2; i++) {
+    await p.run(`${row(MIRROR)}.click()`);
+    await p.until(`location.hash==='#device/${MIRROR}'&&!!document.querySelector('[data-v="#circuit/${BATH}-1"]')`);
+    await p.run(`document.querySelector('[data-v="#circuit/${BATH}-1"]').click()`);
+    await p.until(`location.hash==='#circuit/${BATH}-1'&&!!${row(MIRROR)}`);
+  }
+  for (let i = 0; i < 2; i++) { await p.run(`document.querySelector('.top [data-a]').click()`); await sleep(200); }
+  ok(await p.run('location.hash') === '#devices', 'Back ends at the list', await p.run('location.hash'));
+  await p.run(`location.hash='#circuit/${BATH}-1'`);
+  await p.until(`!!document.getElementById('ci-o')`);
+  await p.run(`document.getElementById('ci-o').click()`);
+  await p.until(`document.querySelectorAll('.fl').length===3`, 'and ordinary bulbs');
+  await sleep(300);
+  ok(JSON.stringify((await dev(BATH)).others) === '[1]', 'which the bridge knows');
+  // From the lamp's side; the key somebody presses on the wall comes first.
+  await p.run(`location.hash='#device/${SHED}'`);
+  await act('ciPick');
+  await p.until(`document.querySelectorAll('.sheet [role=radio]').length>6`);
+  ok(await p.run(`[...document.querySelectorAll('.sheet [role=radio]')].findIndex(e=>e.getAttribute('aria-checked')==='true')`) === 1, 'as it is now');
+  await m.poke({node: 0x1A07, ep: 2, attr: 'Power', v: 1});
+  await p.until(`document.querySelectorAll('.sheet [data-a=ciSet]')[2].innerText.includes('樓上樓梯燈')`, 'the key just pressed comes first', 4000);
+  await pic('sheet-pick');
+  await act('ciSet', 2);
+  await p.until(`document.body.innerText.includes('樓上樓梯燈')&&!document.querySelector('.sheet')`);
+  await sleep(300);
+  ok(JSON.stringify((await dev(SHED)).fed) === JSON.stringify({dev: STAIRS, ep: 2}), 'bound from the lamp', (await dev(SHED)).fed);
+  await act('ciPick');
+  await act('ciSet', 0);
+  await sleep(500);
+  ok(!(await dev(SHED)).fed, 'and always with power again');
+  // The switch says what hangs on each key. A key without lamps asks for them.
+  await p.run(`location.hash='#device/${HALL}'`);
+  await p.until(`!!document.querySelector('[data-v="#circuit/${HALL}-1"]')`);
+  ok(/Bedroom lamp.{1,2}Coat rack spot/.test(await p.run(`document.querySelector('[data-v="#circuit/${HALL}-1"]').innerText`)), 'its lamps on the switch');
+  await p.run(`location.hash='#circuit/${STUDY}-3'`);
+  await p.until(`document.querySelectorAll('[data-a=ciAdd]').length===1&&!!document.querySelector('.empty')`, 'an empty one');
+  await pic('none');
+  // In a group: no power is no fault there either, and on lights its key first.
+  await m.api('POST', '/api/devices/' + BATH + '/command', {ep: 1, cmd: 'Power', v: [0]});
+  const g = await m.get('groups');
+  g.groups[0].members.push({dev: MIRROR, ep: 1});
+  await m.api('PUT', '/api/groups', g);
+  await p.run(`location.hash='#groups'`);
+  const mk = `document.querySelector('[data-v="${MIRROR}/1"]')`;
+  await p.until(`!!${mk}&&${mk}.innerText.includes(${JSON.stringify(w('No power', '沒通電'))})`, 'without power in its group');
+  ok(!await p.run(`!!${mk}.querySelector('.bad')`), 'in grey');
+  await pic('group');
+  const gk = `document.querySelector('[data-a=grKey][data-v="100"]')`;
+  await p.run(`${gk}.click()`);
+  await p.until(`${gk}.getAttribute('aria-checked')==='false'`, 'all off');
+  await sleep(2500);
+  await p.run(`${gk}.click()`);
+  await p.until(`${mk}.getAttribute('aria-checked')==='true'`, 'the group is on');
+  await sleep(1200);
+  ok(await power(BATH) === 1 && await power(MIRROR) === 1, 'and with it the key');
+  // The map: without power in grey, and not among those that don't answer.
+  await m.api('PATCH', '/api/devices/' + SHED, {fed: {dev: STUDY, ep: 1}});
+  await p.run(`location.hash='#map/${SHED}'`);
+  await p.until(`(e=>!!e&&e.innerText.includes(${JSON.stringify(w('No power', '沒通電'))}))(document.querySelector('.mpan'))`, 'the map says why it is out of reach');
+  await pic('map');
+  // A lamp of Bluetooth's hangs on a key as well. It never answers.
+  await m.api('POST', '/api/bluetooth/lamp', {do: 'pair'});
+  const BULB = (await m.api('POST', '/api/bluetooth/lamp', {do: 'keep', way: 2})).id;
+  await m.api('POST', '/api/devices/' + BATH + '/command', {ep: 1, cmd: 'Power', v: [1]});
+  await p.run(`location.hash='#circuit/${BATH}-1'`);
+  await act('ciAdd');
+  const bt = `document.querySelector('.sheet [data-v="${BULB}"]')`;
+  await p.until(`!!${bt}`, 'it can be chosen');
+  await p.run(`${bt}.click()`);
+  await p.until(`${bt}.getAttribute('aria-checked')==='true'`);
+  await p.run(`document.querySelector('.sheet .row2 button').click()`);
+  await p.until(`!!${row(BULB)}`, 'and hangs there');
+  // The page shows it as soon as it is sent.
+  for (let i = 0; i < 30 && !(await dev(BULB)).fed; i++) await sleep(100);
+  ok(JSON.stringify((await dev(BULB)).fed) === JSON.stringify({dev: BATH, ep: 1}), 'which the bridge knows', await dev(BULB));
+  await m.api('POST', '/api/devices/' + BATH + '/command', {ep: 1, cmd: 'Power', v: [0]});
+  await p.run(`location.hash='#devices'`);
+  await p.until(`!!${row(BULB)}&&${row(BULB)}.innerText.includes(${JSON.stringify(w('No power', '沒通電'))})`, 'without power');
+  await pic('bluetooth');
+  await p.run(`location.hash='#device/${BULB}'`);
+  await p.until(`!!document.querySelector('.box.why')&&!document.querySelector('.alert')`, 'and why');
+  await pic('bluetooth-lamp');
+  await act('ciPick');
+  await p.until(`document.querySelectorAll('.sheet [role=radio]').length>6`);
+  ok(!await p.run(`!!document.querySelector('.sheet [data-v="plain"]')`), 'no other switch to choose for one that never answers');
+  await pic('sheet-bluetooth');
+  await p.run(`document.querySelector('.sheet .row2 button').click()`);
+  await p.until(`!document.querySelector('.sheet')`);
+  await p.run(`window.TOLD=[];window.TI=setInterval(()=>{var x=(document.querySelector('.cs .t2')||{}).innerText;if(x&&TOLD[TOLD.length-1]!==x)TOLD.push(x)},40);document.querySelector('.pwr').click()`);
+  await p.until(`TOLD.includes(${JSON.stringify(w('Sent', '已送出'))})`, 'told what goes on', 6000);
+  await p.run('clearInterval(TI)');
+  const told = await p.run('TOLD.join("|")');
+  ok(told.startsWith(w('Sending…', '傳送中…')) && !told.includes(w('Confirmed', '已確認')) && await power(BULB) === 1 && await power(BATH) === 1, 'sent once it has power, never confirmed', told);
+  // While Zigbee is off, every lamp rests in the list, at its own place.
+  await m.api('PUT', '/api/zigbee', {on: false});
+  await p.open(m.base + '/?' + lang + '#devices');
+  await p.until(`!!document.querySelector('.rest')`);
+  ok(!await p.run(`!!document.querySelector('.fw')`) && await p.run(`document.querySelectorAll('.rest > *').length`) === 23, 'all 23 rest', await p.run(`document.querySelectorAll('.rest > *').length`));
+  ok(await p.run(`(e=>!!e&&!e.closest('.rest'))(document.querySelector('[data-v="#device/${BULB}"]'))`), 'but not a lamp of Bluetooth’s, which has a row of its own then');
+  await pic('rest');
+  await p.run(`location.hash='#device/${BULB}'`);
+  await p.until(`!!document.querySelector('.pwr')`);
+  ok(!await p.run(`!!document.querySelector('[data-a=ciPick]')`), 'and can’t be hung elsewhere meanwhile');
+  const back = async () => { await sleep(700); for (let i = 0; i < 20 && !await m.get('devices').catch(() => 0); i++) await sleep(300); };
+  await back(); // it restarts each time
+  await m.api('PUT', '/api/zigbee', {on: true});
+  await back();
+  // A switch that can't feed a lamp says so.
+  ok((await m.api('PATCH', '/api/devices/' + SPOT, {fed: {dev: SPOT, ep: 1}})).error === 'fed', 'not on itself');
+};
+
+// The same by keyboard, on a wide screen, and a key with eight lamps.
+const circuitKeys = async (p, m) => {
+  const key = async (k, code, text) => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', {type, key: k, code: k === ' ' ? 'Space' : k, windowsVirtualKeyCode: code, text: type === 'keyDown' ? text : undefined}); };
+  const at = what => p.run(`!!document.activeElement.closest(${JSON.stringify(what)})`), READING = 'FADEC000A55A1A08';
+  const tabTo = async what => { for (let i = 0; i < 40; i++) { if (await at(what)) return true; await key('Tab', 9); } return false; };
+  await p.open(m.base + '/?en#circuit/' + STUDY + '-2');
+  await p.until(`document.querySelectorAll('.fl').length===8`, 'eight lamps on one key');
+  if (SHOTS) await p.shot(join(SHOTS, 'circuits-wide.png'), true);
+  ok(await tabTo('.pwr'), 'the power button by Tab');
+  await key(' ', 32, ' ');
+  await p.until(`!!document.querySelector('.fw.on')&&[...document.querySelectorAll('.fl [role=switch]')].every(e=>e.getAttribute('aria-checked')==='true')`, 'all eight are on');
+  ok(await at('.pwr'), 'and the focus stays');
+  ok(await tabTo('[data-a=ciAdd]'), 'the way to choose');
+  await key('Enter', 13, '\r');
+  await p.until(`document.activeElement.id==='sh-t'`, 'the heading of the sheet');
+  ok(await tabTo(`[data-a=ciTick][data-v="${READING}"]`), 'a lamp by Tab');
+  await key(' ', 32, ' ');
+  await p.until(`document.activeElement.getAttribute('aria-checked')==='true'`, 'ticked, with the focus still on it');
+  await sleep(1300);
+  ok(await at(`[data-v="${READING}"]`), 'also when the answer came');
+  const inside = [];
+  for (let i = 0; i < 25; i++) { await key('Tab', 9); inside.push(await p.run(`!!document.activeElement.closest('.sheet')||document.activeElement===document.body`)); }
+  ok(inside.every(Boolean), 'Tab stays in the sheet');
+  await key('Escape', 27);
+  await p.until(`!document.querySelector('.sheet')&&document.activeElement.dataset.a==='ciAdd'`, 'back to what opened it');
+  ok(await p.run(`document.querySelectorAll('.fl').length`) === 9, 'nine now');
+  await p.run(`location.hash='#device/${READING}'`);
+  await p.until(`!!document.querySelector('[data-a=ciPick]')`);
+  ok(await tabTo('[data-a=ciPick]'), 'where its power comes from, by Tab');
+  await key('Enter', 13, '\r');
+  await p.until(`document.activeElement.id==='sh-t'`);
+  ok(await tabTo('[data-a=ciSet][data-v=""]'), 'the first answer');
+  await key(' ', 32, ' ');
+  await p.until(`!document.querySelector('.sheet')&&document.activeElement.dataset.a==='ciPick'&&document.body.innerText.includes('Always has power')`, 'taken, and back');
+};
+
+const FLOWS = {
+  circuitKeys,
+  circuitsEn: (p, m) => circuits(p, m, 'en'),
+  circuitsZh: (p, m) => circuits(p, m, 'zh-Hant'),
+  async devices(p, m) {
+    await p.open(m.base);
+    await p.until(`document.body.innerText.includes('Bathroom switch')`);
+    const text = await p.run('document.body.innerText');
+    ok(/Needs a look\s+Front door\s+Closed[\s\S]{0,60}12%\s+Garage switch\s+(?!On|Off)[\s\S]{0,40}Not responding/.test(text), 'trouble comes first', text.slice(0, 200));
+    ok((await p.run(`[...document.querySelectorAll('.facts > .bad')].map(e => e.innerText.trim()).join('|')`)).replace(/\s+/g, ' ') === 'Battery 12%|Signal Weak, 20%|Not responding|Signal Weak, 24%', 'only what needs a look has a colour',
+      await p.run(`[...document.querySelectorAll('.facts > .bad')].map(e => e.innerText.trim()).join('|')`));
+    ok((await p.run(`document.querySelectorAll('.lr [data-v^="#device/"]').length`)) === 19, 'every device is listed');
+    // What one without power last said isn't what it does now.
+    const gone = (await m.get('devices')).devices.find(d => d.failed), rowOf = `[...document.querySelectorAll('.lr')].find(r=>r.innerText.includes('Garage switch'))`;
+    await m.poke({node: gone.node, ep: 1, attr: 'Power', v: 1});
+    await sleep(2400);
+    ok(await p.run(`(r=>r.querySelector('[role=switch]').getAttribute('aria-checked')+' '+!!r.querySelector('[fill="var(--lit)"], .lit')+' '+/\\bOn\\b/.test(r.innerText))(${rowOf})`) === 'false false false', 'one that doesn’t answer isn’t shown as on', await p.run(`${rowOf}.innerText`));
+    await p.run(`location.hash='#device/${gone.ieee}'`);
+    await p.until(`document.querySelector('.rk .so')?.innerText==='State unknown'`, 'nor on its own page');
+    ok(await p.run(`document.querySelector('.rk').getAttribute('aria-checked')`) === 'false', 'its key is dark');
+    await p.run(`location.hash='#devices'`);
+    await p.until(`document.body.innerText.includes('Bathroom switch')`);
+    await p.tap('Bathroom switch');
+    await p.until(`document.querySelector('[role=switch][aria-label="Bathroom switch"]')?.getAttribute('aria-checked')==='true' || location.hash.includes('${BATH}')`, 'the switch or its page');
+    ok((await m.get('devices')).devices.find(d => d.ieee === BATH).eps[0].values.Power === 1, 'the switch in the list switches');
+    await p.type('find', 'stu');
+    await p.until(`!document.body.innerText.includes('Hall switch')`, 'the search');
+    ok(await p.run(`document.body.innerText.includes('Study motion')&&document.body.innerText.includes('Study switch')`), 'the search keeps what fits');
+    await p.type('find', 'zzz');
+    await p.until(`document.body.innerText.includes('Nothing matches')`);
+    await p.type('find', '');
+    await m.poke({node: 0x2B05, ep: 1, attr: 'Contact', v: 1});
+    await m.poke({node: 0x1A0A, ep: 3, attr: 'Power', v: 1});
+    const keys = `[...document.querySelectorAll('.sm [data-v^="${STUDY}/"]')].map(k=>k.innerText.trim()+':'+k.getAttribute('aria-checked')).join()`;
+    await p.until(keys + `==='Study light:false,Shelf light:false,Fan:true,Heater:false'`, 'a change shows by itself, on its own key');
+    // Each key of a switch with several is in the list, and switches there.
+    ok(await p.run(`[...document.querySelectorAll('.plate.sm')].map(e=>e.children.length).join()`) === '2,3,4,2', 'the keys of every switch', await p.run(`[...document.querySelectorAll('.plate.sm')].map(e=>e.children.length).join()`));
+    await p.run(`document.querySelector('.sm [data-v="${STUDY}/2"]').click()`);
+    await p.until(keys + `==='Study light:false,Shelf light:true,Fan:true,Heater:false'`, 'the key lights at once');
+    ok(await p.run('location.hash') !== '#device/' + STUDY, 'and the list stays');
+    await sleep(300);
+    ok((await m.get('devices')).devices.find(d => d.ieee === STUDY).eps.map(e => e.values.Power).join() === '0,1,1,0', 'only that one was switched');
+    // All of them at once, on its page.
+    const now = async () => (await m.get('devices')).devices.find(d => d.ieee === STUDY).eps.map(e => e.values.Power).join();
+    await p.run(`location.hash='#device/${STUDY}'`);
+    await p.tap('Turn all off');
+    await p.tap('Turn all on');
+    await sleep(300);
+    ok(await now() === '1,1,1,1', 'all off, and all on', await now());
+  },
+  async device(p, m) {
+    await p.open(m.base + '/#device/' + HALL);
+    await p.until(`document.body.innerText.includes('Porch light')`);
+    const key = `[...document.querySelectorAll('.rk')].map(k=>k.getAttribute('aria-checked')).join()`;
+    ok(await p.run(key) === 'true,false', 'the plate shows the keys', await p.run(key));
+    await p.tap('Porch light');
+    await p.until(key + `==='true,true'`, 'the key lights at once');
+    await p.until(`fetch('/api/devices').then(r=>r.json()).then(d=>d.devices.find(x=>x.ieee==='${HALL}').eps[1].values.Power===1)`, 'the bridge got it');
+    const does = await p.run('document.body.innerText');
+    ok(does.includes('樓梯燈') && does.includes('Night light') && does.includes('Downstairs'), 'what it takes part in is listed');
+    await sleep(2600);  // the page asks again, and has it from the bridge
+    // Names, with the key found by pressing it.
+    await p.tap('Names');
+    await p.until(`!!document.getElementById('nk2')`);
+    await m.poke({node: 0x1A01, ep: 2, attr: 'Power', v: 0});
+    await p.until(`document.querySelector('.lbl.hit')?.getAttribute('for')==='nk2'`, 'the pressed key marks its field');
+    await p.type('nk2', 'Gate light');
+    await p.type('nm', 'Study switch');
+    await p.tap('Save');
+    await p.until(`document.querySelector('.sheet').innerText.includes('already has this name')`, 'a taken name is refused');
+    ok(await p.run(`document.getElementById('nk2').value`) === 'Gate light', 'what was typed stays');
+    await p.type('nm', '玄關開關');
+    await p.tap('Save');
+    await p.until(`!document.querySelector('.sheet')&&document.querySelector('h1').innerText==='玄關開關'&&document.body.innerText.includes('Gate light')`, 'the new names');
+    await p.tap('More about this device');
+    await p.until(`document.body.innerText.includes('${HALL}')`);
+    await p.tap('Remove Device');
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.tap('Remove');
+    await p.until(`location.hash==='#devices'&&!document.body.innerText.includes('玄關開關')`, 'it is gone from the list');
+  },
+  async controls(p, m) {
+    const values = async ieee => (await m.get('devices')).devices.find(d => d.ieee === ieee).eps[0].values;
+    await p.open(m.base + '/#device/' + LAMP);
+    await p.until(`document.querySelectorAll('input[type=range]').length===2`, 'brightness and white');
+    await p.run(`(()=>{const r=document.querySelector('input[type=range]');r.value=r.max;r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await sleep(700);
+    ok((await values(LAMP)).Dimmer === 254, 'full brightness', await values(LAMP));
+    await p.until(`document.querySelector('.cs.now .t2').innerText==='Confirmed by the device'`, 'the lamp says so itself');
+    // Warm is on the left: all the way right is the lowest mired, the coolest.
+    const slide = to => p.run(`(()=>{const r=document.querySelectorAll('input[type=range]')[1];r.value=r.${to};r.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await slide('max');
+    await sleep(700);
+    ok((await values(LAMP)).CT === 153 && await p.run(`document.querySelectorAll('input[type=range]')[1].getAttribute('aria-valuetext')`) === '6500\u00a0K', 'right is cool', await values(LAMP));
+    await slide('min');
+    await sleep(700);
+    ok((await values(LAMP)).CT === 500 && (await p.run('document.body.innerText')).includes('2000\u00a0K'), 'left is warm', await values(LAMP));
+    const lit = (await values(LAMP)).Power;
+    await p.run(`document.querySelector('.pwr').click()`);
+    await p.until(`document.querySelector('.pwr').getAttribute('aria-checked')==='${lit ? 'false' : 'true'}'`);
+    await sleep(600);
+    ok((await values(LAMP)).Power === (lit ? 0 : 1), 'the power button');
+    await p.until(`document.querySelector('.cs.now .t2').innerText===''`, 'and says nothing more after a while');
+    await p.open(m.base + '/#device/' + CURTAIN);
+    await p.until(`document.body.innerText.includes('70% open')||document.body.innerText.includes('70%')`, 'how far the curtain is open');
+    await p.tap('Close');
+    await sleep(500);
+    ok((await values(CURTAIN)).CurrentPositionLiftPercentage === 100, 'the curtain closes');
+    // One that never answers goes back, and says so.
+    await p.open(m.base + '/#device/' + GARAGE);
+    await p.until(`!!document.querySelector('.rk')`);
+    await p.run(`document.querySelector('.rk').click()`);
+    await p.until(`document.querySelector('.rk').getAttribute('aria-checked')==='false'&&document.querySelector('.tell').innerText.includes('Not confirmed')`, 'no answer is said', 15000);
+  },
+  async link(p, m) {
+    await p.open(m.base + '/#link/new');
+    await p.until(`!!document.querySelector('.sheet .listen')`, 'it asks for the first switch');
+    await p.run(`(()=>{const w=()=>{const e=document.querySelector('.listen .r');if(!e)return requestAnimationFrame(w);window.what=e.innerText;e.click();window.kept=!!document.querySelector('.sheet .listen')};w()})()`);
+    await m.poke({node: 0x1A0A, ep: 1, attr: 'Power', v: 1});
+    await p.until(`window.kept!=null`, 'the flipped switch comes up');
+    ok((await p.run('window.what')).includes('Study light'), 'by its name', await p.run('window.what'));
+    ok(await p.run('window.kept'), 'a tap while the list moves chooses nothing');
+    await sleep(500);
+    await p.run(`document.querySelector('.listen .r').click()`);
+    await p.tap('Add');
+    await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('Study light')`);
+    ok(await p.run(`![...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Save')`), 'one switch is not enough');
+    await p.tap('Add More');
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.type('pk-q', 'bath');
+    await p.until(`!document.querySelector('.sheet').innerText.includes('Living room')`);
+    await p.tap('Bathroom switch');
+    await p.tap('Add');
+    await p.until(`!document.querySelector('.sheet')`);
+    await p.type('dr-name', 'Study and bath');
+    await p.tap('Save');
+    await p.until(`location.hash==='#triggers'&&document.body.innerText.includes('Study and bath')`, 'the list with the new link');
+    const l = (await m.get('rules')).links;
+    ok(l.length === 2 && JSON.stringify(l[1].members) === JSON.stringify([{dev: STUDY, ep: 1}, {dev: BATH, ep: 1}]) && l[1].on, 'the link as saved', l[1]);
+    await p.run(`document.querySelector('[role=switch][aria-label*="Study and bath"]').click()`);
+    await sleep(500);
+    ok((await m.get('rules')).links[1].on === false, 'switched off from the list');
+  },
+  async trigger(p, m) {
+    // Tapped twice before the page has changed is tapped once.
+    await p.open(m.base + '/#link/new');
+    await p.until(`!!document.querySelector('.sheet [data-a=pkTick]')`);
+    await p.run(`document.querySelectorAll('.sheet [data-a=pkTick]')[1].click()`);
+    await p.until(`!!document.querySelector('.sheet [data-a=pkGo]:not([disabled])')`);
+    await p.run(`(()=>{const e=document.querySelector('.sheet [data-a=pkGo]');e.click();e.click()})()`);
+    await p.until(`!document.querySelector('.sheet')&&document.querySelectorAll('[data-a=mbRm]').length===1`, 'one member');
+    await p.open(m.base + '/?anew#devices');
+    await p.open(m.base + '/#trigger/new');
+    await p.until(`!!document.querySelector('.sheet .listen')`, 'it asks what sets it off');
+    ok(!/Balcony curtain/.test(await p.run(`document.querySelector('.sheet').innerText`)) && /Hall light/.test(await p.run(`document.querySelector('.sheet').innerText`)), 'only what can set something off');
+    await m.poke({node: 0x2B01, ep: 2, press: 'double'});
+    await p.until(`!!document.querySelector('.listen .r')`, 'the pressed key comes up');
+    await sleep(500);
+    await p.run(`document.querySelector('.listen .r').click()`);
+    await p.until(`!document.querySelector('.sheet')&&/Key 2 .*is pressed twice/.test(document.body.innerText)`, 'as a phrase');
+    await p.tap('Add a Condition');
+    await p.tap('Between two times');
+    await p.until(`!!document.querySelector('.sheet input[type=time]')`);
+    await p.run(`[...document.querySelectorAll('.sheet input[type=time]')].forEach((e,i)=>{e.value=['22:00','06:30'][i];e.dispatchEvent(new Event('input',{bubbles:true}))})`);
+    await p.tap('Use This');
+    await p.until(`!document.querySelector('.sheet')&&/It is between 22:00 and 06:30/.test(document.body.innerText)`, 'the time window');
+    await p.tap('Choose What It Does');
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.type('pk-q', 'reading');
+    await p.until(`!document.querySelector('.sheet').innerText.includes('Hall')`);
+    await p.tap('Reading lamp');
+    await sleep(100);
+    await next(p);
+    await p.until(`document.querySelector('.sheet').innerText.includes('What should happen')`);
+    await p.tap('Turn on for a while');
+    await p.until(`!!document.getElementById('pk-n')`);
+    await p.type('pk-n', '10');
+    await p.tap('Use This');
+    await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('Turn on Reading lamp for 10 minutes')`, 'the action as a phrase');
+    await p.tap('And Then');
+    await p.tap('MQTT message');
+    await p.until(`!!document.querySelector('.sheet form input')`);
+    await p.tap('Use This');
+    await p.until(`document.querySelector('.sheet').innerText.includes('Something is missing')`, 'an empty topic is refused');
+    await p.run(`[...document.querySelectorAll('.sheet input')].forEach((e,i)=>{e.value=['home/reading','on'][i]||'';e.dispatchEvent(new Event('input',{bubbles:true}))})`);
+    await p.tap('Use This');
+    await p.until(`!document.querySelector('.sheet')`);
+    // Leaving now would lose it.
+    await p.run(`location.hash='#devices'`);
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('Leave Without Saving')`, 'it asks before the draft is lost');
+    await p.tap('Cancel');
+    await p.until(`!document.querySelector('.sheet')&&location.hash==='#trigger/new'&&document.body.innerText.includes('home/reading')`, 'the draft is still there');
+    await p.run(`document.querySelector('[data-a=back]').click()`);
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('Leave Without Saving')`, 'the back button asks too');
+    await p.tap('Cancel');
+    await p.until(`!document.querySelector('.sheet')`);
+    await p.tap('Save');
+    await p.until(`location.hash==='#triggers'`, 'saved');
+    const r = (await m.get('rules')).rules.at(-1);
+    ok(JSON.stringify(r.when) === JSON.stringify([{t: 'press', dev: REMOTE, ep: 2, press: 'double'}]), 'what sets it off, as saved', r.when);
+    ok(JSON.stringify(r.if) === JSON.stringify([{c: 'time', from: '22:00', to: '06:30'}]), 'the condition, as saved', r.if);
+    ok(r.do.length === 2 && r.do[0].cmd === 'PowerOnTimer' && r.do[0].v[1] === 6000 && r.do[1].topic === 'home/reading' && r.do[1].payload === 'on', 'the actions, as saved', r.do);
+    ok(await p.run(`/When Key 2 .*is pressed twice, and only if it is between 22:00 and 06:30, turn on Reading lamp for 10 minutes, then publish to home\\/reading\\./.test(document.body.innerText)`), 'it reads as one sentence',
+      (await p.run('document.body.innerText')).slice(0, 700));
+    // An existing one: change a value, try it, remove it.
+    await p.run(`location.hash='#trigger/r1'`);
+    await p.until(`document.querySelector('h1').innerText==='Night light'&&document.body.innerText.includes('Front door opens')`);
+    await p.tap('Front door opens');
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('Closes')`);
+    await p.tap('Closes');
+    await p.tap('Use This');
+    await p.until(`document.body.innerText.includes('Front door closes')`);
+    await p.tap('Save');
+    await p.until(`location.hash==='#triggers'`);
+    ok((await m.get('rules')).rules[0].when[0].v === 0, 'the changed value is saved');
+    await p.run(`location.hash='#trigger/r2'`);
+    await p.until(`document.body.innerText.includes('Try It Now')`);
+    await p.tap('Try It Now');
+    await p.until(`document.body.innerText.includes('Set off')`);
+    ok((await m.get('rules/status')).r2.count === 1, 'it ran');
+    await p.tap('Remove Trigger');
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('Remove This Trigger')`);
+    await p.tap('Remove');
+    await p.until(`location.hash==='#triggers'&&!document.body.innerText.includes('Good night')`);
+    const left = await m.get('rules');
+    ok(left.rules.length === 2 && left.links.length === 1 && left.place.lat === 25, 'the rest of the document is kept', left);
+  },
+  async forms(p, m) {
+    // From one page to the next before the first has what it asked for.
+    await p.open(m.base + '/#triggers');
+    await p.run(`(()=>{const f=window.fetch;window.slow=true;window.fetch=(u,o)=>f(u,o).then(r=>window.slow&&/rules$/.test(u)?new Promise(ok=>setTimeout(ok,700,r)):r);location.hash='#trigger/r1'})()`);
+    await sleep(100);
+    await p.run(`window.slow=false;location.hash='#link/l1'`);
+    await sleep(1200);
+    // Removed, and gone on to another page before that is answered: what was
+    // meant goes, and the page stays where it is, with what is typed there.
+    const was = {rules: {...await m.get('rules'), rev: undefined}, groups: await m.get('groups')};
+    for (const [list, a, b, rm] of [['groups', 'group/100', 'group/new', 'grRm'], ['links', 'link/l1', 'link/new', 'trRm']]) {
+      const before = (await m.get(list === 'groups' ? 'groups' : 'rules'))[list].map(x => String(x.id));
+      await p.open(m.base + '/?' + list + '#' + a);
+      await p.until(`!!document.querySelector('[data-a=${rm}]')&&!!document.getElementById('dr-name')?.value`);
+      await p.run(`(()=>{const f=window.fetch;window.slow=0;window.fetch=(u,o)=>f(u,o).then(r=>window.slow&&/(rules|groups)$/.test(u)?new Promise(ok=>setTimeout(ok,window.slow,r)):r);document.querySelector('[data-a=${rm}]').click()})()`);
+      await p.until(`!!document.querySelector('.sheet')`);
+      await p.run(`window.slow=500`);
+      await p.tap('Remove');
+      await p.run(`window.slow=500;location.hash='#${b}'`);
+      await p.until(`document.getElementById('dr-name')?.value===''`);
+      await p.type('dr-name', 'Something new');
+      await sleep(1500);
+      ok(await p.run(`location.hash==='#${b}'&&document.getElementById('dr-name').value==='Something new'`), b + ' stays open', await p.run('location.hash'));
+      const now = (await m.get(list === 'groups' ? 'groups' : 'rules'))[list].map(x => String(x.id));
+      ok(now.join() === before.filter(x => x !== a.split('/')[1]).join(), a + ' is what went', now);
+    }
+    // A page nobody looks at leaves the bridge alone, and is up to date when it is back.
+    await p.open(m.base + '/?away#devices');
+    await p.until(`!document.querySelector('.sk')`);
+    await p.run(`(()=>{const f=window.fetch;window.asked=0;window.fetch=(u,o)=>{window.asked++;return f(u,o)};Object.defineProperty(document,'hidden',{value:true,configurable:true})})()`);
+    await sleep(500);
+    await p.run('window.asked=0');
+    await sleep(5000);
+    ok(await p.run('window.asked') === 0, 'nothing is asked in the background', await p.run('window.asked'));
+    await p.run(`Object.defineProperty(document,'hidden',{value:false,configurable:true});document.dispatchEvent(new Event('visibilitychange'))`);
+    ok(await p.run('window.asked') > 0, 'but at once in front');
+    // Text marked in a sheet and let go beside it closes nothing.
+    await p.run(`location.hash='#trigger/r1'`);
+    await p.until(`!!document.querySelector('[data-a=trRm]')`);
+    await p.run(`document.querySelector('[data-a=trRm]').click()`);
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.run(`document.querySelector('.sheet h2').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));document.querySelector('.scrim').click()`);
+    await sleep(100);
+    ok(await p.run(`!!document.querySelector('.sheet')`), 'a press that began in the sheet closes nothing');
+    await p.run(`document.querySelector('.scrim').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));document.querySelector('.scrim').click()`);
+    await p.until(`!document.querySelector('.sheet')`, 'a press beside it does');
+    // What the page gave up doesn't reach the bridge any more.
+    await p.run(`location.hash='#triggers'`);
+    await p.until(`!!document.querySelector('[data-a=trOn]')`);
+    await p.run(`(()=>{const f=window.fetch,s=window.setTimeout;window.gone=0;window.setTimeout=(g,t)=>s(g,t===15000?300:t);window.fetch=(u,o)=>o.method==='PUT'?new Promise((_,no)=>o.signal.addEventListener('abort',()=>{window.gone++;no(new Error('given up'))})):f(u,o);document.querySelector('[data-a=trOn]').click()})()`);
+    await p.until(`window.gone===1`, 'a request given up is taken back');
+    await m.api('PUT', '/api/rules', was.rules);
+    await m.api('PUT', '/api/groups', {...await m.get('groups'), groups: was.groups.groups});
+    // Two switched one after the other, faster than the bridge stores, and a third while the second is on its way.
+    await p.open(m.base + '/#triggers');
+    await p.until(`document.querySelectorAll('[data-a=trOn]').length>2`);
+    const on = async () => { const r = await m.get('rules'); return [...r.links, ...r.rules].map((x) => x.on !== false).join(); };
+    const shown = () => p.run(`[...document.querySelectorAll('[data-a=trOn]')].map((e)=>e.getAttribute('aria-checked')==='true').join()`);
+    const want = (await on()).split(',').map((x, i) => (i < 3 ? x !== 'true' : x === 'true')).join();
+    await p.run(`(()=>{const f=window.fetch;window.puts=0;window.most=0;let at=0;window.fetch=(u,o)=>{if(o.method!=='PUT')return f(u,o);window.puts++;window.most=Math.max(window.most,++at);return new Promise((y)=>setTimeout(y,500)).then(()=>f(u,o)).finally(()=>at--)}})()`);
+    for (let i = 0; i < 3; i++) { await p.run(`document.querySelectorAll('[data-a=trOn]')[${i}].click()`); await sleep(i ? 350 : 100); }
+    ok(await shown() === want, 'each shows at once as it was switched', [await shown(), want]);
+    await sleep(1500);
+    ok(await shown() === want && await on() === want, 'and none undoes another', [await shown(), await on(), want]);
+    ok(await p.run('window.most') === 1, 'they are stored one at a time', await p.run('[window.puts,window.most]'));
+    // One is removed while the switching of others is still under way.
+    await p.run(`(()=>{const f=window.fetch;window.fetch=(u,o)=>o.method==='PUT'?new Promise((y)=>setTimeout(y,1500)).then(()=>f(u,o)):f(u,o)})()`);
+    const last = (await m.get('rules')).rules.at(-1).id, lit = (await on()).split(',')[0];
+    for (const i of [0, 1]) { await p.run(`document.querySelectorAll('[data-a=trOn]')[${i}].click()`); await sleep(50); }
+    await p.run(`location.hash='#trigger/${last}'`);
+    await p.until(`!!document.querySelector('[data-a=trRm]')`);
+    await p.run(`document.querySelector('[data-a=trRm]').click()`);
+    await p.until(`!!document.querySelector('[data-a=trRmGo]')`);
+    await p.run(`document.querySelector('[data-a=trRmGo]').click()`);
+    await p.until(`document.querySelectorAll('[data-a=trOn]').length>1&&/Removed/.test((document.querySelector('.toast')||{}).innerText||'')`, 'removed after what was under way', 12000);
+    ok(!(await m.get('rules')).rules.some((x) => x.id === last) && (await on()).split(',')[0] !== lit, 'it stays removed, and the others switched', await m.get('rules'));
+    // Another phone adds one while this page is open: switching here must not take it away.
+    await p.open(m.base + '/#triggers');
+    await p.until(`!!document.querySelector('[data-a=trOn]')`);
+    const mine = await m.get('rules');
+    await m.api('PUT', '/api/rules', {...mine, rules: [...mine.rules, {id: 'r77', name: 'From the other phone', on: true, when: [{t: 'start'}], do: [{a: 'wait', s: 1}]}]});
+    await p.run(`document.querySelector('[data-a=trOn]').click()`);
+    await p.until(`/other phone/.test(document.body.innerText)`, 'what another phone added shows');
+    ok((await m.get('rules')).rules.some((x) => x.id === 'r77'), 'and is still there');
+    // It stores one between this page's question and its answer: both stay.
+    const first = (d) => [...d.links, ...d.rules][0].on !== false, lit0 = first(await m.get('rules'));
+    await p.open(m.base + '/?en#triggers');
+    await p.until(`!!document.querySelector('[data-a=trOn]')`);
+    await p.run(`(()=>{const f=window.fetch;window.puts=0;window.fetch=async(u,o)=>{if(o.method==='PUT'&&/rules$/.test(u)&&!window.puts++){const d=await(await f('/api/rules',{method:'GET'})).json();d.rules.push({id:'r78',name:'In between',on:true,when:[{t:'start'}],do:[{a:'wait',s:1}]});await f('/api/rules',{method:'PUT',headers:{'X-Nami':'1'},body:JSON.stringify(d)})}return f(u,o)};document.querySelector('[data-a=trOn]').click()})()`);
+    await p.until(`window.puts===2`, 'what the bridge refused is made again');
+    let both;
+    for (let i = 0; i < 30; i++) { both = await m.get('rules'); if (first(both) !== lit0) break; await sleep(100); }
+    ok(both.rules.some((x) => x.id === 'r78') && first(both) !== lit0, 'stored within the same second, neither is lost', [both.rules.map((x) => x.id), lit0, first(both)]);
+    // Left before the answer: nothing is opened for new devices, nobody is taken off another page.
+    await p.run(`(()=>{const f=window.fast=window.fetch;window.fetch=(u,o)=>new Promise((y)=>setTimeout(y,400)).then(()=>f(u,o))})()`);
+    await p.run(`location.hash='#add'`);
+    await sleep(250);
+    await p.run(`location.hash='#bridge'`);
+    await sleep(2500);
+    ok(!(await m.get('devices')).permit, 'left at once, the network stays closed', (await m.get('devices')).permit);
+    await p.run(`window.fetch=window.fast`);
+    // What is typed and not saved asks first, in the settings as well.
+    await p.open(m.base + '/#mqtt');
+    await p.until(`!!document.getElementById('mq-host')`);
+    await p.type('mq-host', 'broker.example');
+    await p.run(`location.hash='#devices'`);
+    await p.until(`!!document.querySelector('[data-a=drGo]')`, 'a half-written broker asks before it is lost');
+    await p.run(`document.querySelector('[data-a=close].b').click()`);
+    await p.until(`!document.querySelector('.sheet')&&/broker/.test(document.getElementById('mq-host').value)`, 'and stays');
+    await p.run(`location.hash='#devices'`);
+    await p.until(`!!document.querySelector('[data-a=drGo]')`);
+    await p.run(`document.querySelector('[data-a=drGo]').click()`);
+    await p.until(`document.querySelector('h1').innerText==='Devices'`, 'or goes');
+    // Nothing touched, nothing asked, though a condition was begun and dropped.
+    await p.run(`location.hash='#trigger/r77'`);
+    await p.until(`!!document.querySelector('[data-a=trAdd][data-v=if]')`);
+    await p.run(`document.querySelector('[data-a=trAdd][data-v=if]').click()`);
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.run(`document.querySelector('.sheet [data-a=close]').click()`);
+    await p.until(`!document.querySelector('.sheet')`);
+    await p.run(`location.hash='#triggers'`);
+    await p.until(`document.querySelector('h1').innerText==='Triggers'&&!document.querySelector('.sheet')`, 'an untouched trigger is left without a question');
+    // A switch that can't be stored says so and goes back, also after a trigger was looked at.
+    await p.run(`(()=>{const f=window.fast=window.fetch;window.fetch=(u,o)=>o&&o.method==='PUT'&&/rules$/.test(u)?Promise.resolve(new Response('{"ok":false,"error":"memory"}',{status:500,headers:{'Content-Type':'application/json'}})):f(u,o)})()`);
+    const before = await p.run(`document.querySelector('[data-a=trOn]').getAttribute('aria-checked')`);
+    await p.run(`document.querySelector('[data-a=trOn]').click()`);
+    await p.until(`!!document.querySelector('.toast').innerText`, 'a switch that is refused says so');
+    await p.until(`document.querySelector('[data-a=trOn]').getAttribute('aria-checked')==='${before}'`, 'and goes back');
+    await p.run(`window.fetch=window.fast`);
+    // Switched off elsewhere while it is edited here: it stays off.
+    await p.run(`location.hash='#trigger/r77'`);
+    await p.until(`!!document.getElementById('dr-name')&&document.getElementById('dr-name').value==='From the other phone'`);
+    const seen = await m.get('rules');
+    seen.rules.find((x) => x.id === 'r77').on = false;
+    await m.api('PUT', '/api/rules', seen);
+    await p.type('dr-name', 'Renamed here');
+    await p.tap('Save');
+    await p.until(`location.hash==='#triggers'`);
+    ok((await m.get('rules')).rules.some((x) => x.id === 'r77' && x.on === false && x.name === 'Renamed here'), 'a name changed here leaves it off', (await m.get('rules')).rules.find((x) => x.id === 'r77'));
+    await m.api('PUT', '/api/rules', was.rules);
+    // On a page that asks for nothing by itself, one lost answer must not say for good that the bridge is away.
+    await p.open(m.base + '/#restarts');
+    await p.until(`!!document.querySelector('.r:not(.sk)')`);
+    await p.run(`(()=>{const f=window.fetch;window.off=true;window.fetch=(u,o)=>window.off?Promise.reject(new Error('lost')):f(u,o);location.hash='#drivers'})()`);
+    await sleep(500);
+    await p.run(`location.hash='#restarts'`);
+    await p.until(`/answer/i.test((document.querySelector('.toast')||{}).innerText||'')`, 'a bridge that is away is told', 12000);
+    await p.run(`window.off=false`);
+    await p.until(`!/answer/i.test((document.querySelector('.toast')||{}).innerText||'')`, 'and no longer once it is back', 9000);
+    await m.api('PUT', '/api/rules', was.rules);
+    // What is no more says so; a first answer that gets lost is asked for again.
+    for (const x of ['trigger/r999', 'link/l999', 'group/65000']) {
+      await p.run(`location.hash='#${x}'`);
+      await p.until(`document.querySelector('h1').innerText==='It was removed'&&!document.querySelector('.sk')`, x + ' is no more');
+    }
+    for (const x of ['trigger/r1', 'link/l1', 'group/100']) {
+      await p.open(m.base + '/#bridge');
+      await p.run(`(()=>{const f=window.fetch;let n=0;window.fetch=(u,o)=>/(rules|groups)$/.test(u)&&n++<2?Promise.reject(new Error('lost')):f(u,o);location.hash='#${x}'})()`);
+      await p.until(`!!document.getElementById('dr-name')`, x + ' in the end', 9000);
+    }
+    // The same for all that ask only once, also when the answer breaks off; and it says why there is nothing.
+    for (const [x, u, sign] of [['time', 'timezone', '#tz-r,select,[data-i]'], ['mqtt', 'mqtt', 'input'], ['drivers', 'drivers', '[data-f],[data-a=drPick],.btn,button.b'], ['restarts', 'restarts', '.r:not(.sk)'], ['triggers', 'rules', '[data-a=trOn]']]) {
+      await p.open(m.base + '/#info');
+      await p.run(`(()=>{const f=window.fetch;let n=0;window.fetch=(q,o)=>q.endsWith('/api/${u}')&&n++<1?Promise.resolve(new Response('{"cut":',{headers:{'Content-Type':'application/json'}})):f(q,o);location.hash='#${x}'})()`);
+      await p.until(`!document.querySelector('.sk')&&!!document.querySelector('.main ${sign.split(',')[0]},.scr ${sign.split(',').join(',.scr ')}')`, x + ' in the end', 9000);
+    }
+    await p.run(`(()=>{window.kept=window.fetch;window.fetch=()=>Promise.reject(new Error('gone'))})()`);
+    await p.until(`document.querySelector('.toast').innerText.includes('Trying again')`, 'a bridge that is gone is said to be', 12000);
+    await p.run(`window.fetch=window.kept`);
+    await p.until(`!document.querySelector('.toast').innerText`, 'until it is back', 9000);
+    await p.run(`location.hash='#link/l1'`);
+    await sleep(600);
+    ok(await p.run(`!!document.getElementById('dr-name')&&location.hash==='#link/l1'&&!document.querySelector('.sk')`) && !p.errors.length, 'an answer that comes late stays out of the next page', p.errors);
+    await p.open(m.base + '/#trigger/new');
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.tap('Time of day');
+    await p.until(`!!document.querySelector('.sheet input[type=time]')`);
+    await p.run(`(()=>{const e=document.querySelector('.sheet input[type=time]');e.value='07:15';e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    for (const d of ['Sat', 'Sun']) await p.tap(d);
+    await p.tap('Use This');
+    await p.until(`!document.querySelector('.sheet')`);
+    ok(/It is 07:15 (on weekdays|at weekends)/.test(await p.run('document.body.innerText')), 'a time with its days', (await p.run('document.body.innerText')).slice(0, 200));
+    await p.tap('Or When');
+    await p.tap('Sunrise or sunset');
+    await p.until(`!!document.querySelector('.sheet form')`);
+    await p.tap('Use This');
+    await p.until(`!document.querySelector('.sheet')&&/The sun (rises|sets)/.test(document.body.innerText)`, 'the sun', 4000);
+    for (const [pill, fill, want] of [['Wait', ['5'], 'Wait 5 seconds'], ['Web address', ['https://example.net/hook/abc'], 'Call example.net'], ['Event', ['night', '1'], 'Raise the event night'], ['Yeelight lamp', ['192.0.2.7'], '192.0.2.7']]) {
+      await p.run(`[...document.querySelectorAll('.scr button')].find(b=>/Choose What It Does|And Then/.test(b.innerText)).click()`);
+      await p.until(`!!document.querySelector('.sheet')`);
+      await p.run(`[...document.querySelectorAll('.sheet .pill')].find(b=>b.innerText.trim()===${JSON.stringify(pill)}).click()`);
+      await p.until(`!!document.querySelector('.sheet form')`);
+      await p.run(`(()=>{const v=${JSON.stringify(fill)};[...document.querySelectorAll('.sheet input:not([type=range])')].forEach((e,i)=>{if(v[i]!==undefined){e.value=v[i];e.dispatchEvent(new Event('input',{bubbles:true}))}})})()`);
+      await p.tap('Use This');
+      await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes(${JSON.stringify(want)})`, 'the action ' + pill, 4000);
+    }
+    ok(!(await p.run('document.body.innerText')).includes('hook/abc'), 'the secret part of an address stays out of the list');
+    await p.tap('Save');
+    await p.until(`location.hash==='#link/l1'`);
+    const r = (await m.get('rules')).rules.at(-1);
+    ok(r.when.length === 2 && r.when[0].at === '07:15' && r.when[1].t === 'sun' && r.do.map(a => a.a).join() === 'wait,web,event,yeelight', 'all saved', r);
+  },
+  async groups(p, m) {
+    await p.open(m.base + '/#devices');
+    await p.until(`document.querySelectorAll('.lr').length===19`);
+    ok(!(await p.run('document.body.innerText')).includes('Downstairs'), 'the devices are listed without the groups');
+    await p.run(`document.querySelector('.tabs [data-v="#groups"]').click()`);
+    await p.until(`location.hash==='#groups'&&document.body.innerText.includes('Downstairs')`, 'they have a tab of their own');
+    await p.run(`document.querySelector('[data-a=grKey]').click()`);
+    await sleep(600);
+    const d = (await m.get('devices')).devices;
+    ok(d.find(x => x.ieee === HALL).eps[0].values.Power === d.find(x => x.ieee === LIVING).eps[0].values.Power, 'the whole group switches together');
+    await p.run(`document.querySelector('.hdr [data-v="#group/new"]').click()`);
+    await p.until(`document.body.innerText.includes('Choose a Switch or Lamp')`);
+    // The number is free, and can be another one, but not a taken one.
+    ok(await p.run(`document.getElementById('gr-id').value`) === '101', 'the next free number');
+    await p.type('gr-id', '100');
+    await p.until(`document.body.innerText.includes('Downstairs has this number already')`, 'one that is taken');
+    await p.type('gr-id', '70000');
+    await p.until(`document.body.innerText.includes('from 1 to 65527')`, 'one there can not be');
+    await p.type('gr-id', '205');
+    await p.tap('Choose a Switch or Lamp');
+    await p.until(`!!document.querySelector('.sheet')`);
+    for (const key of ['Shelf light', 'Fan']) await p.tap(key);
+    await p.tap('Add 2');
+    await p.until(`!document.querySelector('.sheet')`);
+    await p.type('dr-name', 'Study');
+    await p.tap('Save');
+    await p.until(`location.hash==='#groups'&&/Study[^]*2 members[^]*Fan[^]*Shelf light/.test(document.body.innerText)`, 'the new group in the list');
+    const all = () => m.get('groups').then(r => r.groups), g = (await all())[1];
+    ok(g.id === 205 && g.name === 'Study' && g.members.length === 2, 'the group as saved', g);
+    // Its own page: the number stays, the name and the members change.
+    await p.run(`document.querySelector('[data-v="#group/205"]').click()`);
+    await p.until(`!!document.getElementById('dr-name')&&document.querySelectorAll('[data-a=mbRm]').length===2`);
+    ok(!(await p.run(`!!document.getElementById('gr-id')`)) && (await p.run('document.body.innerText')).includes('205'), 'the number can only be read');
+    await p.type('dr-name', 'Work');
+    await p.run(`document.querySelectorAll('[data-a=mbRm]')[0].click()`);
+    // Meanwhile the bridge has found another member on the devices.
+    const doc = await m.get('groups');
+    doc.groups[1].members.push({dev: LIVING, ep: 2});
+    await m.api('PUT', '/api/groups', doc);
+    await p.tap('Save');
+    await p.until(`location.hash==='#groups'&&document.body.innerText.includes('Work')`);
+    const w = (await all())[1];
+    ok(w.name === 'Work' && w.members.map(x => x.ep).join() === '3,2' && w.members[1].dev === LIVING, 'the found one stays, the removed one goes', w);
+    // On a member's page, and back from there.
+    await p.run(`location.hash='#device/${LIVING}'`);
+    await p.until(`document.body.innerText.includes('Groups it is in')`);
+    ok((await p.run('document.body.innerText')).includes('Wall lights: with Fan'), 'by which key, and with whom', await p.run('document.body.innerText'));
+    await p.run(`document.querySelector('[data-v="#group/205"]').click()`);
+    await p.until(`!!document.querySelector('[data-a=grRm]')`);
+    await p.run(`document.querySelector('[data-a=back]').click()`);
+    await p.until(`location.hash==='#device/${LIVING}'&&document.body.innerText.includes('Groups it is in')`, 'back to the device');
+    await p.run(`location.hash='#group/205'`);
+    await p.until(`!!document.querySelector('[data-a=grRm]')`);
+    await p.run(`document.querySelector('[data-a=grRm]').click()`);
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.tap('Remove');
+    await p.until(`location.hash.startsWith('#device')&&!document.querySelector('.sheet')`);
+    ok((await all()).length === 1, 'it is gone');
+  },
+  // Those of a bridge before: found on the devices, or known to a trigger only.
+  async oldgroups(p, m) {
+    await p.open(m.base + '/#groups');
+    await p.until(`document.body.innerText.includes('Group 20')`);
+    const row = id => p.run(`document.querySelector('[data-v="#group/${id}"]').closest('.r').innerText`);
+    ok((await row(20)).includes('Wall lights'), 'one that was found, with who is in it', await row(20));
+    ok((await row(10)).includes('No name yet, used by 1 trigger') && !await p.run(`!!document.querySelector('[data-a=grKey][data-v="10"]')`), 'one of a trigger, without a switch', await row(10));
+    await p.run(`document.querySelector('[data-v="#group/10"]').click()`);
+    await p.until(`document.body.innerText.includes('Kitchen button')`, 'what uses it');
+    ok(!await p.run(`!!document.querySelector('[data-a=grRm]')`), 'there is nothing to remove yet');
+    await m.api('PUT', '/api/zigbee', {on: false});
+    // The bridge restarts for it, and answers again after some seconds.
+    for (let down = false, i = 0; i < 200; i++) {
+      const up = await m.get('info').then(() => true, () => false);
+      if (up && down) break;
+      down = down || !up;
+      await sleep(50);
+    }
+    await p.until(`!!document.querySelector('.card.rest [data-v="#group/20"]')||(location.hash='#groups',false)`, 'they rest with Zigbee', 25000);
+    // A name goes in all the same, but nobody can join or leave.
+    await p.run(`document.querySelector('[data-v="#group/20"]').click()`);
+    await p.until(`!!document.getElementById('dr-name')`);
+    ok(!await p.run(`!!document.querySelector('[data-a=mbRm],[data-a=mbAdd],[data-a=grRm]')`) && (await p.run('document.body.innerText')).includes('Wall lights'), 'its members are only shown');
+    await p.type('dr-name', 'Hall');
+    await p.tap('Save');
+    await p.until(`location.hash==='#groups'&&document.body.innerText.includes('Hall')`);
+    await p.run(`location.hash='#group/10'`);
+    await p.until(`!!document.getElementById('dr-name')`);
+    await p.type('dr-name', 'Kitchen');
+    await p.tap('Save');
+    await p.until(`location.hash==='#groups'&&!!document.querySelector('.card.rest [data-v="#group/10"]')&&document.querySelector('[data-v="#group/10"]').innerText.startsWith('Kitchen')`);
+    const said = async () => (await m.get('groups')).groups.map(x => x.id + (x.name || '') + (x.members || []).length).join();
+    ok(await said() === '100Downstairs2,20Hall2,10Kitchen0', 'both have their names', await said());
+    // A new one can be made all the same; its members join later.
+    await p.run(`document.querySelector('.hdr [data-v="#group/new"]').click()`);
+    await p.until(`!!document.getElementById('dr-name')&&document.body.innerText.includes('Members can join once Zigbee is on')`);
+    ok(await p.run(`document.querySelector('.r.lnk').disabled&&document.querySelector('[data-a=grSave]').disabled`), 'nobody can be chosen, and it needs a name');
+    await p.type('dr-name', 'Garden');
+    await p.until(`!document.querySelector('[data-a=grSave]').disabled`, 'a name is enough');
+    await p.tap('Save');
+    await p.until(`location.hash==='#groups'&&document.body.innerText.includes('Garden')`, 'it is listed');
+    ok(await said() === '100Downstairs2,20Hall2,10Kitchen0,101Garden0', 'and stored', await said());
+    await p.run(`location.hash='#triggers'`);
+    await p.until(`/(switch|flip|toggle)[^.]*Kitchen/.test(document.body.innerText)`, 'and the triggers say them');
+    ok((await m.api('PUT', '/api/groups', {groups: []})).error === 'zigbee_off', 'who is in them stays');
+    p.errors.length = 0; // the console counts that refusal
+  },
+  // Devices in several groups: told in each of them, and once in the other view.
+  async manygroups(p, m) {
+    const text = sel => p.run(`(e=>e&&e.innerText.replace(/\\s+/g,' '))(${sel})`), cell = (id, name) => `[...document.querySelector('[data-v="#group/${id}"]').closest('.card').querySelectorAll('.mems .rk')].find(x=>x.querySelector('.nm').innerText==='${name}')`;
+    const power = async (ieee, ep) => (await m.get('devices')).devices.find(d => d.ieee === ieee).eps.find(e => e.id === ep).values.Power;
+    await p.open(m.base + '/#groups');
+    await p.until(`document.querySelectorAll('.mems').length===4`);
+    ok(await text(cell(100, 'Ceiling light')) === 'Ceiling light Also in Evening' && await text(cell(30, 'Ceiling light')) === 'Ceiling light Also in Downstairs', 'the other group stands in each', await text(cell(30, 'Ceiling light')));
+    ok(await text(cell(30, 'Corner lamp')) === 'Corner lamp' && (await text(cell(30, 'Garage switch'))).includes('Not responding'), 'one that is in no other, and one that is missing');
+    ok((await text(`document.querySelector('[data-v="#group/30"]')`)).includes('6 members, 2 on'), 'how many are on', await text(`document.querySelector('[data-v="#group/30"]')`));
+    const before = [await power(LIVING, 1), await power(HALL, 1)];
+    await p.run(`${cell(30, 'Ceiling light')}.click()`);
+    await p.until(`${cell(100, 'Ceiling light')}.getAttribute('aria-checked')==='true'`, 'its key is lit in both');
+    await sleep(500);
+    ok(await power(LIVING, 1) === 1 && !before[0] && await power(HALL, 1) === before[1], 'and only this one was switched');
+    // The other way round: each once, those in several first.
+    await p.run(`document.querySelector('[data-a=grView][data-v=dev]').click()`);
+    await p.until(`!!document.querySelector('.tags')`);
+    const rows = await p.run(`[...document.querySelectorAll('.card')].map(c=>[...c.querySelectorAll('.r')].map(r=>r.querySelector('.t1').innerText+': '+[...r.querySelectorAll('.bdg')].map(b=>b.innerText).join(', ')))`);
+    ok(rows.length === 2 && rows[0].join('; ') === 'Bedroom lamp: Evening, 樓上全部的燈; Ceiling light: Downstairs, Evening; Hall light: Downstairs, Evening; Study light: Evening, 樓上全部的燈', 'those in several groups', rows);
+    ok(rows[1].length === 5 && new Set(rows.flat()).size === 9 && rows[1].every(r => !r.includes(', ')), 'the others, and nobody twice', rows);
+    await p.run(`[...document.querySelectorAll('.r[data-a=nav]')].find(r=>r.innerText.includes('Ceiling light')).click()`);
+    await p.until(`location.hash==='#device/${LIVING}'&&document.body.innerText.includes('Groups it is in')`);
+    await p.run(`document.querySelector('[data-a=back]').click()`);
+    await p.until(`location.hash==='#groups'&&!!document.querySelector('.tags')`, 'back to the same view');
+    // None at all: what they are for, and the way to the first.
+    await m.api('PUT', '/api/groups', {groups: []});
+    await m.api('PUT', '/api/rules', {links: [], rules: []});
+    await p.open(m.base + '/?none#groups');
+    await p.until(`document.body.innerText.includes('No groups yet')&&!!document.querySelector('.card.empty [data-v="#group/new"]')&&!document.querySelector('.seg')`);
+  },
+  // A sheet takes the focus once, keeps it, and gives it back.
+  async sheets(p, m) {
+    const at = () => p.run(`(e=>e.id||e.tagName+(e.dataset.a||''))(document.activeElement)`);
+    const key = async (k, code, mod) => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', {type, key: k, code: k, windowsVirtualKeyCode: code, modifiers: mod || 0}); };
+    await p.open(m.base + '/#device/' + HALL);
+    await p.until(`!!document.querySelector('[data-a=dvRm]')`);
+    await p.run(`document.querySelector('[data-a=dvRm]').click()`);
+    await p.until(`document.activeElement.id==='sh-t'`, 'the heading of the sheet');
+    ok(await p.run(`['header','main','nav.tabs'].every(s=>document.querySelector(s).inert)&&!document.querySelector('.sheet').closest('[inert]')`), 'nothing behind it can be reached');
+    const seen = [];
+    for (let i = 0; i < 6; i++) { await key('Tab', 9); seen.push(await p.run(`!!document.activeElement.closest('.sheet')||document.activeElement===document.body`)); }
+    ok(seen.every(Boolean), 'Tab stays in it', seen);
+    await key('Escape', 27);
+    await p.until(`!document.querySelector('.sheet')&&document.activeElement.dataset.a==='dvRm'`, 'back to what opened it');
+    ok(!await p.run(`!!document.querySelector('[inert]')`), 'and the page is there again');
+    // A field that is typed in keeps the focus and the caret through the draws.
+    await p.run(`document.querySelector('[data-a=names]').click()`);
+    await p.until(`document.activeElement.id==='nm'`);
+    await p.type('nm', 'Hallway');
+    await p.run(`document.getElementById('nm').focus();document.getElementById('nm').setSelectionRange(2,2)`);
+    await sleep(3300);
+    ok(await at() === 'nm' && await p.run(`document.getElementById('nm').selectionStart`) === 2, 'the name still has the caret', await at());
+    await p.run(`document.querySelector('[data-a=close].b').click()`);
+    await p.until(`document.activeElement.dataset.a==='names'`);
+    // The next step of a sheet is read out, too.
+    await p.run(`location.hash='#trigger/new'`);
+    await p.until(`!!document.querySelector('[data-a=trAdd][data-v=when]')`);
+    await p.run(`document.querySelector('[data-a=trAdd][data-v=when]').click()`);
+    await p.until(`document.activeElement.id==='sh-t'`);
+    await p.run(`document.querySelector('.sheet [data-a=pkOther]').focus();document.querySelector('.sheet [data-a=pkOther]').click()`);
+    await p.until(`document.activeElement.id==='sh-t'||!!document.activeElement.closest('.sheet form')`, 'the next step has it');
+    await p.run(`document.querySelector('.scrim').click()`);
+    await p.until(`!document.querySelector('.sheet')`);
+    await sleep(1300);
+    ok(await p.run(`document.activeElement.matches('[data-a=trAdd],h1')`), 'and it returns', await at());
+  },
+  async pairing(p, m) {
+    await p.open(m.base + '/#add');
+    await p.until(`/[23]:\\d\\d/.test(document.body.innerText)`, 'pairing opens with the page');
+    ok(await p.run(`document.body.innerText.includes('Switches: hold a key')`), 'how to pair is explained');
+    await p.until(`document.body.innerText.includes('Asking what it can do')`, 'a device being asked');
+    await p.until(`/Switch\\w* 3C/.test(document.body.innerText)&&[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Name It')`, 'the first one is ready');
+    await p.until(`document.body.innerText.includes('fell asleep')`, 'the sleeping one says what to do', 12000);
+    await p.tap('Name It');
+    await p.until(`!!document.getElementById('nm')`);
+    await p.type('nm', 'Guest switch');
+    await p.tap('Save');
+    await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('Guest switch')`);
+    await p.tap('Done');
+    await p.until(`location.hash==='#devices'`);
+    await sleep(400);
+    ok((await m.get('zigbee')).permit === 0, 'leaving closes the network');
+  },
+  async bluetooth(p, m) {
+    await p.open(m.base + '/#add');
+    await p.until(`document.body.innerText.includes('Heard nearby')`, 'sensors are heard while pairing is open');
+    const t = await p.run('document.body.innerText');
+    ok(/24\.1\s°C, 55%/.test(t) && t.includes('4 keys') && t.includes('Its readings are encrypted'), 'each by its readings', t);
+    ok(/72\.35\skg/.test(t) && /Locked, Closed/.test(t) && /Finished, 92/.test(t) && /0\.03\smg\/m³/.test(t), 'the scale, the lock, the toothbrush and the air', t);
+    ok(await p.run(`document.querySelectorAll('[data-a=btKeep]').length`) === 8, 'an encrypted one can not be kept');
+    await p.run(`document.querySelector('[data-a=btKeep]').click()`);
+    await p.until(`!!document.getElementById('nm')`, 'its name is asked for at once');
+    await p.type('nm', 'Wine shelf');
+    await p.tap('Save');
+    await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('Wine shelf')`);
+    ok(await p.run(`document.querySelectorAll('[data-a=btKeep]').length`) === 7, 'and it is out of the list');
+    const d = (await m.get('devices')).devices.find(x => x.ble);
+    await p.run(`location.hash='#device/${d.ieee}'`);
+    await p.until(`/Connected by\\s+Bluetooth/.test(document.body.innerText)`, 'its page says how it is connected');
+    ok(!/Ask It Again|See on Map/.test(await p.run('document.body.innerText')), 'and offers nothing a sensor can not do');
+    await p.tap('More');
+    await p.until(`document.body.innerText.includes('A4:C1:38:00:5A:00')`, 'its address under More');
+    // A lock is kept, and a trigger asks it for its two states.
+    await m.api('POST', '/api/bluetooth/keep', {id: (await m.get('bluetooth')).heard.find(x => x.model === 'ZNMS16LM').id});
+    await p.run(`location.hash='#devices'`);
+    await p.until(`/Locked, Closed/.test(document.body.innerText)`, 'the lock says so in the list');
+    await p.run(`location.hash='#trigger/new'`);
+    await p.until(`!!document.querySelector('.sheet .listen')`);
+    await p.type('pk-q', 'ZNMS16LM');
+    await p.tapNow('ZNMS16LM');
+    await sleep(100);
+    await next(p);
+    await p.until(`/Is unlocked[\\s\\S]*Is locked/.test(document.querySelector('.sheet').innerText)`, 'a trigger can wait for either');
+    await p.tap('Use This');
+    await p.until(`!document.querySelector('.sheet')&&/ is unlocked/.test(document.body.innerText)`, 'as a phrase');
+    await p.run(`location.hash='#bridge'`);
+    await p.tap('Leave');
+    await p.until(`document.body.innerText.includes('Listening for sensors')`);
+    await p.run(`document.querySelector('[data-a=btSet]').click()`);
+    await p.until(`(e=>!e.disabled&&e.getAttribute('aria-checked')==='false')(document.querySelector('[data-a=btSet]'))`, 'off, and told so');
+    await p.run(`document.querySelector('[data-a=btSet]').click()`);
+    await p.until(`document.body.innerText.includes('Restart the bridge to start Bluetooth')`, 'on again takes a restart, and it says so');
+  },
+  // A lamp that can't answer: the person says whether it blinked. The mock's
+  // lamp takes the third way.
+  lampZh: (p, m) => addLamp(p, m, 'zh-Hant'),
+  lampEn: (p, m) => addLamp(p, m, 'en'),
+  timeEn: (p, m) => time(p, m, 'en'),
+  timeZh: (p, m) => time(p, m, 'zh-Hant'),
+  async lampNone(p, m) {
+    const {act, blink, has, shot} = lampTools(p);
+    await p.open(m.base + '/?en2#lamp');
+    await act('lmPair');
+    for (let n = 1; n < 5; n++) await blink(n);
+    await act('lmBlink');
+    await has('The Lamp Didn’t React');
+    await shot('en', 'none');
+    await act('lmPair');
+    await p.run(`location.hash='#devices'`);
+    await p.until(`!document.querySelector('.ripple')`);
+    for (let i = 0; i < 30 && (await m.get('bluetooth')).lamp_left; i++) await sleep(100);
+    ok((await m.get('bluetooth')).lamp_left === 0, 'leaving ends the pairing');
+  },
+  scriptsZh: (p, m) => scripts(p, m, 'zh-Hant'),
+  updatesEn: (p, m) => updates(p, m, 'en', 'en'),
+  wifiEn: (p, m) => wifi(p, m, 'en', 'en'),
+  wifiZh: (p, m) => wifi(p, m, 'zh-Hant', 'zh'),
+  wifiGone,
+  wifiOnly,
+  updatesZh: (p, m) => updates(p, m, 'zh-Hant', 'zh'),
+  tuyaEn: (p, m) => tuya(p, m, 'en', 'en'),
+  tuyaZh: (p, m) => tuya(p, m, 'zh-Hant', 'zh'),
+  tuyaWide: (p, m) => tuya(p, m, 'zh-Hant', 'wide'),
+  scriptsEn: (p, m) => scripts(p, m, 'en'),
+  aroundZh: (p, m) => around(p, m, 'zh-Hant'),
+  aroundEn: (p, m) => around(p, m, 'en'),
+  keysZh: (p, m) => signIn(p, m, 'zh-Hant', true),
+  keysEn: (p, m) => signIn(p, m, 'en', true),
+  keysWide: (p, m) => signIn(p, m, 'zh-Hant', false),
+  // Sensors that can be added are said on the first page, until one is.
+  async aroundCan(p, m) {
+    await p.open(m.base + '/?en#devices');
+    await p.until(`document.body.innerText.includes('8 sensors can be added')`);
+    await p.run(`document.querySelector('.r[data-v="#add"]').click()`);
+    await p.until(`!!document.querySelector('[data-a=btKeep]')`);
+    await p.run(`document.querySelector('[data-a=btKeep]').click()`);
+    await p.until(`!!document.getElementById('nm')`);
+    await p.run(`location.hash='#devices'`);
+    await p.until(`document.querySelectorAll('.r').length>15`);
+    await sleep(400);
+    ok(!(await p.run('document.body.innerText')).includes('Bluetooth nearby'), 'a home with a Bluetooth sensor is not told');
+  },
+  // A page that is open while the bridge is updated becomes the new one.
+  async signed(p, m) {
+    // With a password. A bridge that restarts forgets who has signed in, and
+    // what somebody was writing just then is still there afterwards.
+    const write = (id, v) => p.run(`(()=>{const e=document.getElementById('${id}');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    const read = id => p.run(`(document.getElementById('${id}')||{}).value`);
+    const login = async () => {
+      await p.until(`!!document.querySelector('form[data-f=login] input[type=password]')`, 'it asks for the password');
+      await p.run(`(()=>{const e=document.querySelector('form[data-f=login] input[type=password]');e.value='nami123';e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+      await p.run(`document.querySelector('form[data-f=login] [type=submit]').click()`);
+      await p.until(`!document.querySelector('form[data-f=login]')`, 'signed in');
+    };
+    const forget = () => p.run(`fetch('/api/logout',{method:'POST',headers:{'X-Nami':'1'}}).then(r=>r.status)`);
+    await p.open(m.base + '/?en#trigger/r1');
+    await login();
+    for (const [page, id, v] of [['trigger/r1', 'dr-name', 'A new name'], ['link/l1', 'dr-name', 'Another'], ['group/100', 'dr-name', 'A third'], ['time', 'pl-lat', '51.5'], ['mqtt', 'mq-host', '192.0.2.77'], ['net', 'hn', 'attic']]) {
+      await p.run(`location.hash='#${page}'`);
+      await p.until(`!!document.getElementById('${id}')&&!document.querySelector('.sk')`, page);
+      await sleep(300);
+      await write(id, v);
+      await forget();
+      if (/^(time|mqtt|net)/.test(page)) await p.tap('Save'); // those ask the bridge seldom
+      await login();
+      await sleep(700);
+      ok(await p.run('location.hash') === '#' + page && await read(id) === v, page + ': what was written is still there', await read(id));
+      if (page === 'trigger/r1') {
+        await p.tap('Save');
+        await p.until(`location.hash==='#triggers'&&document.body.innerText.includes('A new name')`, 'and can be saved');
+      } else {
+        await p.run(`history.back()`);
+        await p.until(`!!document.querySelector('.sheet')`);
+        await p.tap('Leave');
+        await p.until(`!document.querySelector('.sheet')`);
+      }
+    }
+    // One that only looked gets what is there now.
+    await p.run(`location.hash='#trigger/r1'`);
+    await p.until(`!!document.getElementById('dr-name')`);
+    await forget();
+    await login();
+    await p.until(`document.getElementById('dr-name')?.value==='A new name'`, 'and nothing else is kept');
+  },
+  async held(p, m) {
+    // While a file goes up the bridge answers nothing else, and that is no fault.
+    await p.open(m.base + '/?en#fw');
+    await p.until(`document.body.innerText.includes('namibridge32-')`);
+    await p.run(`(()=>{window.kept=window.fetch;window.fetch=()=>Promise.reject(new Error('busy'));XMLHttpRequest.prototype.send=function(){window.sent=this};
+      const i=document.getElementById('f-bin'),d=new DataTransfer();d.items.add(new File([new Uint8Array([0xE9,1,2,3])],'namibridge32-9.9.9-zbgw03.bin'));i.files=d.files;i.dispatchEvent(new Event('change'))})()`);
+    await p.until(`!!window.sent`, 'it is on its way');
+    await p.run(`location.hash='#devices'`);
+    await sleep(9500);
+    ok(!await p.run(`document.querySelector('.toast').innerText`), 'nothing is said to be wrong', await p.run(`document.querySelector('.toast').innerText`));
+    await p.run(`sent.onerror()`);
+    await p.until(`document.querySelector('.toast').innerText.includes('No answer')`, 'but when it is over', 9000);
+  },
+  async renewed(p, m) {
+    const image = Uint8Array.of(0xE9, 1, 2, 3), old = () => p.run('window.old===1'), mark = () => p.run('window.old=1');
+    const update = () => fetch(m.base + '/api/firmware/upload', {method: 'POST', headers: {'X-Nami': '1'}, body: image});
+    await p.open(m.base + '/?en#devices');
+    await p.until(`document.querySelectorAll('.r').length>5`);
+    await mark(); await sleep(2500);
+    ok(await old(), 'it stays as long as the version does');
+    await update();
+    await p.until(`window.old!==1&&document.querySelectorAll('.r').length>5`, 'updated by somebody else', 30000);
+    ok(await p.run(`location.hash`) === '#devices', 'on the same page');
+    await fetch(m.base + '/api/mock/reset');
+    await p.open(m.base + '/?en#time');
+    await p.until(`!!document.getElementById('pl-lat')`);
+    await mark(); await p.type('pl-lat', '52.5');
+    await update(); await sleep(9000);
+    ok(await old() && await p.run(`document.getElementById('pl-lat').value`) === '52.5', 'not while a place is being typed');
+    await fetch(m.base + '/api/mock/reset');
+    await p.type('pl-lat', '25'); // as it was, or leaving would ask
+    await p.open(m.base + '/?en#fw');
+    await p.until(`document.body.innerText.includes('Installed')||document.body.innerText.includes('namibridge32-')`);
+    await mark();
+    await p.run(`(()=>{const i=document.getElementById('f-bin'),d=new DataTransfer();d.items.add(new File([new Uint8Array([0xE9,1,2,3])],'namibridge32-9.9.9-zbgw03.bin'));i.files=d.files;i.dispatchEvent(new Event('change'))})()`);
+    await p.until(`window.old!==1&&document.querySelector('.alert.g')`, 'updated from here, and it says so', 40000);
+    await p.run('window.old=1;location.reload()');
+    await p.until(`window.old!==1&&document.body.innerText.includes('namibridge32-')`);
+    await sleep(600);
+    ok(!await p.run(`!!document.querySelector('.alert.g')`), 'once');
+  },
+  // A file from the desktop, dragged as a person does it: the browser's own drag
+  // events, with real files.
+  // Where new versions are looked for: the project's own address is there from
+  // the start, another one can be typed in, and the way back is one tap.
+  async source(p, m) {
+    const own = 'https://updates.example.com/namibridge32/firmware/release.json', other = 'http://10.0.0.2:8000/nami/release.json';
+    const tap = a => p.run(`document.querySelector('[data-a=${a}]').click()`), at = async () => (await m.get('firmware')).source_url, row = () => p.run(`document.querySelector('[data-a=fwSrc] .v').textContent`);
+    for (const [lang, words, check, back] of [['en', 'official source by default', 'Version 0.2.0', 'Use the Official Source'], ['zh-Hant', '預設是官方的來源', '0.2.0', '改回官方來源']]) {
+      await m.get('mock/reset'); await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?src' + lang + '#fw');
+      await p.until(`!!document.querySelector('[data-a=fwSrc]')`);
+      ok(await row() === 'updates.example.com/namibridge32/firmware', lang + ': the address is there from the start', await row());
+      ok(await p.run(`!document.querySelector('[data-a=fwCheck]').classList.contains('b2') && document.querySelector('[data-a=fwPick]').classList.contains('b2')`), 'to look there is the first way, a file the second');
+      if (SHOTS) await p.shot(join(SHOTS, 'source-' + lang + '-fw.png'));
+      await tap('fwCheck'); await p.until(`document.body.innerText.includes(${JSON.stringify(check)}) && !!document.querySelector('[data-a=fwInstall]')`, 'a new version is found');
+      await tap('fwSrc'); await p.until(`document.querySelector('.sheet')?.innerText.includes(${JSON.stringify(words)})`, 'what it is');
+      ok(await p.run(`document.getElementById('src').value`) === own && !await p.run(`!!document.querySelector('[data-a=srcOwn]')`), 'all of the address, and nothing to go back to');
+      await sleep(400); if (SHOTS) await p.shot(join(SHOTS, 'source-' + lang + '-own.png'));
+      await p.type('src', 'updates'); await p.run(`document.getElementById('src').form.requestSubmit()`); await p.until(`!!document.querySelector('.sheet .fe')`, 'no address');
+      ok(await at() === own, 'nothing was changed');
+      await p.type('src', other); await p.run(`document.getElementById('src').form.requestSubmit()`); await p.until(`!document.querySelector('.sheet') && document.querySelector('[data-a=fwSrc] .v').textContent==='10.0.0.2:8000/nami'`, 'another one');
+      ok(await at() === other && !await p.run(`!!document.querySelector('[data-a=fwInstall]')`), 'what was found at the first one is gone');
+      await tap('fwSrc'); await p.until(`document.querySelector('[data-a=srcOwn]')?.innerText===${JSON.stringify(back)}`, 'now there is a way back');
+      await sleep(400); if (SHOTS) await p.shot(join(SHOTS, 'source-' + lang + '-other.png'));
+      await tap('srcOwn'); await p.until(`!document.querySelector('.sheet') && document.querySelector('[data-a=fwSrc] .v').textContent==='updates.example.com/namibridge32/firmware'`, 'one tap');
+      ok(await at() === own, 'and it looks there again');
+      await m.api('PUT', '/api/firmware/source', {url: other}); await m.api('PUT', '/api/firmware/source', {url: ''});
+      ok(await at() === own, 'an empty address is the official one');
+    }
+    // It can't be read; and a build of somebody's own that has none.
+    await m.get('mock?release=failed'); await p.open(m.base + '/?srcbad#fw'); await p.until(`!!document.querySelector('[data-a=fwCheck]')`);
+    await tap('fwCheck'); await p.until(`document.body.innerText.includes('讀不到更新來源')`, 'it says what to look at');
+    await m.get('mock?release=none'); await p.open(m.base + '/?srcnone#fw'); await p.until(`!!document.querySelector('[data-a=fwSrc]')`);
+    ok(await row() === '未設定' && !await p.run(`!!document.querySelector('[data-a=fwCheck]')`), 'without a source there is nothing to look at', await row());
+    await tap('fwSrc'); await p.until(`document.querySelector('.sheet')?.innerText.includes('留空')`);
+    ok(!await p.run(`!!document.querySelector('[data-a=srcOwn]')`), 'nor an official one');
+    p.errors = p.errors.filter(e => !/40[09]|502/.test(e));
+  },
+  // The bridge looks for a new version by itself, and every page says when there is one.
+  async newer(p, m) {
+    const dot = () => p.run(`[...document.querySelectorAll('.tabs button')].map(b=>b.querySelector('.nd')?b.dataset.v:'').join('')`), has = x => p.run(`document.body.innerText.includes(${JSON.stringify(x)})`);
+    const label = () => p.run(`document.querySelector('.tabs [data-v="#bridge"]').getAttribute('aria-label')`), tab = v => p.run(`document.querySelector('.tabs [data-v="#${v}"]').click()`);
+    const checks = () => p.run(`performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/firmware/check')).length`);
+    for (const [lang, name, row, install] of [['en', 'Bridge, new firmware', 'Version 0.2.0 is available', 'Install 0.2.0'], ['zh-Hant', '橋接器，有新版韌體', '有新版 0.2.0', '安裝 0.2.0']]) {
+      await m.get('mock/reset'); await m.get('mock?looked=no'); await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?newer' + lang + '#devices'); await p.until(`!!document.querySelector('.tabs')`);
+      ok(await dot() === '' && await label() === null, lang + ': nothing is said before there is anything');
+      await m.get('mock?looked=yes');
+      await p.until(`!!document.querySelector('.tabs .nd')`, lang + ': it shows by itself on a page that is open');
+      for (const v of ['groups', 'triggers', 'bridge']) { await tab(v); await p.until(`document.querySelector('.tabs [aria-current=page]').dataset.v==='#${v}'`); ok(await dot() === '#bridge', `${lang}: on ${v}, at the tab that leads there`, await dot()); }
+      ok(await label() === name, lang + ': it can be heard', await label());
+      await p.until(`document.querySelector('[data-a=nav][data-v="#fw"] .t2')?.textContent===${JSON.stringify(row)}`, lang + ': the way there says which');
+      ok(await p.run(`(()=>{const c=x=>getComputedStyle(x),d=document.querySelector('.nd'),i=document.querySelector('.tabs [data-v="#bridge"] svg').getBoundingClientRect(),r=d.getBoundingClientRect();
+        return c(d).backgroundColor===c(document.querySelector('.t2.ok')).color&&r.left>i.left+i.width/2&&r.left<i.right&&r.top<i.top+4&&r.bottom>i.top})()`), lang + ": green, at the icon's upper right corner");
+      await sleep(300); if (SHOTS) await p.shot(join(SHOTS, 'newer-' + lang + '-bridge.png'));
+      ok(await checks() === 0, 'and no page has asked for a release');
+      await p.run(`document.querySelector('[data-a=nav][data-v="#fw"]').click()`);
+      await p.until(`document.querySelector('[data-a=fwInstall]')?.innerText===${JSON.stringify(install)}`, lang + ': what is new and the button, without a tap');
+      ok(await checks() === 1 && await has('Updates from the internet'), 'asked once', await checks());
+      await sleep(300); if (SHOTS) await p.shot(join(SHOTS, 'newer-' + lang + '-fw.png'));
+      // Another channel has another version, or none.
+      await p.run(`document.querySelector('[data-a=fwCh][data-v=beta]').click()`); await p.until(`!document.querySelector('.nd')`, 'another channel begins anew');
+      await p.until(`document.querySelector('[data-a=fwInstall]')?.innerText.includes('0.3.0-beta.1')`, 'and has its own');
+      await m.get('mock?release=same'); await m.api('PUT', '/api/firmware/channel', {channel: 'stable'}); await tab('devices');
+      await p.until(`!document.querySelector('.nd')`, 'taken back, it is gone');
+      // The source can't be read when the page wants to know more: nobody asked, so nothing is said.
+      await m.get('mock?release=newer'); await sleep(1100); await p.until(`!!document.querySelector('.nd')`); await tab('bridge'); await p.until(`!!document.querySelector('[data-v="#fw"]')`);
+      await p.run(`window.fetch=(f=>(u,o)=>String(u).endsWith('/check')?Promise.resolve(new Response('{"error":"check_failed"}',{status:502,headers:{'Content-Type':'application/json','X-Nami-Update':'0.2.0'}})):f(u,o))(window.fetch)`);
+      await p.run(`document.querySelector('[data-a=nav][data-v="#fw"]').click()`); await p.until(`document.querySelector('[data-a=fwCheck]')?.disabled===false`); await sleep(300);
+      ok(!await p.run(`!!document.querySelector('[data-a=fwInstall]')`) && !await has(lang === 'en' ? 'read the update source' : '讀不到'), lang + ': no error for what nobody asked');
+      await p.run(`document.querySelector('[data-a=fwCheck]').click()`); await p.until(`document.body.innerText.includes(${JSON.stringify(lang === 'en' ? 'read the update source' : '讀不到')})`, lang + ': but for what somebody did');
+    }
+    // Found while the page was in the background, where it asks once a minute: it shows on the way back.
+    await m.get('mock/reset'); await m.get('mock?looked=no'); await p.open(m.base + '/?newer2#devices'); await p.until(`!!document.querySelector('.tabs')`);
+    const away = v => p.run(`Object.defineProperty(document,'hidden',{configurable:true,value:${v}});document.dispatchEvent(new Event('visibilitychange'));1`);
+    await away(true); await sleep(1500); await m.get('mock?looked=yes'); await sleep(4000); ok(await dot() === '', 'nothing is asked meanwhile');
+    await away(false); await p.until(`!!document.querySelector('.tabs .nd')`, 'back in front, it is there', 1500);
+    // Installed, there is nothing newer.
+    await m.get('mock/reset'); await m.get('mock?looked=yes&install=ok'); await m.api('PUT', '/api/lang', {lang: 'en'});
+    await p.open(m.base + '/?newer3#fw'); await p.until(`!!document.querySelector('[data-a=fwInstall]')&&!!document.querySelector('.nd')`);
+    await p.run(`document.querySelector('[data-a=fwInstall]').click()`); await p.until(`document.body.innerText.includes('0.2.0')&&!document.querySelector('.nd')&&!!document.querySelector('.tabs')&&!document.querySelector('.prog')`, 'installed, the dot is gone', 40000);
+    await m.get('mock?looked=no');
+    // Not on the way in.
+    await m.get('mock/reset'); await m.get('mock?looked=yes&admin=set'); await p.open(m.base + '/?newer4#devices'); await p.until(`!!document.querySelector('input[type=password]')`);
+    ok(!await p.run(`!!document.querySelector('.nd')`) && !('update' in await (await fetch(m.base + '/api/info')).json()), "a stranger isn't told");
+    const q = await b.page({width: 320, dark: true, lang: 'en'});
+    await m.get('mock/reset'); await m.get('mock?looked=yes&admin=declined'); await m.api('PUT', '/api/lang', {lang: 'en'}); await q.open(m.base + '/?newer5#bridge'); await q.until(`!!document.querySelector('.nd')&&!!document.querySelector('.t2.ok')`); await sleep(300);
+    ok(await q.run('document.documentElement.scrollWidth<=320'), 'nothing sticks out at 320 px'); if (SHOTS) await q.shot(join(SHOTS, 'newer-320.png'));
+    p.errors = p.errors.filter(e => !/401|502/.test(e));
+  },
+  // Stable or Beta: two lists of the project's own source.
+  async channel(p, m) {
+    const pressed = () => p.run(`document.querySelector('[data-a=fwCh][aria-pressed=true]')?.textContent`), tap = a => p.run(`document.querySelector('${a}').click()`);
+    const shows = x => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, x), has = x => p.run(`document.body.innerText.includes(${JSON.stringify(x)})`);
+    for (const [lang, stable, beta, note] of [['en', 'Stable', 'Beta', 'have been tested less'], ['zh-Hant', '穩定版', '測試版', '測試得也比較少']]) {
+      await m.get('mock/reset'); await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?chan' + lang + '#fw');
+      await p.until(`!!document.querySelector('[data-a=fwCh]')`);
+      ok(await pressed() === stable && !await has(note), lang + ': the finished versions, unless somebody chooses', await pressed());
+      await tap('[data-a=fwCheck]'); await p.until(`!!document.querySelector('[data-a=fwInstall]')`); ok(await has('0.2.0') && !await has('beta.1'), 'one of those is found');
+      if (SHOTS) await p.shot(join(SHOTS, 'channel-' + lang + '-stable.png'));
+      await tap('[data-a=fwCh][data-v=beta]'); await shows(note);
+      ok(await pressed() === beta && !await p.run(`!!document.querySelector('[data-a=fwInstall]')`), 'what was found in the other list is gone');
+      const fw = await m.get('firmware'); ok(fw.channel === 'beta' && fw.source_url.endsWith('/beta.json') && fw.source_default === fw.source_url, 'the bridge looks in the other list', fw);
+      await tap('[data-a=fwCheck]'); await shows('0.3.0-beta.1'); await sleep(300);
+      if (SHOTS) await p.shot(join(SHOTS, 'channel-' + lang + '-beta.png'));
+      ok(await p.run(`[...document.querySelectorAll('[data-a=fwCh]')].every(b=>b.scrollWidth<=b.clientWidth&&b.getBoundingClientRect().height<40)`), 'each on one line');
+      await p.open(m.base + '/?chan2' + lang + '#fw'); await p.until(`!!document.querySelector('[data-a=fwCh]')`); ok(await pressed() === beta, 'it stays');
+      await m.api('PUT', '/api/firmware/source', {url: 'http://10.0.0.2:8000/release.json'});
+      await p.open(m.base + '/?chan3' + lang + '#fw'); await p.until(`!!document.querySelector('[data-a=fwSrc]')`); ok(!await p.run(`!!document.querySelector('[data-a=fwCh]')`) && !await has(note), "a server of one's own has no channels");
+      await tap('[data-a=fwSrc]'); await p.until(`!!document.querySelector('[data-a=srcOwn]')`); await tap('[data-a=srcOwn]'); await p.until(`!!document.querySelector('[data-a=fwCh]')`); ok(await pressed() === beta, 'and back at the official one it is as it was');
+    }
+    ok((await m.api('PUT', '/api/firmware/channel', {channel: 'nightly'})).error === 'bad_channel', 'no other channel');
+    await m.get('mock?release=none'); await p.open(m.base + '/?chan4#fw'); await p.until(`!!document.querySelector('[data-a=fwSrc]')`);
+    ok(!await p.run(`!!document.querySelector('[data-a=fwCh]')`), 'none in a build without a source');
+    const q = await b.page({width: 320, dark: true, lang: 'en'});
+    await m.get('mock?release=newer'); await m.get('mock/reset'); await m.api('PUT', '/api/lang', {lang: 'en'}); await m.api('PUT', '/api/firmware/channel', {channel: 'beta'});
+    await q.open(m.base + '/?chan5#fw'); await q.until(`!!document.querySelector('[data-a=fwCh]')`); await sleep(300);
+    ok(await q.run('document.documentElement.scrollWidth<=320'), 'nothing sticks out at 320 px');
+    if (SHOTS) await q.shot(join(SHOTS, 'channel-320.png'));
+    p.errors = p.errors.filter(e => !/400/.test(e));
+  },
+  async drop(p, m) {
+    const dir = mkdtempSync(join(tmpdir(), 'nami-drop-')), file = (name, text = '\xE9\x01\x02\x03') => { const f = join(dir, name); writeFileSync(f, text, 'latin1'); return f; };
+    const bin = file('namibridge32-9.9.9-zbgw03.bin'), ota = file('ncp_uart_sw-9.OTA'), zip = file('radio.zip');
+    try {
+      for (const [lang, dark] of [['en', false], ['zh-Hant', true]]) {
+        const w = (a, b) => lang === 'en' ? a : b, q = await b.page({width: 1100, dark, lang}), pic = n => SHOTS && q.shot(join(SHOTS, 'drop-' + lang + '-' + n + '.png'));
+        const drag = async (type, files, x, y) => q.call('Input.dispatchDragEvent', {type, x, y, data: {items: [], files, dragOperationsMask: 1}});
+        const place = k => q.run(`(()=>{const e=document.querySelector('[data-drop=${k}]');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+12]})()`);
+        const over = async (k, files) => { const at = await place(k); await drag('dragEnter', files, ...at); await drag('dragOver', files, ...at); return at; };
+        const put = async (k, files) => { const at = await over(k, files); await drag('drop', files, ...at); };
+        const cls = (k, c) => `document.querySelector('[data-drop=${k}]').classList.contains('${c}')`;
+        const kept = () => q.run('window.here===1'), shown = x => `document.body.innerText.includes(${JSON.stringify(x)})`;
+        await fetch(m.base + '/api/mock/reset');
+        await m.poke({radio: 'online'});
+        await m.api('PUT', '/api/lang', {lang});
+        await q.open(m.base + '/?' + lang + '#fw');
+        await q.until(`!!document.querySelector('[data-drop=fw]')`);
+        await sleep(400);
+        await q.run(`window.here=1;window.sent=[];XMLHttpRequest.prototype.send=function(f){sent.push(f.name)}`);
+        ok(await q.run(shown(w('or drag the file here', '也可以把檔案拖到這裡'))), lang + ': it says that a file can be dragged');
+        await pic('fw');
+        // Beside it: the place shows, nothing is taken, and the page stays.
+        await drag('dragEnter', [bin], 20, 300); await drag('dragOver', [bin], 20, 300);
+        await q.until(cls('fw', 'aw') + `&&!${cls('fw', 'ov')}`, lang + ': the place shows while a file is over the page');
+        await drag('drop', [bin], 20, 300);
+        await sleep(900);
+        ok(await kept() && !await q.run('sent.length') && !await q.run(cls('fw', 'aw')), lang + ': a file that misses it does nothing');
+        await over('fw', [bin]);
+        await q.until(cls('fw', 'ov') + '&&' + shown(w('Drop the file here', '在這裡放開檔案')), lang + ': over it');
+        await sleep(250); await pic('fw-over');
+        await q.until(`!${cls('fw', 'aw')}`, lang + ': and the mark goes when the file is taken away again', 3000);
+        await put('fw', [zip]);
+        await q.until(shown(w('This takes a .bin file. “radio.zip” wasn’t sent.', '這裡要用 .bin 檔，沒有送出「radio.zip」。')), lang + ': another kind of file is refused');
+        await sleep(300); await pic('fw-wrong');
+        await put('fw', [bin, ota]);
+        await q.until(shown(w('Drop one file at a time', '一次只能放一個檔案')), lang + ': and two at once');
+        ok(!await q.run('sent.length'), lang + ': none of them left');
+        await put('fw', [bin]);
+        await q.until(`sent[0]==='namibridge32-9.9.9-zbgw03.bin'&&!!document.querySelector('.prog')`, lang + ': the right one goes up');
+        ok(await kept(), lang + ': still the same page');
+        // The radio's, on the network page and on the card of a radio that is too old.
+        for (const [hash, old] of [['zigbee', false], ['devices', true]]) {
+          if (old) await m.poke({radio: 'old_firmware'});
+          await q.open(m.base + '/?' + lang + hash + '#' + hash);
+          await q.until(`!!document.querySelector('[data-drop=radio]${old ? '.empty' : ':not(.empty)'}')`);
+          await sleep(400);
+          await pic('radio-' + hash);
+          await put('radio', [zip]);
+          await q.until(shown(w('This takes a .ota or .gbl file', '這裡要用 .ota 或 .gbl 檔')), lang + ' ' + hash + ': which kind');
+          await over('radio', [ota]);
+          await q.until(cls('radio', 'ov'), lang + ' ' + hash + ': over it');
+          await sleep(250); await pic('radio-' + hash + '-over');
+          await put('radio', [ota]);
+          await q.until(`document.querySelector('.sheet')?.innerText.includes('ncp_uart_sw-9.OTA')`, lang + ' ' + hash + ': it asks before it writes');
+          ok(!await q.run(`!!document.querySelector('.fe')`), lang + ' ' + hash + ': the fault is gone');
+          // Behind a question nothing takes a file.
+          await put('radio', [zip]);
+          await sleep(200);
+          ok(await q.run(`!!document.querySelector('.sheet')&&!document.querySelector('.fe')`), lang + ' ' + hash + ': the question stays');
+        }
+        ok(!q.errors.length, lang + ': no script errors', q.errors.slice(0, 3));
+        await q.close();
+      }
+      // A phone has the button alone, as before.
+      await fetch(m.base + '/api/mock/reset');
+      await p.open(m.base + '/?en#fw');
+      await p.until(`!!document.querySelector('[data-drop=fw]')`);
+      ok(!await p.run(`matchMedia('(hover: hover) and (pointer: fine)').matches`) && await p.run(`document.querySelector('.dh').offsetHeight===0`), 'nothing about dragging without a mouse');
+      if (SHOTS) await p.shot(join(SHOTS, 'drop-phone.png'));
+    } finally { rmSync(dir, {recursive: true, force: true}); }
+  },
+  // Somebody's own version: refused, and the way to have it is said there.
+  async official(p, m) {
+    for (const lang of ['en', 'zh-Hant']) {
+      const w = (a, b) => lang === 'en' ? a : b, has = (x, what, ms) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, lang + ': ' + what, ms);
+      const own = () => p.run(`(()=>{const i=document.getElementById('f-bin'),d=new DataTransfer();d.items.add(new File([new Uint8Array([0xE9,1,2,3]),'UNSIGNED'],'namibridge32-mine.bin'));i.files=d.files;i.dispatchEvent(new Event('change'))})()`);
+      const only = () => p.run(`document.getElementById('fw-only').getAttribute('aria-checked')`), pic = n => SHOTS && p.shot(join(SHOTS, 'official-' + lang + '-' + n + '.png'));
+      await fetch(m.base + '/api/mock/reset');
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#fw');
+      await p.until(`!!document.getElementById('fw-only')`);
+      ok(await only() === 'true', 'only official ones, unless somebody says otherwise');
+      await pic('on');
+      await own();
+      await has(w('first turn off “Official Versions Only”', '先關閉下方的「只安裝官方版本」'), 'refused, and it says what to do');
+      await pic('refused');
+      await p.run(`document.getElementById('fw-only').click()`);
+      await p.until(`document.getElementById('fw-only').getAttribute('aria-checked')==='false'&&!document.querySelector('[role=alert]')`, 'switched off');
+      await has(w('Make sure where a file comes from', '請先確認檔案的來源'), 'and what that means');
+      await sleep(400);
+      ok((await m.get('firmware')).signed_only === false, 'the bridge knows');
+      await pic('off');
+      // One that doesn't get through goes back.
+      await p.run(`window.kept=window.fetch;window.fetch=(u,o)=>/source$/.test(u)?Promise.reject(new Error('lost')):kept(u,o);document.getElementById('fw-only').click()`);
+      await p.until(`document.getElementById('fw-only').getAttribute('aria-checked')==='false'&&!!document.querySelector('.toast').innerText`, 'a lost one is said');
+      await p.run('window.fetch=window.kept');
+      await own();
+      await p.until(`!!document.querySelector('.alert.g')`, 'now it is taken', 40000);
+    }
+  },
+  // A ZB-GW03 says as much on the page itself, and has no list.
+  async aroundNot(p, m) {
+    await m.poke({quiet: true});
+    await p.open(m.base + '/?en#add');
+    await p.until(`document.body.innerText.includes('about 14 Bluetooth devices')`);
+    ok(!await p.run(`!!document.querySelector('[data-v="#around"]')`), 'no list on this board');
+    await p.run(`location.hash='#around'`);
+    await p.until(`document.querySelector('.scr').getAttribute('data-k')==='devices'`, 'nor a page');
+  },
+  // The ZB-GW03 serves Zigbee only: nothing there speaks of Bluetooth.
+  async zigbeeOnly(p, m) {
+    for (const lang of ['en', 'zh-Hant']) {
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#devices');
+      await p.until(`document.querySelectorAll('.r').length>5`);
+      for (const s of ['devices', 'groups', 'add', 'triggers', 'trigger/new', 'link/new', 'map', 'bridge', 'time', 'info', 'zigbee', 'drivers', 'mqtt', 'fw', 'around', 'keys', 'lamp', 'topics/' + DOOR, 'tuya/' + HALL, 'restarts']) {
+        await p.run(`location.hash=${JSON.stringify('#' + s)}`);
+        await sleep(300);
+        const text = await p.run('document.body.innerText');
+        ok(text.length > 40 && !/bluetooth|藍牙/i.test(text), lang + ' ' + s + ' speaks of Bluetooth', text);
+        ok(!/yeelight/i.test(text), lang + ' ' + s + ' speaks of Yeelight', text);
+        if (s === 'add' && lang === 'en') ok(/five times/.test(text) && /another bridge/.test(text), lang + ': the other hints are there', text);
+        if (s === 'bridge') {
+          ok(await p.run(`document.querySelector('[data-a=zbSet]').getAttribute('aria-checked')`) === 'true' && !await p.run(`!!document.querySelector('[data-a=btSet]')`), lang + ': Zigbee has a switch, Bluetooth none');
+          if (SHOTS) await p.shot(join(SHOTS, 'gw03-' + lang + '-bridge.png'));
+        }
+        if (SHOTS && s === 'add') await p.shot(join(SHOTS, 'gw03-' + lang + '-add.png'));
+      }
+    }
+    await zigbeeOff(p, m, 'gw03', 'bridge devices groups add map zigbee triggers drivers mqtt fw info device/' + HALL);
+    // And when it is set up.
+    await fetch(m.base + '/api/mock', {method: 'POST', headers: {'X-Nami': '1', 'Content-Type': 'application/json'}, body: JSON.stringify({mode: 'setup', admin: 'unset', via: 'hotspot'})});
+    for (const lang of ['en', 'zh-Hant']) {
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang);
+      await p.until(`!!document.querySelector('.hero.app')`, 'the welcome');
+      const text = await p.run('document.body.innerText');
+      ok(/Zigbee/.test(text) && !/bluetooth|藍牙/i.test(text), lang + ': the welcome speaks of Bluetooth', text);
+    }
+  },
+  repeaterZh: (p, m) => strengthen(p, m, 'zh-Hant'),
+  repeaterEn: (p, m) => strengthen(p, m, 'en'),
+  async map(p, m) {
+    const back = async hash => { await p.run(`document.querySelector('[data-a=back]').click()`); await p.until(`location.hash==='${hash}'`, 'back to ' + hash); };
+    // It is one of the things on the bridge's page.
+    await p.open(m.base + '/#bridge');
+    await p.until(`!!document.querySelector('.r[data-v="#map"]')`);
+    ok(await p.run(`[...document.querySelectorAll('.tabs button')].map(b=>b.innerText.trim()).join()`) === 'Devices,Groups,Triggers,Bridge', 'four tabs');
+    await p.run(`document.querySelector('.r[data-v="#map"]').click()`);
+    await p.until(`document.querySelector('.tabs [aria-current=page]').innerText.trim()==='Bridge'&&!!document.querySelector('canvas')`);
+    await back('#bridge');
+    // A device leads to its way on the map, and from there to itself: Back
+    // goes the same way out and never round.
+    await p.run(`document.querySelector('.tabs [data-v="#devices"]').click()`);
+    await p.until(`!!document.querySelector('[data-v="#device/${HALL}"]')`);
+    await p.run(`document.querySelector('[data-v="#device/${HALL}"]').click()`);
+    await p.until(`!!document.querySelector('[data-v="#group/100"]')`);
+    await p.run(`document.querySelector('[data-v="#group/100"]').click()`);
+    await p.until(`location.hash==='#group/100'`);
+    await back('#device/' + HALL);
+    await p.until(`!!document.querySelector('[data-v="#map/${HALL}"]')`);
+    await p.run(`document.querySelector('[data-v="#map/${HALL}"]').click()`);
+    await p.until(`!!document.querySelector('.mpan .route')`);
+    await back('#device/' + HALL);
+    await back('#devices');
+    await p.run(`location.hash='#map'`);
+    await p.until(`!!document.querySelector('canvas')&&document.body.innerText.includes('19 devices')`);
+    await sleep(1500);
+    // Is something drawn, and does tapping a device choose it?
+    ok(await p.run(`(()=>{const c=document.querySelector('canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;const s=new Set();for(let i=0;i<d.length;i+=404)s.add(d[i]+','+d[i+1]+','+d[i+2]);return s.size})()`) > 20, 'the map is drawn');
+    await p.tap('List');
+    await p.until(`document.body.innerText.includes('Weakest first')`);
+    ok((await p.run(`document.querySelectorAll('.scr .r').length`)) >= 19, 'the list has every device');
+    ok(/Weakest first[^\n]*\s+Garage switch/.test(await p.run('document.body.innerText')), 'the weakest is first', (await p.run('document.body.innerText')).slice(0, 200));
+    await p.tap('Sink leak sensor');
+    await p.until(`/Sink leak sensor\\s+24%\\s+Weak\\s+Kitchen presence\\s+43%\\s+Fair\\s+Bridge/.test(document.body.innerText)`, 'its way to the bridge');
+    ok(/(Just now|\d+ min ago)\s+Battery\s+97%/.test(await p.run(`document.querySelector('.mpan .facts').innerText`)), 'and how it is', await p.run(`document.querySelector('.mpan .facts').innerText`));
+    ok(await p.run(`!!document.querySelector('canvas')`), 'in the picture');
+    await back('#map');
+    await p.until(`document.body.innerText.includes('Weakest first')`, 'back to the list');
+    // Chosen, let go of in the picture, and chosen again.
+    await p.tap('Sink leak sensor');
+    await p.until(`!!document.querySelector('.mpan .route')`);
+    await p.run(`(()=>{const c=document.querySelector('canvas'),b=c.getBoundingClientRect();for(const t of ['pointerdown','pointerup'])c.dispatchEvent(new PointerEvent(t,{pointerId:7,clientX:b.left+3,clientY:b.top+3,bubbles:true}))})()`);
+    await p.until(`location.hash==='#map'&&!document.querySelector('.mpan .route')`, 'nothing is chosen');
+    await p.tap('List');
+    await p.until(`document.body.innerText.includes('Weakest first')`);
+    await p.tap('Sink leak sensor');
+    await p.until(`!!document.querySelector('.mpan .route')`, 'the same one again');
+    await back('#map');
+    await p.until(`document.body.innerText.includes('Weakest first')`, 'and back');
+    await p.tap('Sink leak sensor');
+    await p.until(`!!document.querySelector('.mpan .route')`);
+    await p.tap('Open Device');
+    await p.until(`location.hash==='#device/${LEAK}'`);
+    await back('#map/' + LEAK);
+    await p.until(`!!document.querySelector('.mpan .route')`);
+    await back('#map');
+    await p.until(`document.body.innerText.includes('Weakest first')`, 'the list again, after the device');
+    await back('#devices');
+    await p.run(`location.hash='#map'`);
+    await p.run(`location.hash='#map'`);
+    await p.until(`[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Update')`);
+    await p.tap('Update');
+    await p.until(`/Asking device \\d+ of 12/.test(document.body.innerText)`, 'the scan counts');
+    await p.tap('3D');
+    await p.until(`document.body.innerText.includes('Drawn')`, 'the scan ends', 16000);
+  },
+  // The CC2652 counts its signal from another end: what is weak on the EFR32
+  // is fine here. What a router tells about its neighbours stays as it is.
+  async scale(p, m) {
+    const say = `[...document.querySelectorAll('.lr')].find(r=>r.innerText.includes('Garage switch')).querySelector('.facts > span')`;
+    await p.open(m.base + '/?en#devices');
+    await p.until(`document.querySelectorAll('.lr [data-v^="#device/"]').length===19`);
+    ok(await p.run(`${say}.title+' '+${say}.innerText.trim()`) === 'LQI 52 Signal Good, 61%', 'on one scale', await p.run(`${say}.title+' '+${say}.innerText.trim()`));
+    await p.run(`location.hash='#device/${GARAGE}'`);
+    await p.until(`/Signal\\s+Good, 61%/.test(document.body.innerText)`, 'on its page');
+    await p.run(`location.hash='#map/FADEC000A55A1A09'`);
+    await p.until(`document.querySelector('.mpan .route')`);
+    ok(/100%/.test(await p.run(`document.querySelector('.mpan').innerText`)), 'what the bridge hears itself', await p.run(`document.querySelector('.mpan').innerText`));
+    await p.run(`location.hash='#map/${GARAGE}'`);
+    await p.until(`document.body.innerText.includes('4 steps to the bridge')`);
+    ok(/20%/.test(await p.run(`document.querySelector('.mpan').innerText`)), 'what a router told', await p.run(`document.querySelector('.mpan').innerText`));
+  },
+  // 55 devices with every kind of reading, as Tasmota's own list has them.
+  // Taken over from another bridge, before its battery devices have woken or
+  // answered: they are shown by what is known of them, and can be used.
+  async taken(p, m) {
+    await m.poke({taken: true});
+    const row = async name => (await p.run(`[...document.querySelectorAll('.lr')].find(r=>r.querySelector('.t1').innerText===${JSON.stringify(name)})?.innerText||''`)).replace(/\s+/g, ' ');
+    for (const lang of ['en', 'zh-Hant']) {
+      const zh = lang !== 'en', text = () => p.run('document.body.innerText'), pic = async n => { await sleep(350); ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ' ' + n + ' fits'); if (SHOTS) await p.shot(join(SHOTS, 'taken-' + lang + '-' + n + '.png')); };
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#devices');
+      await p.until(`document.querySelectorAll('.lr').length===19`);
+      const all = await text(), at = s => all.indexOf(s);
+      ok(!/Asking what|正在了解/.test(all), lang + ': nothing claims to be asked', all);
+      const look = at(zh ? '需要留意' : 'Needs a look'), rest = at(zh ? '其他裝置' : 'All the others');
+      ok(look >= 0 && [at('Bedroom lamp'), at('Dimmer knob'), at('Garage switch'), at('Sink leak sensor')].every(i => i > look && i < rest) && at('Bedside remote') > rest && at('Landing climate') > rest, lang + ': only what needs a look is told so', [look, rest]);
+      ok((zh ? /4 個按鍵/ : /4 keys/).test(await row('Bedside remote')), lang + ': a remote has its keys', await row('Bedside remote'));
+      ok((zh ? /2 個按鍵/ : /2 keys/).test(await row('Dimmer knob')), lang + ': both at once is no third key', await row('Dimmer knob'));
+      ok((zh ? /尚未回報/ : /Not heard yet/).test(await row('Landing climate')), lang + ': a sensor hasn’t measured yet', await row('Landing climate'));
+      ok((zh ? /沒有回應/ : /Not responding/).test(await row('Bedroom lamp')) && !/asleep|睡著/.test(await row('Bedroom lamp')), lang + ': a lamp without power doesn’t sleep', await row('Bedroom lamp'));
+      ok((zh ? /睡著了/ : /asleep/).test(await row('Sink leak sensor')), lang + ': of one nobody knows it says how to go on', await row('Sink leak sensor'));
+      await pic('list');
+      await p.run(`location.hash='#device/${REMOTE}'`);
+      await p.until(`document.querySelectorAll('.rk').length===4`, lang + ': its keys are on its page');
+      const at4 = await p.run(`JSON.stringify([...document.querySelectorAll('.rk')].map(e=>{const r=e.getBoundingClientRect(),b=getComputedStyle(e,'::before').content;return [Math.round(r.left),Math.round(r.top),b!=='none'&&b!=='normal']}))`).then(JSON.parse);
+      ok(at4[0][0] === at4[2][0] && at4[1][0] === at4[3][0] && at4[0][1] === at4[1][1] && at4[2][1] > at4[0][1], lang + ': two by two, as on the wall', JSON.stringify(at4));
+      ok(at4.map(x => +x[2]).join('') === '0101', lang + ': a line between two, and none before the first', JSON.stringify(at4));
+      const page = await text();
+      ok(/Ceiling/.test(page) && /壁燈/.test(page) && (zh ? /遙控器/ : /Remote/).test(page) && !(await p.run(`!!document.querySelector('.alert')`)), lang + ': with their names, and nothing to wait for', page);
+      await m.poke({node: 0x2B01, ep: 2, press: 'single'});
+      await p.until(`!!document.querySelector('.rk.hit')&&document.querySelector('.rk.hit').innerText.includes('壁燈')`, lang + ': and the one that is pressed lights up');
+      await pic('remote');
+      await p.run(`location.hash='#device/${DOOR}'`);
+      await p.until(`document.body.innerText.includes(${JSON.stringify(zh ? '還沒有讀數' : 'No readings yet')})`, lang + ': a sensor without readings says so');
+      await pic('door');
+      await p.run(`location.hash='#device/${LAMP}'`);
+      await p.until(`document.querySelector('.alert')?.innerText.includes(${JSON.stringify(zh ? '請確認它有通電' : 'power')})`, lang + ': a lamp without power says what to look for');
+      await pic('lamp');
+      await p.run(`location.hash='#device/${LEAK}'`);
+      await p.until(`(e=>e&&/asleep|睡著/.test(e.innerText)&&!e.querySelector('.spin'))(document.querySelector('.alert'))`, lang + ': one of no known kind waits, and nothing turns');
+      await pic('unknown');
+      await p.run(`location.hash='#device/FADEC000A55A2B02'`);
+      await p.until(`document.querySelector('.alert')?.innerText.includes(${JSON.stringify(zh ? '還是沒有消息，就更換電池' : 'If it stays silent')})`, lang + ': a silent one is pressed before its battery is thrown away');
+      const keys = await p.run(`[...document.querySelectorAll('.rk')].map(e=>e.innerText.trim()).join('|')`);
+      ok(keys === (zh ? 'Desk|第 2 鍵|兩鍵同時按' : 'Desk|Key 2|Both keys'), lang + ': two keys, and both at once', keys);
+      await pic('two-keys');
+      // Its keys can start a trigger as well.
+      await p.run(`location.hash='#trigger/new'`);
+      await p.until(`[...document.querySelectorAll('.sheet [data-a=pkTick]')].some(e=>e.innerText.includes('壁燈'))`, lang + ': its keys are offered for a trigger');
+      await pic('pick');
+      await p.run(`[...document.querySelectorAll('.sheet [data-a=pkTick]')].find(e=>e.innerText.includes('壁燈')).click()`);
+      await sleep(100);
+      await next(p);
+      await p.until(`/${zh ? '按一下' : 'pressed'}/i.test(document.querySelector('.sheet').innerText)`, lang + ': with what can be done to it');
+      await p.run(`S.dr=null;S.sheet=null`).catch(() => {});
+    }
+  },
+  // Three whites to pick from, on every lamp that has a white.
+  async whites(p, m) {
+    const on = () => p.run(`[...document.querySelectorAll('.seg [data-a=white]')].map(e=>e.getAttribute('aria-pressed')==='true'?1:0).join('')`);
+    const of = async (node, attr) => (await m.get('devices?since=0')).devices.find(d => d.node === node).eps[0].values[attr];
+    for (const [lang, names, k] of [['en', 'Warm|Natural|Cool', '4000 K'], ['zh-Hant', '黃光|自然光|白光', '4000 K']]) {
+      await m.api('PUT', '/api/lang', {lang});
+      await m.poke({node: 0x1A04, ep: 1, attr: 'CT', v: 370});
+      await m.poke({node: 0x1A04, ep: 1, attr: 'Power', v: 0});
+      await p.open(m.base + '/?' + lang + '#device/' + LAMP);
+      await p.until(`document.querySelectorAll('.seg [data-a=white]').length===3`, lang + ': three whites');
+      ok(await p.run(`[...document.querySelectorAll('.seg [data-a=white]')].map(e=>e.innerText).join('|')`) === names && await on() === '000', lang + ': named, and none is it at 2700 K', await on());
+      await p.run(`window.sent=[];window.was=window.was||fetch;window.fetch=function(u,o){if(/command$/.test(u)){sent.push(JSON.parse(o.body).cmd+'>');return was(u,o).then(r=>{sent.push('<');return r})}return was(u,o)};document.querySelectorAll('.seg [data-a=white]')[1].click()`);
+      await p.until(`document.querySelectorAll('.seg [data-a=white]')[1].getAttribute('aria-pressed')==='true'`, lang + ': chosen at once');
+      ok((await p.run('document.body.innerText')).replace(/\u00a0/g, ' ').includes(k), lang + ': in kelvin beside the slider');
+      for (let i = 0; i < 30 && !(await of(0x1A04, 'CT') === 250 && await of(0x1A04, 'Power') === 1); i++) await sleep(100);
+      ok(await of(0x1A04, 'CT') === 250 && await of(0x1A04, 'Power') === 1, lang + ': the lamp has it, and is on', [await of(0x1A04, 'CT'), await of(0x1A04, 'Power')]);
+      await p.until(`sent.length===4`);
+      ok(await p.run(`sent.join('')`) === 'Power><CT><', lang + ': on first, and the white after it was taken', await p.run(`sent.join('')`));
+      ok(await p.run(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.seg button')].every(e => e.scrollWidth <= e.clientWidth)`), lang + ': it fits');
+      await sleep(400);
+      if (SHOTS) await p.shot(join(SHOTS, 'whites-' + lang + '.png'));
+    }
+    // One that shows a colour shows no white, until one is chosen.
+    await p.run(`location.hash='#device/FADEC000A55A1A08'`);
+    await p.until(`document.querySelectorAll('.tint').length===6&&document.querySelectorAll('.seg [data-a=white]').length===3`, 'on one with colours as well');
+    await m.poke({node: 0x1A08, ep: 1, attr: 'ColorMode', v: 0});
+    await m.poke({node: 0x1A08, ep: 1, attr: 'CT', v: 333});
+    await sleep(2500);
+    ok(await on() === '000', 'a colour is none of them', await on());
+    await p.run(`document.querySelectorAll('.seg [data-a=white]')[0].click()`);
+    await p.until(`document.querySelectorAll('.seg [data-a=white]')[0].getAttribute('aria-pressed')==='true'`, 'and then warm');
+    if (SHOTS) await p.shot(join(SHOTS, 'whites-colour.png'));
+  },
+  // One history for the page's Back and the browser's: neither adds an entry,
+  // and both lead where one came from.
+  async history(p, m) {
+    const hall = '#device/FADEC000A55A1A01', at = () => p.run('location.hash'), sheet = () => p.run(`!!document.querySelector('.sheet')`);
+    const go = async (v) => { await p.until(`!!document.querySelector('[data-a=nav][data-v="${v}"]')`, 'a way to ' + v); await p.run(`document.querySelector('[data-a=nav][data-v="${v}"]').click()`); await p.until(`location.hash===${JSON.stringify(v)}`); await sleep(150); };
+    const act = async (a) => { await p.until(`!![...document.querySelectorAll('[data-a=${a}]')].find(e=>!e.closest('[inert]')&&!e.disabled)`, a); await p.run(`[...document.querySelectorAll('[data-a=${a}]')].filter(e=>!e.closest('[inert]')).pop().click()`); await sleep(200); };
+    const back = async () => { await p.run('history.back()'); await sleep(250); };
+    const is = async (h, what) => { await p.until(`location.hash===${JSON.stringify(h)}`, what, 3000); ok(true, what); };
+    const name = (v) => p.type('dr-name', v);
+    await p.open(m.base + '/#devices');
+    await p.until(`!!document.querySelector('[data-v="${hall}"]')`);
+    const long = await p.run(`(()=>{scrollTo(0,400);return Math.round(scrollY)})()`), entries = await p.run('history.length');
+    await go(hall); ok(await p.run('scrollY') === 0, 'a page opens at its top');
+    await act('back'); await is('#devices', 'Back in the list');
+    ok(Math.round(await p.run('scrollY')) === long && long > 0, 'where one was in it', [await p.run('scrollY'), long]);
+    await go(hall); ok(await p.run('history.length') === entries + 1, 'without adding to the history');
+    await go('#trigger/r1'); await act('back'); await is(hall, 'from a trigger to the device it was opened from');
+    await go('#trigger/r1'); await p.until(`!!document.getElementById('dr-name')`); await name('Night light 2'); await act('trSave'); await is(hall, 'also once it is saved');
+    await back(); await is('#devices', 'and the browser goes on from there');
+    await go('#devices'); ok(await p.run('scrollY') === 0, 'the tab one is on leads to its top');
+    await go(hall); await act('names'); await back();
+    ok(await at() === hall && !await sheet(), 'the browser\u2019s Back closes a sheet');
+    await act('names'); await p.run(`(()=>{const e=document.querySelector('.sheet input');e.value='Something';e.dispatchEvent(new Event('input',{bubbles:true}))})()`); await back();
+    ok(await at() === hall && await sheet(), 'unless something was typed there');
+    await act('close');
+    await go('#groups'); await go('#triggers'); await go('#trigger/r1'); await p.until(`!!document.getElementById('dr-name')`); await name('Unsaved'); await back();
+    ok(await at() === '#trigger/r1' && await sheet(), 'a draft asks first');
+    await act('drGo'); await is('#triggers', 'and then goes back');
+    await back(); await is('#groups', 'to nothing it had passed twice');
+    await p.run(`location.hash='#nothing'`); await is('#devices', 'an address without a page says what is shown');
+    await back(); await is('#groups', 'and is one step like any other');
+    // Back on the screen that asks for the password: the count is right afterwards.
+    await go('#triggers'); await go('#bridge');
+    await p.run(`(()=>{const f=window.fetch;window.fetch=(u,o)=>/api\\/bridge$/.test(u)?(window.fetch=f,Promise.resolve(new Response('{"error":"login"}',{status:401,headers:{'Content-Type':'application/json'}}))):f(u,o)})()`);
+    await p.until(`!document.querySelector('.tabs')&&!!document.querySelector('input[type=password]')`, 'signed out', 9000);
+    await back(); await p.type('apw', 'made-up-1234'); await p.tap('Create Password'); await is('#triggers', 'signed in again, on the page the browser went back to');
+    await go('#trigger/r1'); await act('back'); await is('#triggers', 'and Back leads there');
+    await back(); await is('#groups', 'and to the one before');
+    // Asked before the site is left with a draft, never when the page goes by itself.
+    const asks = () => p.run(`(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented})()`);
+    await go('#bridge'); await go('#net'); await p.until(`!!document.getElementById('hn')?.value`); ok(!await asks(), 'nothing written, nothing asked');
+    await p.type('hn', 'Other-Name'); ok(await asks(), 'a name that isn\u2019t saved asks before the site is left');
+  },
+  // Several at once, for a group, a link and each part of a trigger.
+  async several(p, m) {
+    const box = (name) => `[...document.querySelectorAll('.sheet [role=checkbox]')].find(e=>e.querySelector('.t1').innerText.trim()===${JSON.stringify(name)})`;
+    const tick = async (...names) => { for (const n of names) { await p.until(`!!${box(n)}`, n + ' to tick'); const was = await p.run(`${box(n)}.getAttribute('aria-checked')`); await p.run(`${box(n)}.click()`); await p.until(`${box(n)}.getAttribute('aria-checked')!=='${was}'`, n); } };
+    const go = async () => { await p.until(`!!document.querySelector('.sheet [data-a=pkGo]')`, 'the button'); return p.run(`(()=>{const e=document.querySelector('.sheet [data-a=pkGo]');return e.innerText.trim()+(e.disabled?' (off)':'')})()`); }, text = () => p.run(`document.querySelector('.sheet')?.innerText||''`), gone = why => p.until(`!document.querySelector('.sheet')`, why);
+    const pic = async (n) => { ok(await p.run(`document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.sheet .b')].every(e=>{const r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect().height<30})`), n + ' fits, each button on one line'); if (SHOTS) { await sleep(400); await p.shot(join(SHOTS, 'several-' + n + '.png')); } };
+    const wide = (width, dark) => Promise.all([p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true}), p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]})]);
+    // A group: three in one go.
+    await p.open(m.base + '/#group/new');
+    await p.tap('Choose a Switch or Lamp');
+    await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+    ok(await go() === 'Nothing Chosen (off)', 'nothing chosen yet', await go());
+    await tick('Hall light', 'Reading lamp', 'Bedroom lamp');
+    ok(await go() === 'Add 3', 'how many are added', await go());
+    await tick('Reading lamp');
+    ok(await go() === 'Add 2', 'one taken back', await go());
+    await p.type('pk-q', 'read');
+    await p.until(`!${box('Hall light')}&&!!${box('Reading lamp')}`);
+    ok(await go() === 'Add 2', 'what the search hides stays chosen', await go());
+    await p.run(`document.querySelector('.scrim').click()`);
+    await sleep(200);
+    ok(await go() === 'Add 2', 'a tap beside it throws nothing away');
+    await tick('Reading lamp');
+    await pic('group');
+    await p.tap('Add 3');
+    await gone('all three are in');
+    await p.tap('Choose a Switch or Lamp');
+    await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+    ok(!await p.run(`!!${box('Reading lamp')}`), 'a member isn’t offered again');
+    await m.poke({node: 0x1A01, ep: 1, attr: 'Power', v: 1});
+    await sleep(1500);
+    ok(!await p.run(`!!document.querySelector('.listen .r')`), 'not even when it is switched');
+    await p.tap('Cancel');
+    await p.type('dr-name', 'Evening');
+    await p.tap('Save');
+    await p.until(`location.hash!=='#group/new'`, 'saved');
+    ok((await m.get('groups')).groups.at(-1).members.length === 3, 'as saved', (await m.get('groups')).groups.at(-1));
+    // What sets it off: two sensors, one of which is picked by using it.
+    await p.run(`location.hash='#trigger/new'`);
+    await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+    await p.tap('Time of day');
+    await p.tap('Back');
+    await tick('Hall light', 'Porch light');
+    ok(await go() === 'Next (2)', 'on to what about them', await go());
+    await m.poke({node: 0x2B01, ep: 2, press: 'double'});
+    await p.until(`!!document.querySelector('.listen .r')`);
+    await sleep(500);
+    await p.run(`document.querySelector('.listen .r').click()`);
+    await p.until(`!document.querySelector('.listen .r')&&/pressed twice/.test(document.querySelector('.toast').innerText)`, 'a key pressed meanwhile is taken at once');
+    ok(await go() === 'Next (2)', 'and the others stay chosen', await go());
+    await next(p);
+    ok(/^[^\n]+\?\s+Hall light \(Hall switch\), Porch light \(Hall switch\)/.test(await text()), 'the question, and whose it is', await text());
+    await p.tap('Back');
+    ok(await go() === 'Next (2)', 'Back keeps them, too');
+    await next(p);
+    await p.tap('Use This');
+    await gone();
+    // Only if both are on. The browser's Back doesn't lose the ticks either.
+    await p.tap('Add a Condition');
+    await tick('Hall light', 'Desk plug');
+    await p.run('history.back()');
+    await sleep(400);
+    ok(await go() === 'Next (2)' && await p.run(`location.hash==='#trigger/new'`), 'the browser’s Back throws nothing away', await go());
+    await next(p);
+    await p.tap('Use This');
+    await gone();
+    // What it does: lamps and a group, dimmed together. A curtain has no such thing.
+    await p.tap('Choose What It Does');
+    await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+    ok(!await p.run(`${box('Balcony curtain')}.disabled`), 'a curtain can be chosen');
+    await tick('Reading lamp', 'Bedroom lamp', 'Evening');
+    ok(await p.run(`${box('Balcony curtain')}.disabled&&${box('Balcony curtain')}.innerText.includes('nothing in common')`), 'but not beside lamps, and it says why');
+    await pic('do');
+    await wide(320, true);
+    await pic('do-320');
+    await wide(390);
+    await next(p);
+    await p.tap('Set the brightness');
+    await p.until(`!!document.getElementById('pk-n')`);
+    await p.type('pk-n', '40');
+    await pic('what');
+    await p.tap('Use This');
+    await gone();
+    await p.tap('And Then');
+    await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+    await tick('Hall light', 'Evening');
+    await p.run(`document.querySelector('.sheet [data-a=pkGo]').click()`);
+    await p.until(`!!document.querySelector('.sheet [data-a=pkSel]')`);
+    await p.run(`document.querySelector('.sheet [type=submit]').click()`);
+    ok(await p.run(`!!document.querySelector('.sheet [data-a=pkSel]')`), 'a double tap on Next doesn’t take the first thing offered');
+    await sleep(450);
+    await p.tap('Switch over');
+    await p.tap('Use This');
+    await gone();
+    // One that is there is changed by itself.
+    await p.run(`document.querySelector('[data-a=trEdit][data-v="do/0"]').click()`);
+    await p.until(`!!document.getElementById('pk-n')&&document.getElementById('pk-n').value==='40'`);
+    await p.tap('Back');
+    await p.until(`!!document.querySelector('.sheet .listen')`);
+    ok(await p.run(`!document.querySelector('.sheet [role=checkbox]')&&!document.querySelector('[data-a=pkGo]')`), 'another one for it is a single one');
+    await p.tap('Desk plug');
+    await p.until(`!!document.querySelector('[data-a=pkSel]')`);
+    await p.tap('Turn off');
+    await p.tap('Use This');
+    await gone();
+    await p.type('dr-name', 'Several');
+    await p.tap('Save');
+    await p.until(`location.hash==='#groups'`, 'saved, and back where it was opened');
+    const r = (await m.get('rules')).rules.at(-1), g = (await m.get('groups')).groups.at(-1).id;
+    ok(r.when.map(w => w.t === 'press' ? w.press : w.dev.slice(-4) + w.ep + w.attr + w.v).join() === 'double,1A011Power1,1A012Power1', 'what sets it off, as saved', r.when);
+    ok(JSON.stringify(r.do.map(a => [a.a, a.dev || a.group, a.cmd, a.v])) === JSON.stringify([['set', PLUG, 'Power', [0]], ['set', LAMP, 'Dimmer', [102]], ['group', g, 'Dimmer', [102]], ['set', HALL, 'Power', [2]], ['group', g, 'Power', ['alt']]]), 'each with its own command, as saved', r.do);
+    ok(r.if.map(w => w.c + w.dev.slice(-4) + w.ep + w.attr + w.op + w.v).join() === 'value1A011Power=1,value1A031Power=1', 'the conditions, as saved', r.if);
+    // A link of three in one go.
+    await p.run(`location.hash='#link/new'`);
+    await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+    await tick('Garage switch', 'Hall light', 'Desk plug');
+    await p.tap('Add 3');
+    await gone();
+    await p.type('dr-name', 'Three');
+    await p.tap('Save');
+    await p.until(`!/new/.test(location.hash)`, 'the link is saved');
+    const l = (await m.get('rules')).links.at(-1);
+    ok(l.name === 'Three' && l.members.map(x => x.dev).join() === [GARAGE, HALL, PLUG].join(), 'the link, as saved', l);
+    // No more than fit.
+    await p.run(`location.hash='#link/new'`);
+    await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+    for (let i = 0; i < 8; i++) { await p.run(`document.querySelectorAll('.sheet [role=checkbox]')[${i}].click()`); await sleep(60); }
+    ok(await go() === 'Add 8' && await p.run(`(()=>{const l=[...document.querySelectorAll('.sheet [role=checkbox]')];return l.slice(8).every(e=>e.disabled&&e.innerText.includes('No more than 8'))&&l.slice(0,8).every(e=>!e.disabled)})()`), 'eight at the most', await go());
+  },
+  async severalZh(p, m) {
+    await m.api('PUT', '/api/lang', {lang: 'zh-Hant'});
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 320, height: 844, deviceScaleFactor: 2, mobile: true});
+    for (const at of ['group', 'trigger']) {
+      await p.open(m.base + '/?' + at + '#' + at + '/new');
+      if (at === 'group') await p.tap('選擇開關或燈');
+      for (const n of [0, 12]) {
+        await p.until(`!!document.querySelector('.sheet [role=checkbox]')`);
+        for (let i = 0; i < n; i++) { await p.run(`[...document.querySelectorAll('.sheet [role=checkbox][aria-checked=false]')].find(e=>!e.disabled)?.click()`); await sleep(50); }
+        const b = await p.run(`[...document.querySelectorAll('.sheet .row2 .b')].map(e=>{const r=document.createRange();r.selectNodeContents(e);return e.innerText.trim()+'|'+Math.round(r.getBoundingClientRect().height)})`);
+        ok(b.every(x => +x.split('|')[1] < 30) && (n ? /加入 12 個|下一步（\d+）/ : /請先選擇/).test(b[1]), 'on one line at 320 px', b);
+        if (n && at === 'trigger') ok(/8/.test(b[1]) && await p.run(`[...document.querySelectorAll('.sheet .pill')].every(e=>e.disabled)`), 'with eight, nothing else can be added', b);
+        if (SHOTS) { await sleep(400); await p.shot(join(SHOTS, 'several-zh-' + at + n + '.png')); }
+      }
+    }
+  },
+  // The mesh. What is drawn is read off the canvas: every line is one stroke
+  // from rim to rim, and one frame of a page that keeps still is always alike.
+  async mesh(p, m) {
+    const frame = () => p.run(`(async()=>{const P=CanvasRenderingContext2D.prototype,l=P.lineTo,c=P.clearRect;let n=0,t=[];const f=P.fillText;
+      P.lineTo=function(){n++;return l.apply(this,arguments)};P.clearRect=function(){n=0;t=[];return c.apply(this,arguments)};P.fillText=function(s){t.push(s);return f.apply(this,arguments)};
+      dispatchEvent(new Event('resize'));await new Promise(r=>setTimeout(r,250));P.lineTo=l;P.clearRect=c;P.fillText=f;return {lines:n-288,texts:t,image:document.getElementById('mapc').toDataURL()}})()`);
+    const signs = f => f.texts.filter(s => /%$/.test(s)).length;
+    await p.open(m.base + '/?en#map');
+    await p.until(`document.body.innerText.includes('19 devices')`);
+    await sleep(700);
+    const one = await frame(), map = await m.get('map');
+    const pairs = new Set(map.links.map(l => [l[0], l[1]].sort().join()));
+    // Four strokes for each strength that is told as bars. A few links are
+    // hidden, where one device stands before another.
+    ok(one.lines - 4 * signs(one) >= pairs.size - 5, 'every link is drawn', [one.lines - 4 * signs(one), pairs.size]);
+    await p.run(`document.querySelector('[data-a=mapAll]').click()`);
+    await sleep(200);
+    const ways = await frame();
+    ok(ways.lines - 4 * signs(ways) <= 19 && ways.lines < one.lines, 'or only the way of each', ways.lines);
+    await p.run(`document.querySelector('[data-a=mapAll]').click()`);
+    await p.run(`location.hash='#bridge'`);
+    await sleep(200);
+    await p.run(`location.hash='#map'`);
+    await sleep(900);
+    ok((await frame()).image === one.image, 'the same network looks the same');
+    // One that relays and is said to sleep, as one taken over may be: what
+    // hangs on it has its place all the same, and the drawing ends.
+    const strokes = () => p.run(`(async()=>{const P=CanvasRenderingContext2D.prototype,c=P.clearRect;let n=0;P.clearRect=function(){n++;return c.apply(this,arguments)};
+      await new Promise(r=>setTimeout(r,1000));P.clearRect=c;return n})()`);
+    await m.poke({node: 0x1A01, sleepy: true});
+    await p.open(m.base + '/#devices');
+    await p.open(m.base + '/?en#map');
+    await p.until(`document.body.innerText.includes('19 devices')`);
+    await sleep(4500);
+    ok(await strokes() < 5, 'the drawing ends, though one that relays is said to sleep');
+    const odd = await frame();
+    ok(odd.lines - 4 * signs(odd) >= pairs.size - 5, 'and every link is there', [odd.lines - 4 * signs(odd), pairs.size]);
+    await m.poke({node: 0x1A01, sleepy: false});
+    // While the bridge asks: more and more, and then all.
+    await m.poke({map: 'none'});
+    await p.open(m.base + '/#devices');
+    await p.open(m.base + '/?en#map');
+    await p.until(`!!document.querySelector('.mpan .b[data-a=mapScan]')`);
+    await sleep(500);
+    const none = await frame();
+    ok(none.lines === 0 && !signs(none), 'nobody has asked: only devices on the water', [none.lines, signs(none)]);
+    if (SHOTS) await p.shot(join(SHOTS, 'mesh-none.png'));
+    await p.run(`document.querySelector('[data-a=mapScan]').click()`);
+    const seen = [];
+    for (let i = 0; i < 60 && !await p.run(`document.body.innerText.includes('19 devices')`); i++) { const f = await frame(); seen.push(f.lines - 4 * signs(f)); await sleep(100); }
+    ok(new Set(seen).size > 3 && seen.every((n, i) => !i || n >= seen[i - 1] - 4), 'link by link', seen);
+    await sleep(900);
+    const end = await frame();
+    ok(end.lines - 4 * signs(end) >= pairs.size - 5, 'until all are there', [end.lines, pairs.size]);
+    if (SHOTS) await p.shot(join(SHOTS, 'mesh-done.png'));
+  },
+  // What MQTT brought and took, beside the bridge's own log.
+  async messages(p, m) {
+    const text = () => p.run('document.body.innerText'), tab = k => p.run(`document.querySelector('[data-a=mlTab][data-v=${k}]').click()`), rows = () => p.run(`[...document.querySelectorAll('.ml')].map(e=>e.innerText.replace(/\\s+/g,' '))`);
+    const say = d => m.api('POST', '/api/mock/message', d), DT = 'tele/nami_a1b2c3/';
+    for (const lang of ['en', 'zh-Hant']) {
+      const zh = lang !== 'en', shot = async n => { if (SHOTS) { await sleep(350); await p.shot(join(SHOTS, 'messages-' + lang + '-' + n + '.png')); } };
+      await m.api('POST', '/api/mock/reset', {});
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#mqtt');
+      await p.until(`!!document.querySelector('[data-v="#logs/mqtt"]')`, 'a way there from its settings');
+      // Until the bridge has answered nothing is said to be wrong.
+      await p.run(`window.was0=fetch;window.fetch=async(u,o)=>{if(/api.logs/.test(u))await new Promise(r=>setTimeout(r,500));return was0(u,o)};document.querySelector('[data-v="#logs/mqtt"]').click()`);
+      await sleep(250);
+      ok(await p.run(`location.hash==='#logs/mqtt'&&!document.querySelector('.st.bad')`), 'no false alarm meanwhile');
+      await p.run('window.fetch=was0');
+      await p.until(`document.querySelectorAll('.ml').length===8`, 'what came and went');
+      ok(await p.run(`document.querySelector('[data-a=mlTab][aria-pressed=true]').innerText`) === 'MQTT' && await p.run(`document.querySelectorAll('[data-a=mlTab]').length`) === 2, 'on a tab of its own');
+      const all = await rows();
+      ok(all[1].startsWith('Old Door/Contact') && all[1].includes(zh ? '保留' : 'retained') && all[1].endsWith(zh ? '沒有內容' : 'Empty') && all[4].startsWith('stat/') && all[4].endsWith('{"ZbSend":"Done"}') && all[5].includes('日光室燈'), 'the newest first, whole', all.map(s => s.slice(0, 80)));
+      ok(!await p.run('window.bad') && !await p.run(`!!document.querySelector('.ml img,.ml script')`) && all[0].includes('<img src=x onerror=window.bad=1>') && all[0].includes('<script>'), 'and what is in them is text');
+      ok(await p.run(`document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.ml svg')].every(e=>e.parentNode.offsetWidth<20)`), 'however long');
+      ok((await p.run(`[...document.querySelectorAll('.ml svg')].map(e=>e.getAttribute('aria-label')).join()`)) === (zh ? '收到,送出,送出,送出,送出,收到,送出,送出' : 'Received,Sent,Sent,Sent,Sent,Received,Sent,Sent'), 'which way each went is said, too');
+      await shot('all');
+      ok(!all[0].includes('ab …') && await p.run(`document.querySelectorAll('[data-a=mlMore]').length`) === 1, 'a long one shows its beginning', all[0].slice(-40));
+      await p.run(`document.querySelector('[data-a=mlMore]').click()`);
+      await p.until(`!document.querySelector('[data-a=mlMore]')&&/ab …$/.test(document.querySelector('.ml').innerText.trim())`, 'and all of it when asked');
+      await p.run(`document.querySelector('[data-a=logF][data-v=in]').click()`);
+      await p.until(`document.querySelectorAll('.ml').length===2`, 'only what came');
+      await shot('in');
+      await p.run(`document.querySelector('[data-a=logF][data-v=out]').click()`);
+      await p.until(`document.querySelectorAll('.ml').length===6`, 'only what went');
+      await p.run(`document.querySelector('[data-a=logF][data-v=all]').click()`);
+      await p.until(`document.querySelectorAll('.ml').length===8`);
+      // Held back while paused, there again afterwards; the other log goes on.
+      await p.run(`document.querySelector('[data-a=pause]').click()`);
+      await say({came: true, topic: 'cmnd/x/State', msg: ''});
+      await p.until(`/1/.test(document.querySelector('[data-a=pause]').innerText)`, 'one waits');
+      ok((await rows()).length === 8, 'nothing moves meanwhile');
+      await tab('sys');
+      await p.until(`document.querySelectorAll('.ll').length>1`);
+      ok(await p.run(`document.querySelector('[data-a=pause]').getAttribute('aria-pressed')`) === 'false' && !(await rows()).length, 'the bridge’s own log is not paused');
+      await shot('own');
+      await tab('mqtt');
+      await p.run(`document.querySelector('[data-a=pause]').click()`);
+      await p.until(`document.querySelectorAll('.ml').length===9`, 'and then it is there');
+      ok((await rows())[0].startsWith('cmnd/x/State'), 'on top');
+      await p.run(`document.execCommand=c=>{window.copied=document.activeElement.value;return true};document.querySelector('[data-a=copyLogs]').click()`);
+      const copied = (await p.run('window.copied')).split('\n');
+      ok(copied.length === 9 && / > tele\/\S+\/LWT \(retained\) Online$/.test(copied[0]) && / < cmnd\/x\/State $/.test(copied[8]), 'copied as text, oldest first', copied.map(s => s.slice(0, 60)));
+      // The bridge starts anew and counts from one again.
+      await m.api('POST', '/api/mock/message', {anew: true});
+      await say({came: true, topic: 'cmnd/x/After', msg: 'the restart'});
+      await p.until(`document.querySelectorAll('.ml').length===1&&document.querySelector('.ml').innerText.includes('cmnd/x/After')`, 'it goes on after a restart');
+      // Without a connection it says so, and where to look.
+      await m.api('PUT', '/api/mqtt', {host: 'fail'});
+      await p.until(`!!document.querySelector('.st.bad [data-v="#mqtt"]')`, 'not connected');
+      await shot('lost');
+      // Switched off, tab and messages go.
+      await m.api('PUT', '/api/mqtt', {enabled: false});
+      await p.until(`!document.querySelector('[data-a=mlTab]')&&document.querySelectorAll('.ll').length>1`, 'and gone with MQTT');
+      ok(await p.run(`document.querySelectorAll('.seg [data-a=logF]').length`) === 3, 'as on a bridge without');
+      await m.api('PUT', '/api/mqtt', {enabled: true, host: '192.0.2.10'});
+      await p.until(`!!document.querySelector('[data-a=mlTab]')`, 'there again');
+      await tab('mqtt');
+      await p.until(`document.querySelectorAll('.ml').length===8`, 'with what is new');
+      await p.run(`document.querySelector('[data-a=back]').click()`);
+      await p.until(`location.hash==='#mqtt'`, 'Back leads where one came from');
+    }
+  },
+  async large(p, m) {
+    const rowOf = async name => (await p.run(`[...document.querySelectorAll('.lr')].find(r=>r.querySelector('.t1').innerText===${JSON.stringify(name)})?.innerText||''`)).replace(/\s+/g, ' ');
+    const says = async (name, re) => { const r = await rowOf(name); ok(re.test(r), name + ' says it all', r); };
+    await p.open(m.base + '/?en#devices');
+    await p.until(`document.querySelectorAll('.lr [data-v^="#device/"]').length===55`, 'every device');
+    await says('Radiator valve', /20\.5 °C, set to 21\.5 °C, valve 35%.*Weak, 24%.*(Just now|min ago).*44%/);
+    await says('Freezer probes', /冷凍 -18\.2 °C, 冷藏 4\.1 °C/);
+    await says('Office air', /24\.6 °C, 47\.5%, 1009 hPa, 812 ppm.*9 h ago/);
+    await says('Desk plug', /On, 48 W, 112 V/);
+    await says('Hall colour lamp', /On, 47%, 4000 K/);
+    await says('Shelf strip', /On, 100% /);
+    await says('Bedroom lamp', /On, 60%, 2700 K/);
+    await says('Room 6 climate', /3 h ago/);
+    await says('Pantry lamp', /On, 16%, 5000 K/);         // for white only, whatever its mode says
+    await says('Loft strip', /On, 100% \D*Signal/);       // no warmth told
+    await says('Cabinet lights', /Upper shelf 80%, 2700 K Counter 25%, 4000 K$/);
+    // The bar is as long as the lamp is bright, in the colour it shows.
+    const bar = name => p.run(`(e=>e?getComputedStyle(e).backgroundImage:'')([...document.querySelectorAll('.lr')].find(r=>r.querySelector('.t1').innerText===${JSON.stringify(name)}).querySelector('.tile .bar'))`);
+    const lit = 'rgb(255, 194, 71)', long = async n => ((await bar(n)).match(/\) (\d+)%/) || [])[1];
+    ok((await bar('Hall colour lamp')).includes(lit) && (await bar('Bedroom lamp')).includes(lit) && (await bar('Pantry lamp')).includes(lit), 'a white lamp has no colour', await bar('Pantry lamp'));
+    ok([await long('Hall colour lamp'), await long('Bedroom lamp'), await long('Pantry lamp'), await long('Shelf strip')].join() === '47,60,16,100', 'how bright', await bar('Hall colour lamp'));
+    ok(await bar('Reading lamp') === 'none', 'and dark when off', await bar('Reading lamp'));
+    const [r, g, bl] = (await bar('Shelf strip')).match(/\d+/g).slice(1).map(Number);
+    ok(bl === 255 && r < 80 && g < 80, 'a colour from X and Y', [r, g, bl]);
+    await m.poke({node: 0x1A08, ep: 1, attr: 'Power', v: 1});
+    await p.until(`(e=>e&&getComputedStyle(e).backgroundImage!=='none')([...document.querySelectorAll('.lr')].find(r=>r.querySelector('.t1').innerText==='Reading lamp').querySelector('.tile .bar'))`, 'the lamp goes on');
+    const hs = (await bar('Reading lamp')).match(/\d+/g).slice(1).map(Number);
+    ok(hs[0] === 255 && hs[0] > hs[1] && hs[1] > hs[2], 'and from hue and saturation', hs);
+    // A controller with two lamps on it: each has its own.
+    await p.run(`location.hash='#device/FADEC000A55A3C07'`);
+    await p.until(`document.querySelectorAll('input.rng').length===4`, 'brightness and warmth for each');
+    ok(await p.run(`new Set([...document.querySelectorAll('input.rng')].map(e=>e.id)).size===4&&!document.querySelector('.tint')`), 'one label each, and no colours');
+    await p.run(`(e=>{e.value=50;e.dispatchEvent(new Event('input',{bubbles:true}))})(document.getElementById('sl-dim2'))`);
+    await p.until(`fetch('/api/devices').then(r=>r.json()).then(d=>d.devices.find(x=>x.ieee==='FADEC000A55A3C07').eps.map(e=>e.values.Dimmer).join()==='203,127')`, 'only that one is dimmed');
+    await p.tap('Turn all off');
+    await p.until(`fetch('/api/devices').then(r=>r.json()).then(d=>d.devices.find(x=>x.ieee==='FADEC000A55A3C07').eps.every(e=>e.values.Power===0))`, 'both off');
+    await p.run(`location.hash='#devices'`);
+    await p.until(`document.querySelectorAll('.lr [data-v^="#device/"]').length===55`);
+    ok(/^0x3C01 TS0601 Made up$/.test(await p.run(`[...document.querySelectorAll('.lr .t1')].find(e=>e.innerText==='Radiator valve').title`)), 'its address and model, for a mouse');
+    ok(await p.run(`[...document.querySelectorAll('.facts')].every(f=>f.scrollWidth<=f.clientWidth+1&&f.getBoundingClientRect().height<20)`), 'on one line each');
+    // One column below the other, whatever a row says.
+    ok(await p.run(`new Set([...document.querySelectorAll('.facts > :nth-child(3)')].filter(e=>!e.parentNode.querySelector('.bad:nth-child(2)')).map(e=>Math.round(e.getBoundingClientRect().left))).size`) === 1, 'the batteries are in a column');
+    // It was heard again without a new value: only the time changes.
+    await m.poke({node: 0x3C03, heard: true});
+    await p.until(`[...document.querySelectorAll('.lr')].find(r=>r.querySelector('.t1').innerText==='Office air').innerText.includes('Just now')`, 'the time follows by itself');
+    await p.run(`location.hash='#device/FADEC000A55A3C02'`);
+    await p.until(`/冷凍 Temperature\\s+-18\\.2\\s°C\\s+冷藏 Temperature\\s+4\\.1\\s°C/.test(document.body.innerText)`, 'both probes on its page');
+    ok(/Battery\s+71%, 7 h ago/.test(await p.run('document.body.innerText')), 'how old the battery reading is');
+    // How well this one is heard, nobody has told: that isn't a weak signal.
+    const odd = `/undefined|NaN|\\b0%/.test(document.body.innerText)`;
+    await p.run(`location.hash='#devices'`);
+    await p.until(`document.querySelectorAll('.lr [data-v^="#device/"]').length===55`);
+    const row = await rowOf('Room 1 switch');
+    ok(/^Room 1 switch O(n|ff)\S* .*(Just now|min ago)$/.test(row) && !/Signal/.test(row) && !await p.run(odd), 'no signal in its row', row);
+    await p.run(`location.hash='#device/FADEC000A55A4D01'`);
+    await p.until(`/Signal\\s+—/.test(document.body.innerText)`, 'nor on its page');
+    ok(!await p.run(odd), 'and nothing odd there');
+    await p.run(`location.hash='#map/FADEC000A55A4D01'`);
+    await p.until(`document.querySelector('.mpan .route')`);
+    ok(!await p.run(odd), 'nor on the map', await p.run(`document.querySelector('.mpan').innerText`));
+    // On the map: the numbers that are drawn are the links' own.
+    await p.run(`(()=>{const f=CanvasRenderingContext2D.prototype.fillText;window.drawn=[];CanvasRenderingContext2D.prototype.fillText=function(s){window.drawn.push(s);return f.apply(this,arguments)}})()`);
+    await p.run(`location.hash='#map'`);
+    await p.until(`document.body.innerText.includes('55 devices')`);
+    await sleep(1500);
+    const all = (await m.get('map')).links.filter(l => l[2]).map(l => Math.min(100, Math.round(l[2] / 2.54)) + '%'), drawn = [...new Set((await p.run('window.drawn')).filter(s => /%$/.test(s)))];
+    ok(drawn.length > 12 && drawn.every(s => all.includes(s)), 'the map says how strong the links are', drawn);
+    // A chosen device: every step on its way, whatever is drawn faintly behind.
+    await p.run(`location.hash='#map/${GARAGE}'`);
+    await p.until(`document.body.innerText.includes('4 steps to the bridge')`);
+    await p.run('window.drawn=[]');
+    await sleep(600);
+    ok((await p.run(`['20%','53%','70%','85%','Garage switch','Study switch','Landing repeater','Bridge'].every(s=>window.drawn.includes(s))`)), 'the strength and the name of every step', await p.run('[...new Set(window.drawn)]'));
+    ok(/Signal\s+Good\s+Fair\s+Weak/.test(await p.run(`document.querySelector('.mkey').innerText`)), 'and what the colours mean');
+  },
+  async bridge(p, m) {
+    // What a file chooser would do: the page asks for a file, and gets one.
+    const give = (name, text) => p.run(`(()=>{const f=document.getElementById('f-any'),t=new DataTransfer();t.items.add(new File([${JSON.stringify(text)}],${JSON.stringify(name)}));f.files=t.files;f.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await p.open(m.base + '/#bridge');
+    await p.until(`document.body.innerText.includes('Channel 20')`);
+    await p.run(`HTMLInputElement.prototype.click=function(){}`);
+    await p.run(`document.querySelector('[data-v="#zigbee"]').click()`);
+    await p.until(`document.body.innerText.includes('0x147D')`);
+    await p.tap('Use a Saved Copy');
+    await give('x.json', '{"type":"other"}');
+    await p.until(`document.body.innerText.includes('isn’t a copy of a Zigbee network')`, 'a wrong file is refused');
+    await p.tap('Use a Saved Copy');
+    await give('x.json', '{"type":"namibridge32-zigbee","channel":15}');
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('channel 15')`, 'it asks before it switches');
+    await p.tap('Cancel');
+    await p.tap('Bring Its Names Over');
+    await p.until(`!!document.getElementById('nt-host')`);
+    await p.type('nt-host', 'http://192.0.2.9/');
+    await p.tap('Read Names');
+    await p.until(`document.body.innerText.includes('Still at the old bridge')`, 'the old names are read');
+    await p.tap('Still at the old bridge');
+    await p.until(`document.querySelectorAll('.sheet .r').length === 12`, 'and listed');
+    await p.until(`(c => c.scrollHeight <= c.clientHeight + 1)(document.querySelector('.sheet .card'))`, 'none cut off');
+    await p.tap('Done');
+    await p.tap('Update Radio Firmware');
+    await give('router.bin', 'not one');
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('router.bin')`, 'it asks before the radio is updated');
+    await p.tapNow('Update');
+    await p.until(`document.querySelector('[role=alert]')?.innerText.includes('isn’t firmware for this bridge’s Zigbee radio')`, 'a wrong file says so');
+    await p.tap('Update Radio Firmware');
+    await give('ncp.gbl', '\u00eb');
+    await p.until(`!!document.querySelector('.sheet')`);
+    await p.tap('Cancel');
+    await p.run(`location.hash='#drivers'`);
+    await p.until(`document.body.innerText.includes('TS0044_buttons.zb')`);
+    await p.tap('Add a .zb File');
+    await give('bad.zb', 'nothing');
+    await p.until(`document.querySelector('[role=alert]')?.innerText.includes('bad.zb')`, 'a bad driver says why');
+    await p.tap('Add a .zb File');
+    await give('My plug.zb', '#Z2Tv1\n:TS011F,*\n');
+    await p.until(`document.body.innerText.includes('My_plug.zb')`, 'the driver is in the list');
+    ok(!/\.zb\.zb|Built in/.test(await p.run('document.body.innerText')), 'named as its file is, and this board has none built in');
+    await p.run(`document.querySelector('[data-a=drRm][data-v=My_plug]').click()`);
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('Remove My_plug.zb')`, 'it asks');
+    await p.run(`document.querySelector('.sheet [data-a=drRmGo]').click()`);
+    await p.until(`!document.body.innerText.includes('My_plug.zb')`, 'and out of it again');
+    // Two names in Chinese are two files, and the same one again takes its own place.
+    const mine = async () => (await m.get('drivers')).drivers.map((x) => x.name).filter((x) => /-\d+/.test(x)), had = (await mine()).length;
+    await give('插座.zb', '#Z2Tv1\n:TS011F,*\n');
+    await sleep(700);
+    await give('開關.zb', '#Z2Tv1\n:TS011F,*\n');
+    await sleep(700);
+    await give('插座.zb', '#Z2Tv1\n:TS011F,*\n');
+    await sleep(700);
+    ok((await mine()).length === had + 2, 'each of two files with Chinese names is kept', await mine());
+    // The bridge's name keeps its capitals; an address knows no difference.
+    await p.run(`location.hash='#net'`);
+    await p.until(`!!document.getElementById('hn')?.value`);
+    const named = await p.run('document.title');
+    // While it is being stored the button can't be pressed either, but says so.
+    const stored = v => `document.getElementById('hn')?.value==='${v}'&&(b=>b.disabled&&b.innerText.trim()==='Save')(document.querySelector('[data-a=hnSave]'))`;
+    await p.type('hn', 'Nami_Bridge');
+    ok(await p.run(`document.getElementById('hn-e')?.innerText.includes('Use letters, digits')&&document.querySelector('[data-a=hnSave]').disabled`), 'a character no name can have');
+    await p.type('hn', 'NamiBridge-Hall');
+    ok(await p.run(`!document.getElementById('hn-e')&&document.body.innerText.includes('http://NamiBridge-Hall.local')`), 'capitals are fine');
+    await p.tap('Save');
+    await p.until(stored('NamiBridge-Hall'), 'and kept');
+    ok((await m.get('network')).hostname === 'NamiBridge-Hall', 'by the bridge as well');
+    ok(named === 'NamiBridge32 - 7F3A' && await p.run('document.title') === 'NamiBridge32 - NamiBridge-Hall', 'the tab of the browser has the name, too', [named, await p.run('document.title')]);
+    await p.type('hn', 'namibridge32');
+    await p.tap('Save');
+    await p.until(stored('namibridge32'), 'named like the product');
+    ok(await p.run('document.title') === 'NamiBridge32', 'which the tab then says once', await p.run('document.title'));
+    // Left right after it was stored, before the bridge has told it once more: nothing is lost, so nothing is asked.
+    await p.run(`window.fetch=(f=>async(u,o)=>{if(!o||!o.method||o.method==='GET')await new Promise(r=>setTimeout(r,1500));return f(u,o)})(window.fast=window.fetch)`);
+    await p.type('hn', 'namibridge32-2'); await p.tap('Save');
+    await p.until(stored('namibridge32-2'), 'stored');
+    await p.run(`location.hash='#fw'`); await sleep(400);
+    ok(!await p.run(`!!document.querySelector('.sheet')`) && (await m.get('network')).hostname === 'namibridge32-2', 'no question about what is stored');
+    // Stored twice in a row, and what was asked in between is answered late, with the first name.
+    await p.run(`window.fetch=(f=>async(u,o)=>{const r=await f(u,o);if(/api.(info|bridge)$/.test(u))await new Promise(x=>setTimeout(x,900));return r})(window.fast);location.hash='#net';1`);
+    await p.until(`document.getElementById('hn')?.value==='namibridge32-2'`, 'the page again');
+    await p.type('hn', 'First'); await p.tap('Save'); await p.until(stored('First'), 'the first name');
+    await sleep(300); await p.type('hn', 'Second'); await p.tap('Save'); await p.until(stored('Second'), 'the second');
+    ok(await p.run(`(async()=>{const was=new Set();for(let i=0;i<50;i++){was.add(document.title+' '+document.getElementById('hn').value+' '+document.querySelector('[data-a=hnSave]').disabled);await new Promise(r=>setTimeout(r,50))}return [...was].join()})()`) === 'NamiBridge32 - Second Second true', 'the first name does not come back');
+    await p.run(`window.fetch=window.fast;location.hash='#fw';1`); await m.api('PUT', '/api/network', {hostname: 'namibridge32'});
+    await p.until(`document.body.innerText.includes('Back to Tasmota')`);
+    ok(await p.run(`document.body.innerText.includes('Tasmota’s rescue system starts')&&!document.body.innerText.includes('goes back to this one')`), 'one slot: no promise it can not keep');
+    await p.tap('Rescue System');
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('NamiBridge32 stops')`, 'it asks first');
+    await p.tap('Start Rescue System');
+    await p.until(`document.body.innerText.includes('Over to Tasmota')`);
+  },
+  // Drivers that come with the firmware, on the board that has them.
+  async driversOwn(p, m) {
+    const {shot} = lampTools(p);
+    await fetch(m.base + '/api/drivers/ZBMicro.zb', {method: 'PUT', headers: {'X-Nami': '1', 'Content-Type': 'text/plain'}, body: '#Z2Tv1\n:ZBMicro,SONOFF\n'});
+    for (const lang of ['en', 'zh-Hant']) {
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#drivers');
+      await p.until(`document.querySelectorAll('.main .r .tile').length===5`, 'five built in');
+      const text = await p.run('document.body.innerText');
+      ok(text.includes('_TZE200_68nvbio9') && text.includes(lang === 'en' ? 'Built in' : '已內建'), 'and which', text);
+      ok(text.includes(lang === 'en' ? 'You can remove this file' : '可以移除這個檔案'), 'a file that says the same is not needed');
+      ok(await p.run(`document.querySelectorAll('.main .ib').length`) === 2, 'only files can be removed');
+      await shot(lang, 'drivers');
+    }
+    // While Zigbee is off nothing is said about devices, but which one counts is.
+    await fetch(m.base + '/api/drivers/_TZE200_68nvbio9.zb', {method: 'PUT', headers: {'X-Nami': '1', 'Content-Type': 'text/plain'}, body: '#Z2Tv1\n:TS0601\n'});
+    await m.api('PUT', '/api/zigbee', {on: false});
+    // It restarts then, and may not answer for a while.
+    const put = async lang => { for (let i = 0; ; i++) try { return await m.api('PUT', '/api/lang', {lang}); } catch (e) { if (i > 100) throw e; await sleep(100); } };
+    for (const lang of ['en', 'zh-Hant']) {
+      await put(lang);
+      await p.open(m.base + '/?' + lang + '#drivers');
+      await p.until(`document.querySelectorAll('.main .ib').length===3`, 'three files');
+      const text = await p.run('document.body.innerText');
+      ok(!text.includes(lang === 'en' ? 'Used by' : '使用中'), 'no count of devices that rest', text);
+      ok(text.includes(lang === 'en' ? 'What this file says counts' : '以這個檔案為準'), 'a file that differs says that it counts');
+      await shot(lang, 'drivers-off');
+      await p.run(`location.hash='#net'`);
+      await p.until(`!!document.getElementById('hn')?.value`, 'the name, even if the bridge was just starting', 20000);
+      await p.type('hn', 'NamiBridge-Living-Room-Upstairs1');
+      await shot(lang, 'info');
+    }
+  },
+  // An address stands beside a button that copies it alone (the guide's 8.4).
+  async macs(p, m) {
+    const {shot} = lampTools(p);
+    for (const lang of ['en', 'zh-Hant']) {
+      const zh = lang !== 'en', cp = `document.querySelector('.ib.cp')`;
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#info');
+      await p.until(`!!${cp}`, lang + ': at the bridge');
+      const mac = await p.run(`${cp}.dataset.v`);
+      ok(/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(mac) && await p.run(`${cp}.previousSibling.innerText`) === mac, lang + ': the address', mac);
+      ok(await p.run(`${cp}.getAttribute('aria-label')`) === (zh ? '複製 MAC 位址' : 'Copy the MAC address'), lang + ': says what it does');
+      const over = e => `${e}.offsetHeight-${e}.querySelector('.v').offsetHeight`; // the row beyond its text
+      const high = await p.run(`${over(cp + '.parentNode')}-(${over(cp + '.parentNode.nextSibling')})`);
+      ok(high <= 0 && await p.run(`${cp}.offsetHeight>=44&&${cp}.offsetWidth>=44`), lang + ': large to touch, and the row no higher', high);
+      await p.run(`${cp}.scrollIntoView({block:'center'})`);
+      await shot(lang, 'mac-info');
+      // What the browser is given, and one that refuses.
+      await p.run(`document.execCommand=()=>{window.got=document.activeElement.value;return true}`);
+      await p.run(`${cp}.focus();${cp}.click()`);
+      await p.until(`document.body.innerText.includes(${JSON.stringify(zh ? '已複製' : 'Copied')})`, lang + ': says so');
+      ok(await p.run('window.got') === mac && await p.run(`document.activeElement===${cp}`), lang + ': the address alone, and the focus stays');
+      await p.run(`document.execCommand=()=>false`);
+      await p.run(`${cp}.click()`);
+      await p.until(`document.activeElement?.id==='cptext'&&document.activeElement.value===${JSON.stringify(mac)}&&getSelection().toString()===${JSON.stringify(mac)}`, lang + ': shown and marked, to be copied by hand');
+      await p.run(`document.querySelector('[data-a=close]').click()`);
+      // What goes into a bug report says nothing of the home.
+      await p.run(`document.execCommand=()=>{window.got=document.activeElement.value;return true}`);
+      await p.run(`document.querySelector('[data-a=copyInfo]').click()`);
+      const report = JSON.parse(await p.run('window.got'));
+      ok(report.version && report.network.rssi && !/ssid|"mac"|"ip"|gateway|hostname|\d+\.\d+\.\d+\.\d+|([0-9a-f]{2}:){5}/i.test(JSON.stringify(report)), lang + ': the report', report);
+      await p.run(`location.hash='#device/${HALL}'`);
+      await p.until(`!!document.querySelector('[data-a=more]')`, lang + ': a device');
+      await p.run(`document.querySelector('[data-a=more]').click()`);
+      await p.until(`${cp}?.dataset.v===${JSON.stringify(HALL)}`, lang + ': a device has one too');
+      await p.run(`location.hash='#around'`);
+      await p.until(`document.querySelectorAll('.ib.cp').length>1`, lang + ': of several around', 8000);
+      const said = await p.run(`[...document.querySelectorAll('.ib.cp')].map(e=>e.getAttribute('aria-label')).join('|')`);
+      ok(new Set(said.split('|')).size === said.split('|').length && said.includes('TV'), lang + ': each says whose', said);
+      ok(await p.run(`document.documentElement.scrollWidth<=innerWidth`), lang + ': and fits');
+      await shot(lang, 'mac-around');
+      // The longest row of choices there is, on the narrowest phone.
+      await p.run(`location.hash='#tuya/${PLUG}'`);
+      await p.until(`!!document.querySelector('[data-v="led/0/3"]')`, lang + ': a plug', 8000);
+      const tight = await p.run(`[...document.querySelectorAll('.seg button')].filter(e=>e.scrollWidth>e.clientWidth||e.getBoundingClientRect().right>e.parentNode.getBoundingClientRect().right).map(e=>e.innerText).join()`);
+      ok(!tight && await p.run(`document.documentElement.scrollWidth<=innerWidth`), lang + ': its choices fit', tight);
+      await shot(lang, 'plug-narrow');
+    }
+  },
+  // Over Wi-Fi a ZB-GW03 runs Zigbee or Bluetooth: from one to the other and
+  // back, and what every screen says meanwhile.
+  async radios(p, m) {
+    const text = () => p.run('document.body.innerText'), has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, 20000);
+    const checked = a => p.run(`document.querySelector('[data-a=${a}]').getAttribute('aria-checked')`);
+    await m.poke({tight: true});
+    await p.open(m.base + '/#bridge');
+    await has('Over Wi-Fi only one of the two can run');
+    ok(await checked('zbSet') === 'true' && await checked('btSet') === 'false', 'the switches show what runs');
+    if (SHOTS) await p.shot(join(SHOTS, 'radios-en-zigbee.png'));
+    await p.run(`document.querySelector('[data-a=btSet]').click()`);
+    await has('Use Bluetooth instead?');
+    ok(/19 devices keep their pairing and names but stop answering/.test(await text()), 'the question names the cost', (await text()).slice(-400));
+    await sleep(400);
+    if (SHOTS) await p.shot(join(SHOTS, 'radios-en-ask.png'));
+    await p.tapNow('Use Bluetooth');
+    await has('The bridge is restarting');
+    await has('Listening for sensors', 'Bluetooth runs after one restart');
+    ok(await checked('zbSet') === 'false' && await checked('btSet') === 'true', 'and Zigbee is off');
+    for (const [lang, off, on] of [['zh-Hant', 'Zigbee 已關閉', '開啟 Zigbee'], ['en', 'Zigbee is off', 'Turn On Zigbee']]) {
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#bridge');
+      for (const s of ['bridge', 'devices', 'add', 'groups', 'map', 'zigbee', 'triggers', 'device/' + LEAK]) {
+        await p.run(`location.hash='#${s}'`);
+        await p.until(`location.hash==='#${s}'`, lang + ' ' + s);
+        if (s !== 'bridge') await has(off, lang + ' ' + s + ': says that Zigbee is off');
+        await sleep(400);
+        if (s !== 'bridge' && s !== 'triggers') ok((await text()).includes(on), lang + ' ' + s + ': and offers to turn it on');
+        ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ' ' + s + ' fits');
+        if (SHOTS) await p.shot(join(SHOTS, 'radios-' + lang + '-' + s.split('/')[0] + '.png'));
+      }
+    }
+    await p.run(`location.hash='#triggers'`);
+    await has('Night light');
+    ok(/Hall light/.test(await text()) && !/that was removed/.test(await text()), 'triggers still know the devices by name');
+    ok((await m.get('zigbee')).permit === 0, 'nothing tried to open the network');
+    // The sensors are what there is to see.
+    await p.run(`location.hash='#add'`);
+    await has('Heard nearby');
+    await p.run(`document.querySelector('[data-a=btKeep]').click()`);
+    await p.until(`!!document.getElementById('nm')`);
+    await p.type('nm', 'Wine shelf');
+    await p.tap('Save');
+    await p.until(`!document.querySelector('.sheet')`);
+    await p.run(`location.hash='#devices'`);
+    await has('Wine shelf');
+    await sleep(400);
+    const rest = await p.run(`(()=>{const c=[...document.querySelectorAll('.card.rest')].at(-1);return {n:c.querySelectorAll('.r').length,does:c.querySelectorAll('[data-a],button,a').length,text:c.innerText,free:[...document.querySelectorAll('.card:not(.rest) .lrb')].map(x=>x.innerText).join(' ')}})()`);
+    ok(rest.n === 19 && rest.does === 0 && rest.text.includes('Hall switch') && /19 devices keep/.test(await text()), 'the devices that are off are listed under a veil, and nothing there works', rest);
+    ok(!rest.text.includes('Wine shelf') && rest.free.includes('Wine shelf') && !/°C|%|min ago/.test(rest.text), 'the sensor isn’t, and nobody reads old values there', rest.free);
+    await p.run(`(()=>{const i=document.getElementById('find');i.value='hall sw';i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await p.until(`document.querySelectorAll('.card.rest .r').length===1&&!document.body.innerText.includes('Wine shelf')`, 'they can be searched');
+    await p.run(`(()=>{const i=document.getElementById('find');i.value='';i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await p.until(`document.querySelectorAll('.card.rest .r').length===19`);
+    if (SHOTS) await p.shot(join(SHOTS, 'radios-en-sensors.png'));
+    await p.tap('Turn On Zigbee');
+    await has('Use Zigbee instead?');
+    await p.tapNow('Use Zigbee');
+    await p.until(`!document.querySelector('.card.rest')&&[...document.querySelectorAll('.lrb[data-a=nav]')].some(x=>x.innerText.includes('Hall switch'))`, 'the devices are back', 20000);
+    await p.run(`location.hash='#bridge'`);
+    await has('Channel 20');
+    ok(await checked('zbSet') === 'true' && await checked('btSet') === 'false', 'as it was');
+    // With room for both, each has its own switch and question.
+    await m.poke({tight: false});
+    await p.until(`document.querySelector('[data-a=btSet]').getAttribute('aria-checked')==='true'`, 'a cable was plugged in', 8000);
+    await p.run(`document.querySelector('[data-a=zbSet]').click()`);
+    await has('Turn off Zigbee?');
+    await p.tapNow('Cancel');
+    // Bluetooth that somebody has switched off stays off, whatever Zigbee does.
+    await p.run(`document.querySelector('[data-a=btSet]').click()`);
+    await p.until(`document.querySelector('[data-a=btSet]').getAttribute('aria-checked')==='false'`, 'Bluetooth is off');
+    for (const [now, go] of [['false', 'Turn Off'], ['true', 'Turn On Zigbee']]) {
+      await p.run(`document.querySelector('[data-a=zbSet]').click()`);
+      await p.until(`!!document.querySelector('.sheet')`);
+      await p.tapNow(go);
+      await p.until(`document.querySelector('[data-a=zbSet]')?.getAttribute('aria-checked')==='${now}'&&!document.querySelector('.sheet')`, go, 20000);
+      ok((await m.get('bluetooth')).on === false && await checked('btSet') === 'false', go + ' leaves Bluetooth off');
+    }
+  },
+  // A ZB-GW03 as it is sold: its radio needs an update before anything else.
+  movingEn: (p, m) => moving(p, m, 'en'),
+  movingZh: (p, m) => moving(p, m, 'zh-Hant'),
+  aheadEn: (p, m) => ahead(p, m, 'en'),
+  aheadZh: (p, m) => ahead(p, m, 'zh-Hant'),
+  backupEn: (p, m) => backup(p, m, 'en'),
+  backupZh: (p, m) => backup(p, m, 'zh-Hant'),
+  // The SLZB-MR5U: everything the Bridge Pro has, a cable, and no way back
+  // to a Tasmota that was never there.
+  async mr5u(p, m) {
+    for (const lang of ['zh-Hant', 'en']) {
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#devices');
+      await p.until(`document.querySelectorAll('.r').length>5`);
+      for (const s of ['devices', 'groups', 'add', 'around', 'triggers', 'trigger/new', 'map', 'bridge', 'time', 'info', 'zigbee', 'drivers', 'mqtt', 'fw', 'logs', 'restarts', 'lamp', 'device/' + HALL]) {
+        await p.run(`location.hash=${JSON.stringify('#' + s)}`);
+        await p.until(`location.hash===${JSON.stringify('#' + s)}`, lang + ' ' + s);
+        await sleep(300);
+        const text = await p.run('document.body.innerText');
+        // Its topics, its drivers and the names of an old bridge are Tasmota's anywhere.
+        ok(text.length > 40 && (/^(zigbee|drivers|mqtt)$/.test(s) || !/tasmota/i.test(text)), lang + ' ' + s + ' speaks of Tasmota', text);
+        ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ' ' + s + ' fits');
+        if (s === 'bridge') ok(await p.run(`!!document.querySelector('[data-a=zbSet]') && !!document.querySelector('[data-a=btSet]')`), lang + ': both radios have a switch');
+        if (s === 'info') ok(/ESP32-S3/.test(text) && /16 MB/.test(text), lang + ': its chip', text);
+        if (SHOTS) await p.shot(join(SHOTS, 'mr5u-' + lang + '-' + s.split('/')[0] + '.png'));
+      }
+    }
+    await p.run(`location.hash='#zigbee'`);
+    await p.until(`!!document.querySelector('[data-a=zbFw]')`);
+    await p.run(`document.querySelector('[data-a=zbFw]').click()`);
+    await p.until(`!!document.querySelector('input[type=file]')`);
+    await p.run(`(()=>{const i=[...document.querySelectorAll('input[type=file]')].pop(),d=new DataTransfer();d.items.add(new File(['no'],'x.gbl'));i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await p.until(`/EFR32MG24/.test(document.querySelector('.sheet')?.innerText)`, 'the question names its radio');
+    await m.poke({radio: 'old_firmware'});
+    await p.open(m.base + '/?en#zigbee');
+    await p.until(`/Mg24_zigbee_ncp/.test(document.querySelector('.card.empty')?.innerText)`, 'and which file is the right one');
+    ok(await p.run(`[...document.querySelectorAll('.card.empty a')].some(a => a.href === 'https://github.com/darkxst/silabs-firmware-builder/releases')`), 'and where it is');
+    if (SHOTS) await p.shot(join(SHOTS, 'mr5u-old-radio.png'));
+  },
+  async oldRadio(p, m) {
+    await m.poke({radio: 'old_firmware'});
+    for (const [lang, title, pick] of [['en', 'Update the Zigbee radio first', 'Choose the File'], ['zh-Hant', '請先更新 Zigbee 無線模組', '選擇檔案']]) {
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#devices');
+      for (const s of ['devices', 'add', 'zigbee']) {
+        await p.run(`location.hash='#${s}'`);
+        await p.until(`document.querySelector('.card.empty h2')?.innerText===${JSON.stringify(title)} && location.hash==='#${s}'`, lang + ' ' + s + ': the first step');
+        await sleep(400);
+        ok((await p.run(`[...document.querySelectorAll('#app .b')].map(e => e.innerText).join('|')`)).startsWith(pick), lang + ' ' + s + ': one next step');
+        ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ' ' + s + ' fits');
+        if (SHOTS) await p.shot(join(SHOTS, 'old-radio-' + lang + '-' + s + '.png'));
+      }
+      ok((await p.run('document.body.innerText')).includes('EZSP 13'), lang + ': what it has now');
+      await p.run(`location.hash='#bridge'`);
+      await p.until(`document.body.innerText.includes(${JSON.stringify(lang === 'en' ? 'Needs an update' : '需要更新')})`, lang + ': and in the overview');
+      await sleep(400);
+      if (SHOTS) await p.shot(join(SHOTS, 'old-radio-' + lang + '-bridge.png'));
+    }
+    // From the list, what happens to the file is shown on the Zigbee page.
+    await m.api('PUT', '/api/lang', {lang: 'en'});
+    await p.open(m.base + '/?en#devices');
+    await p.until(`!!document.querySelector('.card.empty')`);
+    await p.tap('Choose the File');
+    await p.run(`(()=>{const i=[...document.querySelectorAll('input[type=file]')].pop(),d=new DataTransfer();d.items.add(new File(['no'],'x.bin'));i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await p.until(`document.querySelector('.sheet')?.innerText.includes('x.bin')`, 'it asks first');
+    await p.tapNow('Update');
+    await p.until(`location.hash==='#zigbee' && !!document.querySelector('[role=alert]')`, 'and says there what came of it');
+  },
+  // Every screen at the narrowest width in both languages: nothing wider
+  // than the screen, no control without a name, no key instead of a text.
+  async everywhere(p, m) {
+    const screens = ['devices', 'groups', 'group/100', 'group/new', 'add', 'triggers', 'trigger/r1', 'trigger/new', 'link/l1', 'link/new', 'map', 'map/' + LEAK, 'bridge', 'time', 'info', 'zigbee', 'drivers', 'mqtt', 'fw', 'logs',
+      'device/' + HALL, 'device/' + LAMP, 'device/' + REMOTE, 'device/' + CURTAIN, 'device/' + DOOR, 'device/' + STAIRS];
+    for (const [lang, width] of [['en', 390], ['zh-Hant', 390], ['en', 320], ['zh-Hant', 320]]) {
+      await p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true});
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + width + '#devices');
+      for (const s of screens) {
+        await p.run(`location.hash=${JSON.stringify('#' + s)}`);
+        await sleep(260);
+        const r = await p.run(`(()=>{const w=innerWidth,out=[...document.querySelectorAll('#app *')].filter(e=>e.getBoundingClientRect().right>w+1&&!e.closest('canvas,.sea,.pills,pre,.log,.ripple')).slice(0,3).map(e=>e.tagName+'.'+e.className);
+          const mute=[...document.querySelectorAll('#app button,#app a,#app input:not([type=file]),#app select')].filter(e=>!(e.innerText||'').trim()&&!e.getAttribute('aria-label')&&!e.getAttribute('aria-labelledby')&&!(e.labels&&e.labels.length)&&!e.hidden).slice(0,3).map(e=>e.outerHTML.slice(0,120));
+          const key=(document.body.innerText.match(/(^|\\s)(undefined|null|NaN|\\[object Object\\]|[a-z]{1,4}\\.[A-Za-z]{2,}\\d?)(?=\\s|$)/gm)||[]).filter(x=>!/zb$|local$|bin$/.test(x));
+          // Text that leaves its own box lies under what is beside it, or is cut off by the card.
+          const over=[],walk=document.createTreeWalker(document.getElementById('app'),NodeFilter.SHOW_TEXT);
+          for(let n;(n=walk.nextNode())&&over.length<3;){
+            const e=n.parentElement,box=e.closest('.k,.v,.t1,.t2,.tx,.note,.b,.pill');if(!n.data.trim()||!box)continue;
+            let cut=false;for(let a=e;a!==box.parentElement;a=a.parentElement){const c=getComputedStyle(a);cut=cut||c.overflowX!=='visible'||c.position==='absolute'}
+            const g=document.createRange();g.selectNodeContents(n);const a=g.getBoundingClientRect(),b=box.getBoundingClientRect();
+            if(!cut&&a.width&&b.width&&(a.right>b.right+2||a.left<b.left-2))over.push(box.className+': '+n.data)}
+          return {out,mute,key,over}})()`);
+        ok(!r.out.length, `${lang} ${width} ${s} is wider than the screen`, r.out);
+        ok(!r.over.length, `${lang} ${width} ${s} has text beyond its box`, r.over);
+        ok(!r.mute.length, lang + ' ' + s + ' has a control without a name', r.mute);
+        ok(!r.key.length, lang + ' ' + s + ' shows something raw', r.key);
+        if (SHOTS) await p.shot(join(SHOTS, lang + (width === 390 ? '-' : '-320-') + s.replace(/\//g, '-') + '.png'));
+        await p.run(`S.dr=null;S.sheet=null`).catch(() => {});
+      }
+    }
+  }
+};
+
+const b = await browser(), t0 = Date.now();
+try {
+  const arg = n => { const i = process.argv.indexOf(n); return i > 0 && process.argv[i + 1]; };
+  const some = Object.keys(FLOWS).filter(n => process.argv.includes(n)), [part, parts] = (arg('--part') || '1/1').split('/').map(Number);
+  if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
+  const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
+  const one = async ([name, flow]) => {
+    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken'});
+    try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
+    ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
+    m.stop();
+  };
+  await Promise.all(Array.from({length: Math.min(left.length, Number(arg('--at-once')) || left.length)}, async () => { while (left.length) await one(left.shift()); }));
+} finally { await b.end(); }
+console.log(`test_page: ${checks} checks, ${failed} failed (${Math.round((Date.now() - t0) / 1000)} s)`);
+process.exit(failed ? 1 : 0);

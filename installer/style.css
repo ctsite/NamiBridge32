@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* What the installer adds to the bridge's own style (web/src/style.css). */
+
+.opt { cursor: pointer; }
+.opt .tx > span { display: block; }
+.opt .back { flex: none; color: var(--sub); }
+.opt .back .in1 { fill: var(--fill); }
+.opt .back .here { stroke: var(--accent); }
+
+/* The wires. Each is named at both ends, so the picture reads row by row. */
+.wires { display: block; width: 100%; max-width: 380px; height: auto; margin: 0 auto; }
+.wires rect { fill: var(--card); stroke: var(--sep); stroke-width: 1.5; }
+.wires text { fill: var(--text); font-size: 14px; font-weight: 600; text-anchor: middle; }
+.wires .side { fill: var(--sub); font-size: 13px; font-weight: 400; }
+.wires path { fill: none; stroke: var(--sea); stroke-width: 3; stroke-linecap: round; }
+.wires .key { stroke: var(--accent); stroke-width: 4; }
+.wires .was { stroke: var(--mute); stroke-width: 2; stroke-dasharray: 1 7; }
+.wires .off { animation: letgo .7s ease-out both; }
+/* The button of a board with USB: held, then let go. */
+.wires .press { fill: var(--accent); stroke: var(--accent); stroke-width: 7; stroke-opacity: .25; }
+.wires .press.off { fill: var(--card); stroke: var(--mute); stroke-width: 2; stroke-opacity: 1; stroke-dasharray: 1 5; stroke-linecap: round; }
+@keyframes letgo { from { transform: none; } to { transform: translateX(-9px); } }
+
+ol.steps li > .tx { flex: 1; min-width: 0; }
+ol.steps .b { margin-top: 10px; }
+ol.steps .code { margin-top: 8px; }
+ol.steps .b { padding-left: 8px; padding-right: 8px; }
+.code { display: flex; align-items: flex-start; gap: 4px; background: var(--card); border-radius: 12px; padding: 4px 4px 4px 14px; }
+.code code { flex: 1; min-width: 0; padding: 11px 0; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+a.b { text-decoration: none; }
+a.b[aria-disabled=true] { pointer-events: none; }
+.disc + .in-disc { padding: 0 0 4px; }
+.in-disc > ol.steps { margin-top: 4px; }
+.in-disc .card { margin-top: 12px; }
+.hark { justify-content: center; margin-top: 20px; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .wires .off { animation: none; transform: translateX(-9px); } }
+.nw { display: inline-block; max-width: 100%; font-family: inherit; }

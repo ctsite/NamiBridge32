@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+idf_component_register(
+    SRCS "src/nb_net.c" "src/nb_net_scan.c" "src/nb_net_dns.c" "src/nb_net_mdns.c" "src/nb_net_improv.c"
+         "src/nb_net_cfg.c" "src/nb_net_rules.c" "src/nb_net_eth.c"
+    INCLUDE_DIRS "include"
+    REQUIRES esp_common
+    PRIV_REQUIRES nb_board nb_settings esp_eth esp_hw_support esp_driver_gpio esp_wifi esp_netif esp_event esp_timer lwip log freertos esp_driver_uart
+                  esp_driver_usb_serial_jtag esp_driver_spi vfs mdns)

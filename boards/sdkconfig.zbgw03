@@ -1,0 +1,6 @@
+# eWeLink ZB-GW03: no PSRAM (Ethernet uses its pins).
+CONFIG_NB_BOARD_ZBGW03=y
+CONFIG_ETH_USE_ESP32_EMAC=y
+
+# No Bluetooth: this board serves Zigbee only. It has no memory for Wi-Fi,
+# Zigbee and Bluetooth at once.

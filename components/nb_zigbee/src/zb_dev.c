@@ -1,0 +1,480 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "zb_dev.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+zb_dev_t *zb_dev_new(const uint8_t ieee[8])
+{
+    zb_dev_t *d = cJSON_malloc(sizeof(*d)); // where its values are: in the PSRAM, if there is one
+    if (d) {
+        memset(d, 0, sizeof(*d));
+        memcpy(d->ieee, ieee, 8);
+        d->node = 0xFFFF;
+        d->zone_type = 0xFFFF;
+        d->battery = -1;
+    }
+    return d;
+}
+
+static void free_ep(zb_ep_t *e)
+{
+    free(e->clusters);
+    free(e->name);
+    cJSON_Delete(e->values);
+    memset(e, 0, sizeof(*e));
+}
+
+void zb_dev_free(zb_dev_t *d)
+{
+    if (!d) {
+        return;
+    }
+    for (int i = 0; i < d->n_ep; i++) {
+        free_ep(&d->ep[i]);
+    }
+    zb_report_clear(&d->report);
+    cJSON_Delete(d->lamp);
+    free(d->lan);
+    cJSON_Delete(d->mqtt);
+#ifdef USE_CIRCUITS
+    cJSON_free(d->fed);
+#endif
+    free(d->name);
+    free(d);
+}
+
+#ifdef USE_CIRCUITS
+
+bool zb_dev_feed(zb_dev_t *d, const uint8_t dev[8], uint8_t ep)
+{
+    zb_fed_t *f = d->fed ? d->fed : cJSON_malloc(sizeof(*f));
+    if (!f) {
+        return false;
+    }
+    memset(f, 0, sizeof(*f));
+    if (dev) {
+        memcpy(f->dev, dev, 8);
+        f->ep = ep;
+    }
+    f->key = -1;
+    f->want = 1;
+    for (int i = 0; i < 2; i++) {
+        f->held[i] = f->asked_for[i] = f->told[i] = -1;
+    }
+    d->fed = f;
+    return true;
+}
+
+void zb_dev_others(zb_dev_t *d, const cJSON *list)
+{
+    const cJSON *v;
+    int n = 0;
+    memset(d->others, 0, sizeof(d->others));
+    cJSON_ArrayForEach(v, list)
+    {
+        if (n < ZB_EP_MAX && cJSON_IsNumber(v) && v->valuedouble >= 1 && v->valuedouble <= 240 &&
+            !memchr(d->others, (int)v->valuedouble, sizeof(d->others))) {
+            d->others[n++] = (uint8_t)v->valuedouble;
+        }
+    }
+}
+
+#endif
+
+zb_ep_t *zb_dev_ep(zb_dev_t *d, uint8_t id)
+{
+    for (int i = 0; i < d->n_ep; i++) {
+        if (d->ep[i].id == id) {
+            return &d->ep[i];
+        }
+    }
+    return NULL;
+}
+
+zb_ep_t *zb_dev_add_ep(zb_dev_t *d, uint8_t id)
+{
+    zb_ep_t *e = zb_dev_ep(d, id);
+    if (e || d->n_ep == ZB_EP_MAX || !id) {
+        return e;
+    }
+    // In order, as they are shown.
+    int at = d->n_ep;
+    while (at && d->ep[at - 1].id > id) {
+        d->ep[at] = d->ep[at - 1];
+        at--;
+    }
+    d->n_ep++;
+    memset(&d->ep[at], 0, sizeof(d->ep[at]));
+    d->ep[at].id = id;
+    return &d->ep[at];
+}
+
+bool zb_ep_has(const zb_ep_t *e, uint16_t cluster, bool out)
+{
+    int from = out ? e->n_in : 0, to = out ? e->n_in + e->n_out : e->n_in;
+    for (int i = from; i < to; i++) {
+        if (e->clusters[i] == cluster) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void zb_ep_set_clusters(zb_ep_t *e, const uint16_t *in, uint8_t n_in, const uint16_t *out, uint8_t n_out)
+{
+    free(e->clusters);
+    e->n_in = e->n_out = 0;
+    size_t n = (size_t)n_in + n_out;
+    e->clusters = n ? malloc(n * sizeof(uint16_t)) : NULL;
+    if (e->clusters) {
+        if (n_in) {
+            memcpy(e->clusters, in, n_in * sizeof(uint16_t));
+        }
+        if (n_out) {
+            memcpy(e->clusters + n_in, out, n_out * sizeof(uint16_t));
+        }
+        e->n_in = n_in;
+        e->n_out = n_out;
+    }
+}
+
+void zb_dev_forget_eps(zb_dev_t *d)
+{
+    for (int i = d->n_ep - 1; i >= 0; i--) {
+        zb_ep_t *e = &d->ep[i];
+        if (e->name) {
+            zb_ep_set_clusters(e, NULL, 0, NULL, 0);
+            continue;
+        }
+        free_ep(e);
+        memmove(e, e + 1, sizeof(*e) * (size_t)(d->n_ep - i - 1));
+        d->n_ep--;
+        memset(&d->ep[d->n_ep], 0, sizeof(*e));
+    }
+}
+
+const char *zb_dev_ep_name(zb_dev_t *d, uint8_t ep)
+{
+    zb_ep_t *e = zb_dev_ep(d, ep);
+    return e && e->name ? e->name : d->name;
+}
+
+bool zb_name_valid(const char *s)
+{
+    size_t n = strlen(s);
+    if (n > ZB_NAME_MAX) {
+        return false;
+    }
+    for (size_t i = 0; i < n;) {
+        uint8_t c = (uint8_t)s[i];
+        int more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : -1;
+        if (c < 0x20 || c == 0x7F || more < 0) {
+            return false;
+        }
+        for (i++; more; more--, i++) {
+            if (((uint8_t)s[i] & 0xC0) != 0x80) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool zb_name_set(char **slot, const char *name)
+{
+    char *copy = NULL;
+    if (name && *name) {
+        if (!zb_name_valid(name) || !(copy = malloc(strlen(name) + 1))) {
+            return false;
+        }
+        strcpy(copy, name);
+    }
+    free(*slot);
+    *slot = copy;
+    return true;
+}
+
+void zb_dev_keep(zb_dev_t *d, uint8_t ep, const cJSON *values)
+{
+    zb_ep_t *e = ep <= 240 ? zb_dev_add_ep(d, ep) : NULL; // some speak from ones they didn't list
+    if (!e) {
+        return;
+    }
+    for (const cJSON *v = values->child; v; v = v->next) {
+        // Not the raw form of commands, nor numbered attributes, except
+        // Tuya's data points: a driver may be written from them.
+        if (strpbrk(v->string, "!?") || (strchr(v->string, '/') && strncmp(v->string, "EF00", 4))) {
+            continue;
+        }
+        cJSON *copy = cJSON_Duplicate(v, true);
+        if (!e->values) {
+            e->values = cJSON_CreateObject();
+        }
+        cJSON *old = cJSON_GetObjectItemCaseSensitive(e->values, v->string);
+        if (!copy || !e->values) {
+            cJSON_Delete(copy);
+        } else if (old) {
+            cJSON_ReplaceItemViaPointer(e->values, old, copy);
+        } else {
+            cJSON_AddItemToArray(e->values, copy); // the copy has the name
+        }
+    }
+}
+
+const cJSON *zb_dev_value(zb_dev_t *d, uint8_t ep, const char *name)
+{
+    zb_ep_t *e = zb_dev_ep(d, ep);
+    return e ? cJSON_GetObjectItemCaseSensitive(e->values, name) : NULL;
+}
+
+void zb_ieee_text(char out[17], const uint8_t ieee[8])
+{
+    for (int i = 0; i < 8; i++) {
+        snprintf(out + 2 * i, 3, "%02X", ieee[7 - i]);
+    }
+}
+
+bool zb_ieee_parse(uint8_t out[8], const char *t)
+{
+    if (t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) {
+        t += 2;
+    }
+    if (strlen(t) != 16 || strspn(t, "0123456789abcdefABCDEF") != 16) {
+        return false;
+    }
+    for (int i = 0; i < 8; i++) {
+        unsigned v;
+        sscanf(t + 2 * i, "%2x", &v);
+        out[7 - i] = (uint8_t)v;
+    }
+    return true;
+}
+
+static void add_clusters(cJSON *o, const char *key, const uint16_t *c, uint8_t n)
+{
+    cJSON *a = cJSON_AddArrayToObject(o, key);
+    for (uint8_t i = 0; i < n; i++) {
+        cJSON_AddItemToArray(a, cJSON_CreateNumber(c[i]));
+    }
+}
+
+cJSON *zb_dev_json(zb_dev_t *d, bool values)
+{
+    char t[20];
+    cJSON *o = cJSON_CreateObject();
+    zb_ieee_text(t, d->ieee);
+    cJSON_AddStringToObject(o, "ieee", t);
+    if (d->node != 0xFFFF) {
+        cJSON_AddNumberToObject(o, "node", d->node);
+    }
+    if (d->name) {
+        cJSON_AddStringToObject(o, "name", d->name);
+    }
+    if (d->model[0]) {
+        cJSON_AddStringToObject(o, "model", d->model);
+    }
+    if (d->manuf[0]) {
+        cJSON_AddStringToObject(o, "manuf", d->manuf);
+    }
+    if (d->type != ZB_TYPE_UNKNOWN) {
+        cJSON_AddStringToObject(o, "type", d->type == ZB_TYPE_ROUTER ? "router" : "end");
+    }
+    cJSON_AddBoolToObject(o, "sleepy", d->sleepy);
+    cJSON_AddBoolToObject(o, "ready", d->ready);
+    if (d->lan) {
+        cJSON_AddStringToObject(o, "lan", d->lan);
+    } else if (d->ble) {
+        cJSON_AddBoolToObject(o, "ble", true);
+        if (d->lamp) {
+            cJSON_AddItemToObject(o, "lamp", cJSON_Duplicate(d->lamp, true));
+        } else {
+            cJSON_AddNumberToObject(o, "rssi", d->rssi);
+        }
+    }
+    if (d->mqtt) {
+        cJSON_AddItemToObject(o, "mqtt", cJSON_Duplicate(d->mqtt, true));
+    }
+#ifdef USE_CIRCUITS
+    if (d->fed) {
+        cJSON *f = cJSON_AddObjectToObject(o, "fed");
+        if (d->fed->ep) {
+            zb_ieee_text(t, d->fed->dev);
+            cJSON_AddStringToObject(f, "dev", t);
+            cJSON_AddNumberToObject(f, "ep", d->fed->ep);
+        } else {
+            cJSON_AddTrueToObject(f, "plain");
+        }
+    }
+    if (d->others[0]) {
+        cJSON *a = cJSON_AddArrayToObject(o, "others");
+        for (int i = 0; i < ZB_EP_MAX && d->others[i]; i++) {
+            cJSON_AddItemToArray(a, cJSON_CreateNumber(d->others[i]));
+        }
+    }
+#endif
+    if (d->manuf_code) {
+        cJSON_AddNumberToObject(o, "code", d->manuf_code);
+    }
+    if (d->zone_type != 0xFFFF) {
+        cJSON_AddNumberToObject(o, "zone", d->zone_type);
+    }
+    bool ac = false;
+    for (int i = 0; i < 6; i++) {
+        ac |= d->ac[i] != 0;
+    }
+    if (ac) {
+        add_clusters(o, "ac", d->ac, 6);
+    }
+    if (d->battery >= 0) {
+        cJSON_AddNumberToObject(o, "battery", d->battery);
+        cJSON_AddNumberToObject(o, "battery_at", (double)d->battery_at);
+    }
+    if (d->seen) {
+        cJSON_AddNumberToObject(o, "seen", (double)d->seen);
+    }
+    if (d->lqi) {
+        cJSON_AddNumberToObject(o, "lqi", d->lqi);
+    }
+    cJSON *eps = cJSON_AddArrayToObject(o, "eps");
+    for (int i = 0; i < d->n_ep; i++) {
+        zb_ep_t *e = &d->ep[i];
+        cJSON *j = cJSON_CreateObject();
+        cJSON_AddNumberToObject(j, "id", e->id);
+        if (e->name) {
+            cJSON_AddStringToObject(j, "name", e->name);
+        }
+        if (e->profile) {
+            cJSON_AddNumberToObject(j, "profile", e->profile);
+            cJSON_AddNumberToObject(j, "device", e->device);
+        }
+        if (e->clusters) {
+            add_clusters(j, "in", e->clusters, e->n_in);
+            add_clusters(j, "out", e->clusters + e->n_in, e->n_out);
+        }
+        if (values && e->values) {
+            cJSON_AddItemToObject(j, "values", cJSON_Duplicate(e->values, true));
+        }
+        cJSON_AddItemToArray(eps, j);
+    }
+    return o;
+}
+
+// A file may have any number in it.
+static int64_t whole(const cJSON *v, int64_t none)
+{
+    return cJSON_IsNumber(v) && v->valuedouble > -1e15 && v->valuedouble < 1e15 ? (int64_t)v->valuedouble : none;
+}
+
+static int64_t number(const cJSON *o, const char *key, int64_t none)
+{
+    return whole(cJSON_GetObjectItemCaseSensitive(o, key), none);
+}
+
+static void text(const cJSON *o, const char *key, char *out, size_t len)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    if (cJSON_IsString(v)) {
+        snprintf(out, len, "%s", v->valuestring);
+    }
+}
+
+static uint8_t numbers(const cJSON *o, const char *key, uint16_t *out, int max)
+{
+    int n = 0;
+    const cJSON *v;
+    cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(o, key))
+    {
+        if (n < max && cJSON_IsNumber(v)) {
+            out[n++] = (uint16_t)whole(v, 0);
+        }
+    }
+    return (uint8_t)n;
+}
+
+// Tuya's sensors say by their model what they sound the alarm for. That is
+// for those taken over by a version before 0.8.2, which didn't bring it along.
+static uint16_t zone_of(const zb_dev_t *d)
+{
+    static const struct {
+        const char *model;
+        uint16_t zone;
+    } IS[] = {{"TS0202", 0x000D}, {"TS0203", 0x0015}, {"TS0205", 0x0028}, {"TS0207", 0x002A}};
+    for (size_t i = 0; d->sleepy && i < sizeof(IS) / sizeof(IS[0]); i++) {
+        if (!strcmp(d->model, IS[i].model)) {
+            return IS[i].zone;
+        }
+    }
+    return 0xFFFF; // a TS0207 on the mains is a repeater
+}
+
+zb_dev_t *zb_dev_from_json(const cJSON *o)
+{
+    uint8_t ieee[8];
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(o, "ieee");
+    if (!cJSON_IsString(id) || !zb_ieee_parse(ieee, id->valuestring)) {
+        return NULL;
+    }
+    zb_dev_t *d = zb_dev_new(ieee);
+    if (!d) {
+        return NULL;
+    }
+    d->node = (uint16_t)number(o, "node", 0xFFFF);
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(o, "name");
+    if (cJSON_IsString(name)) {
+        zb_name_set(&d->name, name->valuestring);
+    }
+    text(o, "model", d->model, sizeof(d->model));
+    text(o, "manuf", d->manuf, sizeof(d->manuf));
+    char type[8] = "";
+    text(o, "type", type, sizeof(type));
+    d->type = !strcmp(type, "router") ? ZB_TYPE_ROUTER : !strcmp(type, "end") ? ZB_TYPE_END : ZB_TYPE_UNKNOWN;
+    d->sleepy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "sleepy"));
+    d->ready = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ready"));
+    const cJSON *lan = cJSON_GetObjectItemCaseSensitive(o, "lan");
+    d->lan = cJSON_IsString(lan) ? strdup(lan->valuestring) : NULL;
+    d->ble = d->lan || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ble"));
+    d->lamp = d->ble ? cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(o, "lamp"), true) : NULL;
+    d->mqtt = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(o, "mqtt"), true);
+#ifdef USE_CIRCUITS
+    const cJSON *fed = cJSON_GetObjectItemCaseSensitive(o, "fed"), *by = cJSON_GetObjectItemCaseSensitive(fed, "dev");
+    const int64_t key = number(fed, "ep", 0);
+    if (cJSON_IsString(by) && zb_ieee_parse(ieee, by->valuestring) && key >= 1 && key <= 240) {
+        zb_dev_feed(d, ieee, (uint8_t)key);
+    } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fed, "plain"))) {
+        zb_dev_feed(d, NULL, 0);
+    }
+    zb_dev_others(d, cJSON_GetObjectItemCaseSensitive(o, "others"));
+#endif
+    d->manuf_code = (uint16_t)number(o, "code", 0);
+    d->zone_type = (uint16_t)number(o, "zone", zone_of(d));
+    numbers(o, "ac", d->ac, 6);
+    d->battery = (int16_t)number(o, "battery", -1);
+    d->battery_at = number(o, "battery_at", 0);
+    d->seen = number(o, "seen", 0);
+    d->lqi = (uint8_t)number(o, "lqi", 0);
+    const cJSON *j;
+    cJSON_ArrayForEach(j, cJSON_GetObjectItemCaseSensitive(o, "eps"))
+    {
+        zb_ep_t *e = zb_dev_add_ep(d, (uint8_t)number(j, "id", 0));
+        if (!e) {
+            continue;
+        }
+        const cJSON *n = cJSON_GetObjectItemCaseSensitive(j, "name");
+        if (cJSON_IsString(n)) {
+            zb_name_set(&e->name, n->valuestring);
+        }
+        e->profile = (uint16_t)number(j, "profile", 0);
+        e->device = (uint16_t)number(j, "device", 0);
+        uint16_t in[64], out[64];
+        uint8_t n_in = numbers(j, "in", in, 64), n_out = numbers(j, "out", out, 64);
+        zb_ep_set_clusters(e, in, n_in, out, n_out);
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "values");
+        if (cJSON_IsObject(v) && !e->values) {
+            e->values = cJSON_Duplicate(v, true);
+        }
+    }
+    return d;
+}

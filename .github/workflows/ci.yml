@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  logic:
+    name: Logic, on the host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: espressif/idf:v6.1.1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      # The tests use the same cJSON as the firmware, which ESP-IDF fetches.
+      - name: Components
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          NB_BUILD_ROOT="$RUNNER_TEMP/out" tools/build.sh zbgw03 reconfigure > /dev/null
+      - name: Tests, with address and undefined-behaviour checks
+        run: make -k -j4 -C test/host
+
+  website:
+    name: Texts and website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHROME: google-chrome
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The texts, and a language added by data alone
+        run: python3 tools/i18n.py check && python3 tools/i18n.py selftest
+      - name: The website's pages are up to date
+        run: python3 tools/build_site.py --check
+      - name: The website in a browser
+        run: node test/web/test_site.mjs
+      - name: Its demo in a browser
+        run: node test/web/test_demo.mjs
+
+  page:
+    name: The bridge's page, ${{ matrix.part }} of 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      CHROME: google-chrome
+      NB_SMALL_PAGE: required
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Each flow has a page and a made-up bridge of its own; more of them at
+      # once than the machine has room for fail by their time limits.
+      - name: Run
+        run: node test/web/test_page.mjs --part ${{ matrix.part }}/3 --at-once 4
+
+  firmware:
+    name: Firmware
+    uses: ./.github/workflows/firmware.yml

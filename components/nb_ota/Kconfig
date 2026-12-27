@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+menu "NamiBridge32 firmware updates"
+
+    config NB_OTA_URL
+        string "Release source"
+        default "https://namibridge32.ctsite.cc/firmware/release.json"
+        help
+            Where the bridge looks for updates: a release.json in the shape
+            of GitHub's release API (tag_name, body, assets with name,
+            browser_download_url and size). Shipped firmware keeps this
+            address, so it must keep answering (docs/firmware-update.md).
+            Whatever the server, images must be signed with the project's
+            key while Official Versions Only is on. Another address can be
+            set on the Firmware page.
+            Empty: no release source; updates are uploaded there.
+
+    config NB_OTA_BETA_URL
+        string "Release source of the beta channel"
+        default "https://namibridge32.ctsite.cc/firmware/beta.json" if NB_OTA_URL = "https://namibridge32.ctsite.cc/firmware/release.json"
+        default ""
+        help
+            Where the bridge looks while the Firmware page's channel is Beta:
+            the newest beta, or the latest release when that is newer. The
+            same shape as the release source. Empty: no beta channel.
+
+    # The address after the = is the project's own source. When it changes,
+    # change it here as well, or every bridge that never touched the switch
+    # takes anybody's versions: tools/release.py refuses such a build.
+    config NB_OTA_SIGNED_ONLY
+        bool "Only official versions, unless somebody switches that off"
+        default y if NB_OTA_URL = "" || NB_OTA_URL = "https://namibridge32.ctsite.cc/firmware/release.json"
+        default n
+        help
+            How Official Versions Only on the Firmware page is until somebody
+            has touched it.
+
+    config NB_OTA_BUILD
+        string "Build name in release files"
+        default NB_BOARD_NAME
+        help
+            The <build> part of the release file
+            namibridge32-<version>-<build>.bin that this firmware
+            installs, also shown on the Firmware page so the right file is
+            uploaded.
+
+    config NB_FIRMWARE_NAME
+        string "Firmware name reported to the web installer"
+        default "NamiBridge32"
+        help
+            Reported over Improv serial.
+
+endmenu

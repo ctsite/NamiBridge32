@@ -1,0 +1,242 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Made by tools/build_site.py from i18n/site.json. Don't edit it here. -->
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體</title>
+<meta name="description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑，可以直接從 Tasmota 換過來。">
+<link rel="canonical" href="https://namibridge32.ctsite.cc/zh-TW/">
+<link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/">
+<link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/">
+<link rel="alternate" hreflang="x-default" href="https://namibridge32.ctsite.cc/">
+<meta property="og:site_name" content="NamiBridge32">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體">
+<meta property="og:description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑，可以直接從 Tasmota 換過來。">
+<meta property="og:url" content="https://namibridge32.ctsite.cc/zh-TW/">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-zh-TW.jpg?v=b4a725d1f5">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="普魯士藍的大浪，底下是一塊牆面開關。一個按鍵亮著，浪花裡也有一盞燈亮著。">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0B2443">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
+<link rel="preload" href="../assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css?v=cd5c27d838">
+<script src="../assets/site.js?v=3eb9c853dc" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到內容</a>
+<header class="wrap mast">
+  <a class="mark" href="../zh-TW/"><img src="../assets/icon.svg?v=177c66dfd5" alt="" width="30" height="30">NamiBridge32</a>
+  <nav>
+    <a class="some" href="../zh-TW/install/">安裝</a>
+    <a class="wide" href="https://github.com/ctsite/NamiBridge32/tree/main/docs">文件</a>
+    <a href="../" hreflang="en" lang="en" data-lang="en">English</a>
+    <a class="gh" href="https://github.com/ctsite/NamiBridge32" aria-label="GitHub 上的 ctsite/NamiBridge32"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg><span><b>ctsite/NamiBridge32</b></span></a>
+  </nav>
+</header>
+<main id="main">
+<section class="hero" aria-labelledby="top-h">
+<div class="wrap top">
+  <div class="say">
+    <h1 id="top-h">整個家的 Zigbee<br>交給一台小橋接器</h1>
+    <p class="lede">NamiBridge32 是給 ESP32 Zigbee 閘道器用的韌體。開關、燈、感應器，還有它們會觸發的事，全都在橋接器上執行。平常用網頁操作，其他系統用 MQTT 就能接上。不用另外開一台主機，不用註冊帳號，也不經過雲端。</p>
+    <p class="act"><a class="btn" href="../zh-TW/install/">安裝</a><a class="btn quiet" href="#demo">線上試用</a></p>
+    <p class="rel">目前還沒有正式版，想先用可以<a href="https://github.com/ctsite/NamiBridge32#building">自己建置</a>。</p>
+  </div>
+  <div class="art" data-on="{name}：開" data-off="{name}：關">
+<svg viewBox="0 -170 960 852" role="img" aria-label="大浪底下有一塊三個按鍵的牆面開關。浪花是一張相連的網，其中三滴是燈。">
+<defs><radialGradient id="glow"><stop offset=".2" stop-color="#FFC247" stop-opacity=".5"/><stop offset="1" stop-color="#FFC247" stop-opacity="0"/></radialGradient></defs>
+<g class="mesh"><path d="M715 350L706 62"/><path d="M706 62L590 -6"/><path d="M590 -6L468 44"/><path d="M468 44L372 104"/><path d="M706 62L808 14"/><path d="M590 -6L690 -84"/><path d="M808 14L690 -84"/><path d="M590 -6L500 -86"/><path d="M468 44L500 -86"/><path d="M372 104L360 -24"/><path d="M500 -86L360 -24"/><path d="M500 -86L604 -122"/><path d="M808 14L872 -76"/></g>
+<g class="ways"><path data-way="1" d="M715 350L706 62L590 -6L468 44L360 -24"/><path data-way="2" d="M715 350L706 62L590 -6L690 -84L604 -122"/><path data-way="3" d="M715 350L706 62L808 14L872 -76"/></g>
+<g class="drops"><circle cx="706" cy="62" r="11"/><circle cx="590" cy="-6" r="13"/><circle cx="468" cy="44" r="10"/><circle cx="372" cy="104" r="8"/><circle cx="808" cy="14" r="10"/><circle cx="690" cy="-84" r="9"/><circle cx="500" cy="-86" r="7"/></g>
+<g class="lamp on" data-lamp="1" transform="translate(360 -24)"><circle class="halo" r="92"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<g class="lamp" data-lamp="2" transform="translate(604 -122)"><circle class="halo" r="92"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<g class="lamp" data-lamp="3" transform="translate(872 -76)"><circle class="halo" r="92"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<path class="wave" d="M-1200 612C-1184 612 -1138 612 -1107 612C-1076 612 -1045 612 -1014 612C-983 612 -952 612 -921 612C-890 612 -859 612 -828 612C-797 612 -766 612 -735 611C-704 611 -673 611 -642 610C-611 610 -580 609 -549 608C-518 608 -486 607 -455 605C-424 604 -394 603 -363 601C-332 599 -301 597 -270 595C-239 592 -208 589 -177 586C-146 583 -115 579 -85 574C-54 570 -23 566 7 559C37 551 67 542 95 528C122 515 149 497 172 477C196 458 217 434 238 411C258 388 276 362 294 337C312 312 328 285 347 261C367 237 387 213 411 193C434 173 461 155 489 143C516 130 547 121 577 116C608 111 640 111 670 114C701 117 733 123 761 135C789 147 818 163 839 185C859 206 877 235 886 264C895 292 891 341 892 356L892 356C884 344 865 302 845 282C824 262 796 246 769 237C742 228 710 225 681 226C652 228 621 234 596 248C571 262 548 286 534 310C520 335 512 368 514 396C515 424 525 456 541 478C558 501 587 517 612 531C638 545 667 553 695 562C723 571 753 577 782 583C811 588 840 593 869 597C899 601 928 604 957 608C987 611 1016 614 1046 616C1075 618 1105 619 1134 620C1164 622 1194 622 1223 623C1253 623 1282 623 1312 623C1342 623 1371 623 1401 622C1430 622 1460 621 1490 620C1519 620 1549 619 1578 618C1608 617 1638 616 1667 616C1697 615 1726 614 1756 613C1786 612 1815 612 1845 611C1874 610 1904 609 1934 609C1963 608 1993 608 2022 607C2052 607 2082 607 2111 606C2141 606 2185 606 2200 606L2200 677L-1200 677Z"/>
+<g class="bands"><path d="M241 499C247 491 263 469 273 453C284 436 295 418 305 399C316 381 326 361 337 341C348 321 358 300 371 281C384 262 398 243 414 226C430 209 448 193 468 180C487 167 509 156 531 148C553 140 577 134 600 132C624 129 648 129 671 131C695 133 719 137 741 144C764 151 786 161 806 174C825 187 846 211 857 223C868 235 869 243 872 247L872 247C869 243 868 235 857 223C846 211 824 189 805 176C786 163 763 154 741 147C719 141 695 137 672 135C648 134 625 134 602 137C579 140 555 146 534 155C512 163 491 174 472 188C454 201 436 217 421 234C405 250 392 270 380 289C368 308 358 328 347 348C337 367 328 386 318 404C307 422 297 439 285 455C272 471 249 492 242 499Z"/><path d="M277 555C280 550 289 539 296 528C303 518 311 505 318 491C325 478 331 462 338 446C344 430 350 413 357 394C364 376 370 357 379 337C388 318 397 298 409 279C421 261 435 243 450 227C466 212 484 197 503 186C522 175 543 165 565 159C586 152 609 149 632 147C654 146 677 147 700 151C722 154 745 160 765 168C786 177 807 188 824 202C841 217 857 239 867 254C877 268 880 284 883 291L883 291C880 285 877 269 867 254C857 240 840 218 823 204C806 191 785 180 765 172C744 164 722 159 700 157C678 154 655 153 633 155C611 156 589 160 568 167C547 174 526 184 508 196C490 207 473 222 458 238C444 254 431 272 420 290C410 308 401 329 394 347C386 366 381 385 375 403C370 420 365 437 360 452C354 468 349 482 342 495C334 508 327 520 317 530C306 540 286 550 279 555Z"/><path d="M400 542C400 536 399 523 399 511C399 500 400 487 400 473C401 458 401 443 403 426C405 410 407 392 411 373C416 355 422 334 430 316C439 297 449 279 461 262C474 246 489 230 505 218C522 205 541 194 560 186C580 178 601 172 622 169C644 167 666 167 687 168C708 170 730 174 750 180C770 187 791 196 808 207C826 219 842 234 855 251C867 267 878 298 883 307L883 307C878 298 867 268 854 252C841 235 825 221 807 210C790 198 770 190 750 184C729 178 708 175 687 173C666 172 644 172 624 176C603 179 582 185 563 193C544 201 526 213 510 226C494 239 480 255 468 271C457 287 447 306 440 324C432 343 427 363 423 381C419 399 419 417 418 432C416 448 417 463 416 477C416 490 415 502 413 513C410 524 403 537 401 542Z"/><path d="M506 570C503 567 490 559 484 552C478 544 475 536 470 526C465 517 461 506 457 494C453 481 449 468 446 453C443 438 441 421 441 404C442 386 445 366 450 348C455 330 462 311 472 294C482 277 494 260 508 246C522 232 539 220 557 210C575 201 594 194 614 190C634 185 655 184 675 185C695 185 716 187 736 192C756 197 776 204 793 213C811 223 828 235 842 249C855 264 868 287 875 299C882 311 882 318 884 321L884 321C882 318 882 311 875 299C868 288 855 265 841 251C827 237 810 226 792 217C775 208 755 202 735 198C716 193 696 192 676 192C656 192 635 194 616 199C597 203 578 211 561 221C544 231 528 244 515 258C502 272 491 289 483 306C474 323 468 342 464 360C461 378 459 397 460 414C460 431 465 448 469 462C473 476 479 488 484 500C489 511 494 521 499 530C503 539 507 546 509 553C511 560 509 567 509 570Z"/><path d="M555 528C549 523 530 509 519 497C509 485 499 472 493 457C486 442 481 424 480 407C478 389 480 370 485 352C489 334 495 316 504 299C513 283 526 268 539 255C553 242 570 231 587 223C604 215 623 210 642 207C661 204 681 204 700 205C719 207 738 210 756 215C775 221 793 228 809 238C825 248 841 263 852 276C863 288 873 307 877 314L877 314C872 308 863 289 851 276C840 264 824 250 808 240C792 231 774 224 756 219C738 214 718 211 700 210C681 209 661 210 643 213C625 217 606 222 589 231C573 239 557 250 544 263C531 276 519 292 511 308C502 324 496 342 493 360C490 378 488 397 490 414C492 431 498 448 505 463C511 477 522 489 530 500C539 511 552 524 556 528Z"/></g>
+<g class="foam"><circle cx="384" cy="214" r="10"/><circle cx="405" cy="193" r="13"/><circle cx="429" cy="174" r="12"/><circle cx="453" cy="156" r="15"/><circle cx="479" cy="141" r="18"/><circle cx="507" cy="130" r="15"/><circle cx="536" cy="119" r="18"/><circle cx="565" cy="112" r="20"/><circle cx="595" cy="109" r="16"/><circle cx="625" cy="106" r="19"/><circle cx="656" cy="106" r="21"/><circle cx="686" cy="111" r="16"/><circle cx="716" cy="115" r="19"/><circle cx="745" cy="123" r="20"/><circle cx="773" cy="135" r="15"/><circle cx="800" cy="149" r="16"/><circle cx="825" cy="166" r="17"/><circle cx="846" cy="188" r="12"/><circle cx="865" cy="211" r="12"/><circle cx="880" cy="238" r="11"/><circle cx="889" cy="267" r="8"/><circle cx="894" cy="296" r="6"/><circle cx="896" cy="326" r="6"/><circle cx="894" cy="356" r="6"/><path d="M702 222Q705 240 692 253Q717 250 720 223Z"/><path d="M741 226Q742 251 720 266Q757 268 767 232Z"/><path d="M785 238Q781 260 760 269Q791 277 806 248Z"/><path d="M821 257Q810 283 779 288Q817 309 845 276Z"/><path d="M849 280Q837 299 812 299Q839 319 865 298Z"/><path d="M869 303Q852 322 825 318Q851 346 884 327Z"/><path d="M888 335Q872 347 853 341Q868 364 896 354Z"/></g>
+<g class="spray"><circle cx="427" cy="145" r="4"/><circle cx="468" cy="118" r="5"/><circle cx="513" cy="99" r="5"/><circle cx="561" cy="91" r="2"/><circle cx="609" cy="83" r="5"/><circle cx="657" cy="88" r="5"/><circle cx="704" cy="92" r="4"/><circle cx="752" cy="100" r="4"/><circle cx="797" cy="122" r="2"/><circle cx="843" cy="143" r="3"/><circle cx="875" cy="184" r="5"/><circle cx="902" cy="228" r="5"/><circle cx="918" cy="276" r="4"/></g>
+<g class="plate"><rect class="wall" x="588" y="350" width="254" height="196" rx="26"/>
+<g class="key on" data-key="1" data-name="走廊"><rect class="face" x="598" y="360" width="77" height="176" rx="17"/><rect class="light" x="622" y="380" width="29" height="7" rx="3.5"/><text x="636.5" y="516">走廊</text></g>
+<g class="key" data-key="2" data-name="門廊"><rect class="face" x="677" y="360" width="77" height="176" rx="17"/><rect class="light" x="701" y="380" width="29" height="7" rx="3.5"/><text x="715.5" y="516">門廊</text></g>
+<g class="key" data-key="3" data-name="廚房"><rect class="face" x="755" y="360" width="77" height="176" rx="17"/><rect class="light" x="779" y="380" width="29" height="7" rx="3.5"/><text x="793.5" y="516">廚房</text></g>
+</g>
+<path class="swell" d="M-1200 618C-900 590-700 640-420 616S-80 596 160 622 470 652 700 616 1060 590 1300 618 1800 640 2200 608V677H-1200Z"/>
+<path class="shore" d="M-1200 652C-860 630-640 668-380 648S0 634 240 652 560 672 800 646 1200 632 1420 650 1900 664 2200 646V840H-1200Z"/>
+<circle class="pulse" r="9" hidden=""/>
+<text class="hint" x="715" y="332" hidden="">按按看</text>
+</svg>
+    <p class="vh" role="status"></p>
+  </div>
+</div>
+</section>
+
+<section class="wrap boards" id="boards" aria-labelledby="boards-h">
+  <h2 id="boards-h">三款硬體可以裝</h2>
+  <table>
+    <thead><tr><th scope="col">硬體</th><th scope="col">連線方式</th><th scope="col">怎麼裝</th><th scope="col">目前狀況</th></tr></thead>
+    <tbody>
+<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="連線方式">Zigbee、藍牙、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">從 Tasmota 的升級頁面走網路安裝，不用拆外殼。</td><td data-h="目前狀況"><strong class="so yes">已經在家裡使用</strong> 2026 年 12 月起有三台實際在用，最多的一台接了約 55 個 Zigbee 裝置。</td></tr>
+<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee 閘道器</span></th><td data-h="連線方式">Zigbee、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">從 Tasmota 的升級頁面走網路安裝，不用拆外殼。</td><td data-h="目前狀況"><strong class="so part">實機跑得起來</strong> 還沒有拿 Zigbee 裝置和它配對過，有線網路也還沒試過。</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="連線方式">Zigbee、藍牙、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">接上 <span class="nb">USB-C</span>，用電腦的瀏覽器安裝。</td><td data-h="目前狀況"><strong class="so no">還沒在實機上試過</strong> 只在模擬器裡跑過，還沒有人裝到這塊板子上。</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Sonoff 或 <span class="nb">ZB-GW03</span> 如果還是原廠韌體，要拆開外殼一次，接 USB 轉序列埠的線。</p>
+</section>
+
+<section class="wrap two move" id="move" aria-labelledby="move-h">
+  <div>
+    <h2 id="move-h">從 Tasmota 搬來<br>不必重新配對</h2>
+    <p>在 Sonoff Zigbee Bridge Pro 上，NamiBridge32 會接著用 Tasmota 原本的 Zigbee 網路。插電的燈和開關馬上回來，用電池的裝置等下次醒來就會出現。</p>
+    <p class="note"><span class="nb">ZB-GW03</span> 的無線晶片沒辦法接手別台的網路，裝置要重新配對。</p>
+  </div>
+  <div class="over">
+    <div><h3>裝置</h3><p>名稱照舊，多鍵開關每個按鍵的名稱也在。</p></div>
+<div><h3>規則和 Berry 腳本</h3><p>能轉換的會變成觸發，轉不了的列在報告裡，由你手動設定。</p></div>
+<div><h3>驅動檔</h3><p>Tasmota 的 <code>.zb</code> 檔可以直接用。</p></div>
+<div><h3>MQTT</h3><p>伺服器、主題和 JSON 格式都不變。</p></div>
+  </div>
+  <figure>
+    <figcaption>感應器送到 MQTT 的訊息，換過來之後一模一樣：</figcaption>
+    <pre tabindex="0"><b>tele/zigbee/Attic_sensor/SENSOR</b>
+{&quot;ZbReceived&quot;:{&quot;Attic sensor&quot;:{&quot;Device&quot;:&quot;0x1A2B&quot;,<wbr>&quot;Name&quot;:&quot;Attic sensor&quot;,<wbr>&quot;Temperature&quot;:21.35,<wbr>&quot;Humidity&quot;:61.1,<wbr>&quot;BatteryPercentage&quot;:50,<wbr>&quot;Endpoint&quot;:1,<wbr>&quot;LinkQuality&quot;:90}}}</pre>
+  </figure>
+</section>
+
+<section class="wrap two pic" id="keys" aria-labelledby="keys-h">
+  <div>
+    <h2 id="keys-h">按鍵都有名字<br>也認得自己的燈</h2>
+    <p>三個按鍵的牆面開關，管的是三盞燈，所以畫面上就是三個按鍵。每一個都能直接在清單上開關。</p>
+    <div class="facts">
+    <div><h3>接在開關後面的燈</h3><p>牆上的開關一關，後面的智慧燈就斷電，問它也不會回答。NamiBridge32 知道哪個按鍵供電給哪盞燈，會寫「沒通電」，不會當成故障。你要開那盞燈時，它會先把按鍵打開。<span class="nb">ZB-GW03</span> 沒有這個功能。</p></div>
+<div><h3>群組</h3><p>可以取名字、看裡面有誰，一則訊息就同時控制好幾盞燈。網路裡原本就有的群組也找得出來（<span class="nb">ZB-GW03</span> 除外）。</p></div>
+<div><h3>雙切開關</h3><p>把兩個按鍵設成連動，按哪一個，另一個都會跟上，也不會互相觸發個沒完。</p></div>
+    </div>
+  </div>
+  <picture class="shot "><source srcset="../assets/img/devices-zh-TW-dark.webp?v=13ae443cae" media="(prefers-color-scheme: dark)"><img src="../assets/img/devices-zh-TW-light.webp?v=30de36872b" width="390" height="780" loading="lazy" decoding="async" alt="裝置清單：玄關開關底下掛著它的按鍵供電的燈，亮著的按鍵和燈是黃色。"></picture>
+</section>
+
+<section class="wrap two pic left" id="triggers" aria-labelledby="triggers-h">
+  <div>
+    <h2 id="triggers-h">門一開<br>走廊的燈就亮</h2>
+    <p>觸發讀起來就像一句話：發生什麼事的時候，如果符合條件，就做這些事。</p>
+    <div class="facts">
+    <div><h3>什麼時候</h3><p>按下按鍵、感應器有變化、時間到了、日出日落，或橋接器開機。</p></div>
+<div><h3>做什麼</h3><p>開關裝置或群組、等一下、呼叫網址，或送出 MQTT 訊息。</p></div>
+    </div>
+    <p>觸發在橋接器上執行，電腦關機或外面的網路斷線時照樣會動。</p>
+  </div>
+  <picture class="shot "><source srcset="../assets/img/triggers-zh-TW-dark.webp?v=d48495efbb" media="(prefers-color-scheme: dark)"><img src="../assets/img/triggers-zh-TW-light.webp?v=d4345da064" width="390" height="560" loading="lazy" decoding="async" alt="觸發頁面：天黑後大門打開就點亮玄關燈，以及長按一個按鍵就全部關燈。"></picture>
+</section>
+
+<section class="deep" id="map" aria-labelledby="map-h">
+  <div class="wrap two pic">
+    <div>
+      <h2 id="map-h">看見訊號怎麼走</h2>
+      <p>Zigbee 裝置會互相轉送訊息。網路圖會逐一詢問每個裝置聽得到誰，一邊問，一邊把整張網路畫成立體圖。訊號弱的那一段是紅色，哪裡該加一台中繼器一看就知道。</p>
+    </div>
+    <picture class="shot big"><img src="../assets/img/map-zh-TW-dark.webp?v=4ac2e7ef3a" width="560" height="620" loading="lazy" decoding="async" alt="網路圖：橋接器在中間，周圍是裝置，連線的顏色代表訊號強弱。"></picture>
+  </div>
+</section>
+
+<section class="wrap two pic demo" id="demo" aria-labelledby="demo-h">
+  <div>
+    <h2 id="demo-h">先試用<br>再決定要不要裝</h2>
+    <p>這就是橋接器的網頁，後面接的是一個虛構的家。全部都在你的瀏覽器裡執行，可以放心亂按。</p>
+    <div class="facts">
+    <div><h3>把燈斷電</h3><p>在「裝置」關掉「玄關開關」的一個按鍵，接在上面的燈就沒電了。再試著打開其中一盞。</p></div>
+<div><h3>加入裝置</h3><p>點「新增」後等一下，會有兩個虛構的裝置先後加入。</p></div>
+<div><h3>改一個觸發</h3><p>在「觸發」打開「夜燈」，改改看，再讓它跑一次。</p></div>
+<div><h3>轉動網路圖</h3><p>「網路圖」在「橋接器」裡。可以拖著轉，點一個裝置就會顯示它到橋接器的路徑。</p></div>
+    </div>
+    <p class="note">不會送出任何資料。這裡用的是最新的網頁，可能會有目前版本還沒有的功能。</p>
+    <p class="act"><a class="btn" href="../demo/?l=zh-Hant">打開試用版</a><button type="button" class="btn quiet" data-reset hidden>重新開始</button></p>
+  </div>
+  <div class="phone"><iframe src="../demo/?l=zh-Hant" title="試用版：橋接器的網頁，裡面是一個虛構的家" loading="lazy"></iframe></div>
+</section>
+
+<section class="wrap" id="more" aria-labelledby="more-h">
+  <h2 id="more-h">還接得上這些</h2>
+  <div class="grid">
+  <div><h3>藍牙感應器</h3><p>小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。</p></div>
+<div><h3>不是 Zigbee 的燈</h3><p><span class="nb">Wi-Fi</span> 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。<span class="nb">ZB-GW03</span> 不支援。</p></div>
+<div><h3>塗鴉</h3><p>TS0601 系列也可以，依照 <span class="nb">zigbee-herdsman-converters</span> 的定義（<span class="nb">ZB-GW03</span> 除外）。缺少的裝置可以自己上傳驅動檔。</p></div>
+<div><h3>MQTT</h3><p>主題和 JSON 都和 Tasmota 相同，原本接在 Tasmota 橋接器上的程式可以照用。不支援 Home Assistant 自動探索。</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="installing" aria-labelledby="installing-h">
+  <h2 id="installing-h">先存下原本的<br>再裝新的</h2>
+  <p>以下是正在跑 Tasmota 的橋接器的裝法。安裝頁會給你一包檔案，裡面有韌體和備份工具，要執行的指令也會幫你填好。</p>
+  <ol class="steps">
+    <li><h3>備份原本的內容</h3><p>電腦上的工具會存下 Tasmota 韌體、設定、規則和 Zigbee 網路的金鑰。日後要換回去也靠這份備份，請收好，不要交給別人。</p></li>
+    <li><h3>走網路安裝</h3><p>Tasmota 會從你的電腦抓新的韌體，大約一到兩分鐘。<span class="nb">Wi-Fi</span> 設定會保留。</p></li>
+    <li><h3>接手</h3><p>在新橋接器的網頁上選擇剛才的備份，裝置、名稱和觸發就都回來了。</p></li>
+  </ol>
+  <p class="warn">同一個 Zigbee 網路裡不能有兩台橋接器同時運作。如果是換到另一台硬體，舊的那台要一直拔掉電源。</p>
+  <p class="note">安裝頁還沒有在實機上試過。請保留備份，先拿一台暫時不用的橋接器試。</p>
+  <p class="act"><a class="btn" href="../zh-TW/install/">打開安裝頁</a><a class="btn quiet" href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">看完整步驟（英文）</a></p>
+</section>
+
+<section class="wrap" id="safety" aria-labelledby="safety-h">
+  <h2 id="safety-h">更新出問題<br>也救得回來</h2>
+  <p>新版本從這個網站下載。橋接器每天會來查一次，有新版時網頁上會出現綠點。查詢時不會附上橋接器或裝置的資料。在「韌體」頁可以選穩定版或測試版，要不要裝由你決定。</p>
+  <div class="grid three">
+  <div><h3>有簽章才裝</h3><p>橋接器只安裝本專案簽署過的版本。想裝自己建置的，在網頁上關掉這個限制就行，之後還是能裝回官方版本。</p></div>
+<div><h3>先試跑</h3><p>新版本如果每次開機都當機，會自動換回前一版，或進入 Tasmota 的救援系統。連續斷電六次也有同樣的效果。</p></div>
+<div><h3>回到 Tasmota</h3><p>一行指令就能用備份裝回 Tasmota，設定、檔案和 Zigbee 網路都在。</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="status" aria-labelledby="status-h">
+  <h2 id="status-h">試過的<br>和還沒試過的</h2>
+  <dl class="tried">
+    <div class="k0"><dt>已經在家裡使用</dt><dd>三台 Sonoff Zigbee Bridge Pro，都是用備份接手 Tasmota 橋接器的網路。</dd></div>
+    <div class="k1"><dt>在實機上試過</dt><dd>從 Tasmota 安裝與換回、上傳檔案更新、更新兩種 Zigbee 無線晶片、觸發與呼叫網址、群組、網路圖、MQTT、一盞智光 PRO 燈和一盞 Yeelight 燈。</dd></div>
+    <div class="k2"><dt>只在電腦上測過</dt><dd>開關連動、當成路由器延伸別的 Zigbee 網路、塗鴉 TS0601 裝置、從這個網站更新。</dd></div>
+    <div class="k3"><dt>還沒試過</dt><dd>用安裝頁裝實機、<span class="nb">ZB-GW03</span> 接 Zigbee 裝置、有線網路、<span class="nb">SLZB-MR5U</span>。</dd></div>
+  </dl>
+  <p>如果你試了還沒有人試過的，請<a href="https://github.com/ctsite/NamiBridge32/issues">告訴我們結果</a>。</p>
+</section>
+
+<section class="wrap" id="docs" aria-labelledby="docs-h">
+  <h2 id="docs-h">看更多文件</h2>
+  <p class="note">文件是英文的。</p>
+  <ul class="docs">
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">從 Tasmota 搬過來</a> <span>以及怎麼換回去</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/hardware.md">支援的硬體</a> <span>腳位和無線晶片韌體</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/mqtt.md">MQTT</a> <span>主題、訊息和指令</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/triggers.md">觸發與連動</a> <span>能設定的全部內容</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/circuits.md">迴路</a> <span>接在牆面開關後面的燈</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/drivers.md">裝置驅動檔</a> <span>給還不認得的裝置</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/http-api.md">HTTP API</a> <span>網頁自己用的介面</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/firmware-update.md">更新</a> <span>怎麼安裝，有哪些保護</span></li>
+  </ul>
+</section>
+
+<section class="wrap two last" id="support" aria-labelledby="support-h">
+  <div>
+    <h2 id="support-h">支持這個專案</h2>
+    <p>NamiBridge32 是免費的。如果它在你家派上用場，歡迎贊助下一塊測試用的板子。</p>
+  </div>
+  <div>
+    <p class="act"><a class="btn" href="https://tasict.bobaboba.me"><img src="../assets/boba.png?v=fcb7d9773b" alt="" width="26" height="26">請我喝珍奶</a><a class="btn quiet" href="https://paypal.me/tasict">用 PayPal 贊助</a></p>
+    <p class="note">珍奶可以直接刷卡，不需要 PayPal 帳號。</p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap foot">
+  <p>自由軟體，採用 <a href="https://github.com/ctsite/NamiBridge32/blob/main/LICENSE">GNU GPL 第 3 版或更新版本</a>授權。</p>
+  <p class="links"><a href="https://github.com/ctsite/NamiBridge32">GitHub</a><a href="https://github.com/ctsite/NamiBridge32/releases">版本列表</a><a href="https://github.com/ctsite/NamiBridge32/issues">回報問題</a><a href="https://github.com/ctsite/NamiBridge32/blob/main/THIRD_PARTY_NOTICES.md">第三方授權</a></p>
+  <p>NamiBridge32 與 Sonoff、ITead、SMLIGHT、小米、塗鴉和 Tasmota 都沒有關係。</p>
+</footer>
+</body>
+</html>

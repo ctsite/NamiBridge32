@@ -1,0 +1,2790 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The whole bridge with a home around it: pairing, names, commands, MQTT as
+Tasmota sends it, triggers, links, groups, the map, drivers, and what is left
+after a restart and after the radio was replaced; Bluetooth sensors and lamps
+as well.
+
+    make -C test/host fake_home && tools/build.sh emulator
+    test/emulator/test_home.py
+"""
+import base64
+import datetime
+import http.client
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import lamp_codec
+from bench import GUEST, HOST, NAMES, ApiError, Bench, ieee
+from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+from mi_cloud import Cloud
+from mini_broker import Broker
+
+done = failed = 0
+
+
+def check(ok, what, *more):
+    global done, failed
+    done += 1
+    if not ok:
+        failed += 1
+        print("FAILED:", what, *more, flush=True)
+
+
+def refused(b, method, path, body, code):
+    try:
+        b.api(method, path, body)
+        check(False, f"{method} {path} is refused")
+    except ApiError as e:
+        check(e.body.get("error") == code, f"{method} {path} says {code}", e.body)
+
+
+def value(b, node, attr, ep=1):
+    for e in b.devices()[ieee(node)]["eps"]:
+        if e["id"] == ep:
+            return e.get("values", {}).get(attr)
+
+
+def powers(b, node):
+    return [int(e.split(":")[1]) for e in b.ask(f"state {node:x}").split()]
+
+
+def soon(what, f, timeout=4):
+    try:
+        Bench.until(f, timeout, what, 0.05)
+        check(True, what)
+    except TimeoutError as e:
+        check(False, what, e)
+
+
+def names(b):
+    b.name_all()
+    d = b.devices()
+    check(len(d) == 16 and all(x["ready"] for x in d.values()), "16 devices are ready")
+    check(d[ieee(0x1A0A)]["name"] == "Study switch" and d[ieee(0x1A0A)]["eps"][2]["name"] == "Fan", "names are kept")
+    check(d[ieee(0x2B05)]["type"] == "end" and d[ieee(0x1A01)]["type"] == "router", "types")
+    one = "devices/" + ieee(0x1A06)
+    b.api("PATCH", one, {"name": "浴室開關"})
+    check(b.devices()[ieee(0x1A06)]["name"] == "浴室開關", "a name in Chinese")
+    refused(b, "PATCH", one, {"name": "Fan"}, "name_taken")
+    refused(b, "PATCH", one, {"name": "x" * 65}, "name")
+    refused(b, "PATCH", "devices/0000000000000001", {"name": "a"}, "no_device")
+    b.api("PATCH", one, {"name": NAMES[0x1A06][0]})
+
+    # Only what changed since.
+    rev = b.api("GET", "devices")["rev"]
+    b.api("PATCH", one, {"name": "Bathroom"})
+    new = b.api("GET", f"devices?since={rev}")
+    check(not new["all"] and ieee(0x1A06) in [x["ieee"] for x in new["devices"]] and len(new["devices"]) < 8,
+          "changes since a revision", [x["ieee"] for x in new["devices"]])
+
+
+def asked(b):
+    """As ZigRouter asks a Tasmota bridge for the names (zr_names.cpp there)."""
+    def cm(command, password=None, host=GUEST):
+        q = f"GET /cm?cmnd={command} HTTP/1.0\r\nHost: {host}\r\nReferer: http://{host}/\r\nUser-Agent: ZigRouter\r\n"
+        if password:
+            q += "Authorization: Basic " + base64.b64encode(("admin:" + password).encode()).decode() + "\r\n"
+        with socket.create_connection(("127.0.0.1", b.port), 15) as c:
+            c.sendall((q + "Connection: close\r\n\r\n").encode())
+            c.settimeout(15)
+            got = b""
+            while b"\r\n\r\n" not in got or not got.rstrip().endswith(b"}"):
+                part = c.recv(4096)
+                if not part:
+                    break
+                got += part
+        head, _, body = got.partition(b"\r\n\r\n")
+        check(b"chunked" not in head, "in one piece", head)
+        return int(head.split()[1]), body.decode()
+
+    status, text = cm("ZbStatus1")
+    d = json.loads(text)["ZbStatus1"]
+    want = {f"0x{x['node']:04X}": x.get("name") for x in b.devices().values()}
+    check(status == 200 and {x["Device"]: x.get("Name") for x in d} == want and len(d) == 16, "every device and its name", text)
+    status, text = cm("ZbStatus2%200x1A0A")
+    d = json.loads(text)["ZbStatus2"][0]
+    check(list(d)[:2] == ["Device", "Name"] and d["Name"] == "Study switch" and d["ModelId"] == "TS0004" and d["Names"]["3"] == "Fan", "one by its address", text)
+    first, last = json.loads(cm("ZbStatus2%201")[1]), json.loads(cm("ZbStatus2+16")[1])
+    check(len(first["ZbStatus2"]) == 1 and first != last and len(last["ZbStatus2"]) == 1, "by its place in the list", first, last)
+    check(json.loads(cm("ZbStatus2%20Study%20switch")[1])["ZbStatus2"][0]["Device"] == "0x1A0A", "by its name")
+    for none in ("ZbStatus2%2017", "ZbStatus2%200x7777"):
+        status, text = cm(none)
+        check(status == 200 and text.startswith('{"ZbStatus') and "Unknown device" in text, f"{none}: no such device", text)
+    # It only reads.
+    before = powers(b, 0x1A06), b.devices()[ieee(0x1A06)]["name"]
+    for no in ("ZbPermitJoin%201", "ZbName%200x1A06,x", "ZbSend%20%7B%22Device%22:%220x1A06%22,%22Send%22:%7B%22Power%22:2%7D%7D", "Event%20a", "Status%200", "", "%", "%2", "%zz"):
+        status, text = cm(no)
+        check(status == 200 and text == '{"Command":"Unknown"}', f"/cm refuses {no!r}", status, text)
+    check((powers(b, 0x1A06), b.devices()[ieee(0x1A06)]["name"]) == before and not b.api("GET", "zigbee")["permit"], "and nothing changed")
+    check(cm("ZbStatus1", host="evil.example")[0] == 403, "not for a page that calls itself something else")
+    # With an admin password, that one is asked for.
+    b.api("POST", "admin/password", {"password": "made-up p&w"})
+    check(cm("ZbStatus1")[0] == 401 and cm("ZbStatus1", "wrong")[0] == 401, "the password is needed")
+    status, text = cm("ZbStatus1", "made-up p&w")
+    check(status == 200 and len(json.loads(text)["ZbStatus1"]) == 16, "and works", status)
+    b.api("DELETE", "admin/password", {"password": "made-up p&w"})
+    b.cookie = None
+    check(cm("ZbStatus1")[0] == 200, "open again without one")
+
+
+def commands(b):
+    path = "devices/" + ieee(0x1A02) + "/command"
+    b.api("POST", path, {"ep": 2, "cmd": "Power", "v": [1]})
+    soon("the second gang is on", lambda: powers(b, 0x1A02) == [0, 1, 0])
+    soon("and shown so", lambda: value(b, 0x1A02, "Power", 2) == 1)
+    b.api("POST", "devices/" + ieee(0x1A04) + "/command", {"ep": 1, "cmd": "Dimmer", "v": [200]})
+    soon("the lamp is dimmed", lambda: b.ask("state 1a04").split(":")[2] == "200")
+    refused(b, "POST", path, {"ep": 2, "cmd": "NoSuchThing", "v": [1]}, "unknown_command")
+    rev = b.api("GET", "devices")["rev"]
+    b.ask("press 2b01 3 double")
+    soon("a press is shown", lambda: {"dev": ieee(0x2B01), "ep": 3, "press": "double"}
+         in b.api("GET", f"devices?since={rev}")["presses"])
+
+    # A page that is open hears of it, though no value changes.
+    def told(want):
+        return [x["failed"] for x in b.api("GET", f"devices?since={rev}")["devices"] if x["ieee"] == ieee(0x1A06)] == [want]
+    b.ask("mute 1a06 1")
+    rev = b.api("GET", "devices")["rev"]
+    b.api("POST", "devices/" + ieee(0x1A06) + "/command", {"ep": 1, "cmd": "Power", "v": [1]})
+    soon("a device without power is shown as not responding", lambda: told(True), 30)
+    b.ask("mute 1a06 0")
+    rev = b.api("GET", "devices")["rev"]
+    b.ask("flip 1a06 1")
+    soon("and as back when it speaks", lambda: told(False), 10)
+
+
+def mqtt(b, m):
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "the last will says Online")
+    check(m.wait("tele/gw/INFO1", timeout=5), "INFO1")
+
+    n = len(m.messages)
+    b.ask("set 2b03 temperature 2150")
+    got = m.wait("tele/gw/Landing_climate/SENSOR", lambda p: "21.5" in p, n)
+    if not got:
+        got = m.wait("tele/gw/+/SENSOR", lambda p: "21.5" in p, n)
+        check(False, "the sensor's topic", got)
+    else:
+        z = json.loads(got[1])
+        check(list(z) == ["ZbReceived"], "only ZbReceived", got)
+        d = list(z["ZbReceived"].values())[0]
+        check(list(d) == ["Device", "Name", "Temperature", "BatteryPercentage", "Endpoint", "LinkQuality"] and d["Temperature"] == 21.5 and
+              d["Device"] == "0x2B03", "Tasmota's order", got)
+    got = m.wait("tele/gw/Landing_climate/Temperature", since=n)
+    check(got and got[1] == "21.5" and got[2], "the value alone, retained", got)
+    n = len(m.messages)
+    b.ask("flip 1a02 2")
+    check(m.wait("tele/gw/Wall_lights/SENSOR", lambda p: '"Endpoint":2' in p, n), "an endpoint's own topic")
+
+    def ask(command, payload, want):
+        k = len(m.messages)
+        m.publish(f"cmnd/gw/{command}", payload)
+        r = m.wait("stat/gw/RESULT", since=k)
+        check(r and want(r[1]), f"{command} {payload}", r)
+
+    ask("ZbSend", '{"Device":"Porch light","Send":{"Power":1}}', lambda p: p == '{"ZbSend":"Done"}')
+    soon("by the endpoint's name", lambda: powers(b, 0x1A01) == [0, 1])
+    soon("which is then known", lambda: value(b, 0x1A01, "Power", 2) == 1)
+    ask("ZbSwitch", '{"Porch light":1}', lambda p: "already synced" in p)
+    ask("ZbSend", '{"Device":"Nobody","Send":{"Power":1}}', lambda p: "nknown" in p)
+    ask("ZbStatus1", "", lambda p: len(json.loads(p)["ZbStatus1"]) == 16)
+    ask("ZbStatus3", "Stairs switch", lambda p: json.loads(p)["ZbStatus3"][0]["ModelId"] == "TS0002")
+    ask("Event", "hello=1", lambda p: p == '{"Event":"Done"}')
+
+
+def noted(b, m):
+    """The bridge's own list of its messages, against what the broker had."""
+    def lines(since):
+        status, data = b.raw("GET", f"/api/logs?of=mqtt&since={since}")
+        return json.loads(data.decode("utf8", "replace"))["lines"]
+    check(b.api("GET", "logs")["mqtt"] == "connected" and "messages" not in b.api("GET", "logs"), "the page is told that there is one")
+    time.sleep(1.5)
+    last, n = lines(0)[-1]["seq"], len(m.messages)
+    b.ask("flip 1a02 1")
+    b.ask("set 2b03 temperature 2210")
+    time.sleep(0.6)
+    m.publish("cmnd/gw/Event", "a=1")
+    m.publish("cmnd/gw/Event", "")
+    m.publish("cmnd/gw/Event", "kept=1", retain=True)
+    m.publish("cmnd/gw/Event", "", retain=True)
+    m.publish("cmnd/gw/<img src=x>", "\U0001F30A\n\"\\".encode() + b"\xff\xc3")
+    begin = time.monotonic()
+    while len([l for l in lines(last) if l.get("in")]) < 5 and time.monotonic() - begin < 8:
+        time.sleep(0.3)
+    time.sleep(0.5)
+    got, had = lines(last), m.messages[n:]
+    # The bridge's own state is sent by another task, at a time of its own.
+    # A message with a flag for keeping comes to who listens already without it.
+    way = lambda come: ([(l["topic"], l["msg"], bool(l.get("retained"))) for l in got if bool(l.get("in")) == come and l["topic"] != "tele/gw/STATE"],
+                        [(t, p.replace("\n", " "), r and not come) for _, t, p, r in had if t.startswith("cmnd/") == come and t != "tele/gw/STATE"])
+    came, went = way(True), way(False)
+    check(len(went[1]) >= 6 and went[0] == went[1], "what went, each as the broker got it", *went)
+    check(len(came[1]) == 5 and came[0] == came[1], "and what came", *came)
+    check([l["seq"] for l in got] == list(range(last + 1, last + 1 + len(got))), "one after another")
+    last = got[-1]["seq"]
+    long = "wave " * 280
+    m.publish("cmnd/gw/Event", long)
+    begin = time.monotonic()
+    while not [l for l in lines(last) if l.get("in")] and time.monotonic() - begin < 8:
+        time.sleep(0.3)
+    got = [l for l in lines(last) if l.get("in")]
+    check(len(got) == 1 and got[0]["msg"] == long[:1020] + "…", "a long one is cut, and says so", got)
+
+
+def at_once(b, m):
+    """What many devices say in one moment is with the broker right after."""
+    time.sleep(1.5)
+    n, keys = len(m.messages), ("1a01 1", "1a02 1", "1a03 1", "1a06 1", "1a07 2")
+    for key in keys * 2:
+        b.ask("flip " + key)
+    told = lambda: len([x for x in m.messages[n:] if x[1].endswith("/SENSOR")]) >= 2 * len(keys)
+    soon("ten reports at once are told at once", told, 2.5)
+    time.sleep(1.5)
+
+
+def busy(b, m):
+    """More at once than the bridge can tell the broker: it drops some, and
+    doesn't fill its memory with what waits."""
+    keys = [("1a02 1", 0x1A02), ("1a0a 2", 0x1A0A), ("1a03 1", 0x1A03)]
+    before = [powers(b, n) for _, n in keys]
+    end, since, sent = time.monotonic() + 6, len(m.messages), 0
+    while time.monotonic() < end:
+        m.publish("cmnd/gw/ZbStatus1", "")
+        for key, _ in keys:
+            b.ask("flip " + key)
+        sent += 1
+        time.sleep(0.02)
+    soon("the bridge still answers", lambda: b.api("GET", "devices")["devices"], 15)
+    k = -1
+    while k != len(m.messages):     # the next part doesn't start behind all that
+        k = len(m.messages)
+        time.sleep(1.5)
+    n = len([1 for x in m.messages[since:] if x[1] == "stat/gw/RESULT"])
+    check(n > sent * 0.3, "and has answered commands", n, sent)
+    check("no mem" not in b.console() and "Out of memory" not in b.console(), "without running out of memory")
+    for (key, node), was in zip(keys, before):
+        if powers(b, node) != was:
+            b.ask("flip " + key)
+    time.sleep(1)
+
+
+def in_two_parts(b, m):
+    """A command whose second half comes late, as when Wi-Fi loses a packet."""
+    lost = b.console().count("mqtt: Disconnected")
+    since = len(m.messages)
+    for at, late in ((1, 0.3), (2, 0.3), (30, 0.3), (30, 1.5)):
+        m.cut = (at, late)
+        m.publish("cmnd/gw/Event", "half=1")
+    m.cut = None
+    soon("commands that come in two parts are carried out",
+         lambda: len([x for x in m.messages[since:] if x[2] == '{"Event":"Done"}']) == 4, 5)
+    check(b.console().count("mqtt: Disconnected") == lost, "and the connection stays")
+    soon("connected", lambda: b.api("GET", "mqtt")["state"] == "connected", 20)
+
+
+def new_settings(b, m):
+    """MQTT set up anew while the devices talk: one task takes the client down
+    that another one is about to use."""
+    keys = ("1a02 1", "1a03 1", "1a06 1")
+    conf = {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"}
+    end, starts = time.monotonic() + 14, b.console().count("Calling app_main")
+    changes = 0
+    while time.monotonic() < end:
+        b.api("PUT", "mqtt", conf)
+        changes += 1
+        for _ in range(12):
+            for key in keys:
+                b.ask("flip " + key)
+            time.sleep(0.05)
+    check(b.console().count("Calling app_main") == starts, "new MQTT settings while devices talk", changes)
+    soon("connected again", lambda: b.api("GET", "mqtt")["state"] == "connected", 20)
+    time.sleep(1.5)
+
+
+def all_at_once(b, m):
+    """Every key there is, over and over, without waiting for anything."""
+    keys = [(d["node"], e["id"]) for d in b.devices().values() for e in d["eps"] if 6 in e.get("in", []) and "Power" in e.get("values", {})]
+    was = {n: powers(b, n) for n, _ in keys}
+    since = len(m.messages)
+    for v in (1, 0, 1, 0, 1):
+        for n, e in keys * 2:
+            m.publish("cmnd/gw/ZbSend", json.dumps({"Device": f"0x{n:04X}", "Endpoint": e, "Send": {"Power": v}}))
+    soon("all are on in the end", lambda: all(all(powers(b, n)) for n in was), 20)
+    answers = lambda: [x[2] for x in m.messages[since:] if x[1] == "stat/gw/RESULT"]
+    soon("every command is answered", lambda: len(answers()) == 10 * len(keys), 15)
+    check(set(answers()) == {'{"ZbSend":"Done"}'}, "and none refused", set(answers()))
+    soon("and the page knows", lambda: all(e["values"]["Power"] == 1 for d in b.devices().values() for e in d["eps"] if (d["node"], e["id"]) in keys), 15)
+    for (n, e) in keys:
+        if not was[n][[k for k in keys if k[0] == n].index((n, e))]:
+            b.ask(f"flip {n:x} {e}")
+    time.sleep(1.5)
+
+
+def all_asked(b, m):
+    """Homebridge starts and reads everything, over a mesh where a message and
+    its answer take a second and a half: a few at a time, each until it is
+    answered, and a key somebody presses meanwhile doesn't wait for them."""
+    keys = [(d, e["id"]) for d in b.devices().values() for e in d["eps"] if 6 in e.get("in", []) and "Power" in e.get("values", {}) and not d.get("ble")]
+    b.ask("mesh 5 1500")
+    since = len(m.messages)
+    names = ["Power", "StartUpOnOff", "OnOff", "OnTime", "OffWaitTime"]
+    asked = 0
+    for name in names:
+        for d, e in keys:
+            m.publish("cmnd/gw/ZbSend", json.dumps({"Device": f"0x{d['node']:04X}", "Endpoint": e, "Read": {name: True}}))
+            asked += 1
+    time.sleep(2)
+    n, e = keys[0][0]["node"], keys[0][1]
+    want = 1 - powers(b, n)[0]
+    start = time.monotonic()
+    m.publish("cmnd/gw/ZbSend", json.dumps({"Device": f"0x{n:04X}", "Endpoint": e, "Send": {"Power": want}}))
+    soon("a key goes on or off in between", lambda: powers(b, n)[0] == want, 3)
+    print(f"  {asked} questions, and a command among them after {time.monotonic() - start:.1f} s")
+    heard = lambda: {(x["Device"], x.get("Endpoint")) for _, t, p, _ in m.messages[since:] if t.endswith("/SENSOR") and "ZbReceived" in p
+                     for x in json.loads(p)["ZbReceived"].values() if "Power" in x}
+    soon("each key has answered", lambda: len(heard()) >= len(keys), 60)
+    check(b.ask("mesh 0 0").split()[0] == "0", "and none got lost for being too many")
+    check(not any(b.devices()[d["ieee"]]["failed"] for d, _ in keys), "nobody is at fault")
+    b.ask(f"flip {n:x} {e}") # as it was
+    soon("and all is as before", lambda: powers(b, n)[0] != want)
+    time.sleep(1.5)
+
+
+def slider(b, m):
+    """An app's slider for a Zigbee lamp: only the newest goes on, and all of
+    it is known in the end."""
+    got = lambda: [int(x) for x in b.ask("obeyed 1a04").split()]
+    before, since = got()[0], len(m.messages)
+    for i in range(1, 41):
+        for name, v in (("Dimmer", 5 * i), ("CT", 200 + i)):
+            m.publish("cmnd/gw/ZbSend", json.dumps({"Device": "0x1A04", "Send": {name: v}}))
+        time.sleep(0.025)
+    soon("the last of a slider counts", lambda: got()[1:] == [200, 240], 2)
+    n = got()[0] - before
+    check(4 <= n <= 14, "and only some of the others were sent", n)
+    soon("which it then says", lambda: (value(b, 0x1A04, "Dimmer"), value(b, 0x1A04, "CT")) == (200, 240), 4)
+    m.publish("cmnd/gw/ZbSend", json.dumps({"Device": "0x1A04", "Send": {"Dimmer": 90}}))
+    m.publish("cmnd/gw/ZbSend", json.dumps({"Device": "0x1A04", "Send": {"Dimmer": 80}}))
+    m.publish("cmnd/gw/ZbSend", json.dumps({"Device": "0x1A04", "Send": {"Power": 0}}))
+    soon("off isn't held up", lambda: powers(b, 0x1A04) == [0], 1)
+    time.sleep(1.5)
+    check(powers(b, 0x1A04) == [0] and got()[1] == 80, "nor undone by what was on its way", got())
+
+
+def triggers(b, m):
+    a, z = ieee(0x1A01), ieee(0x1A07)
+    doc = {
+        "rules": [
+            {"id": "r1", "name": "Remote", "on": True, "when": [{"t": "press", "dev": ieee(0x2B01), "ep": 1, "press": "single"}],
+             "if": [], "do": [{"a": "set", "dev": ieee(0x1A08), "ep": 1, "cmd": "Power", "v": [2]}]},
+            {"id": "r2", "name": "Door", "on": True, "when": [{"t": "value", "dev": ieee(0x2B05), "ep": 1, "attr": "Contact", "op": "=", "v": 1}],
+             "if": [], "do": [{"a": "mqtt", "topic": "home/door", "payload": "open {name}", "retain": False}]},
+            {"id": "r3", "name": "Event", "on": True, "when": [{"t": "event", "name": "bell"}], "if": [],
+             "do": [{"a": "web", "url": f"http://{HOST}:{web.port}/hook?v={{value}}"}]},
+        ],
+        "links": [{"id": "l1", "name": "Stairs", "on": True, "members": [{"dev": a, "ep": 1}, {"dev": z, "ep": 2}]}],
+        "future": {"kept": True},
+    }
+    b.api("PUT", "rules", doc)
+    old = b.api("GET", "rules")
+    check(rules(b) == doc, "the document comes back as it was")
+    b.api("PUT", "rules", old)
+    check(rules(b) == doc, "and can be stored again")
+    refused(b, "PUT", "rules", dict(old, rules=[]), "changed")
+    check(rules(b) == doc, "but not over what somebody else has stored since")
+    b.ask("flip 1a01 1")
+    soon("a linked switch follows", lambda: powers(b, 0x1A07)[1] == 1)
+    b.ask("flip 1a07 2")
+    soon("and the other way round", lambda: powers(b, 0x1A01)[0] == 0)
+    time.sleep(1.5)
+    check(powers(b, 0x1A01)[0] == 0 and powers(b, 0x1A07)[1] == 0, "and it stays so")
+    for _ in range(9):
+        b.ask("flip 1a01 1")
+        time.sleep(0.05)
+    soon("pressed fast, both end the same", lambda: powers(b, 0x1A01)[0] == 1 and powers(b, 0x1A07)[1] == 1)
+    time.sleep(1.5)
+    check(powers(b, 0x1A01)[0] == 1 and powers(b, 0x1A07)[1] == 1, "without going round")
+    b.ask("flip 1a07 2")
+    soon("and off again", lambda: powers(b, 0x1A01)[0] == 0)
+    b.ask("press 2b01 1 single")
+    soon("a remote switches the lamp", lambda: powers(b, 0x1A08) == [1])
+    n = len(m.messages)
+    b.ask("set 2b05 zone 1")
+    check(m.wait("home/door", lambda p: p == "open Door", n), "a contact sends a message")
+    m.publish("cmnd/gw/Event", "bell=7")
+    soon("an event calls an address", lambda: "/hook?v=7" in web.paths)
+    # Nested deeper than any stack: refused, by the page's server and by MQTT's.
+    for deep in ("[" * 900, '{"a":' * 700):
+        refused(b, "PUT", "lang", deep, "bad_request")
+        m.publish("cmnd/gw/ZbSend", deep)
+    m.publish("cmnd/gw/Event", "bell=endless")
+    m.publish("cmnd/gw/Event", "bell=8")
+    soon("one that never comes to its end is left, and the next is called", lambda: "closed" in web.paths and "/hook?v=8" in web.paths, 30)
+    status = b.api("GET", "rules/status")
+    check(status["r1"]["count"] == 1 and "loop" not in status["r1"], "the status counts", status)
+    bad = json.loads(json.dumps(doc))
+    bad["rules"][0]["do"][0]["cmd"] = ""
+    refused(b, "PUT", "rules", bad, refusal(b, bad))
+    check(rules(b) == doc, "a refused document changes nothing")
+    return doc
+
+
+def rules(b):
+    """The triggers, without the number that says which they are."""
+    doc = b.api("GET", "rules")
+    check(isinstance(doc.pop("rev", None), int), "the triggers say which they are")
+    return doc
+
+
+def refusal(b, doc):
+    try:
+        b.api("PUT", "rules", doc)
+    except ApiError as e:
+        check(e.body.get("where"), "it says where", e.body)
+        return e.body["error"]
+    return None
+
+
+def groups(b):
+    doc = {"groups": [{"id": 7, "name": "Upstairs", "members": [{"dev": ieee(0x1A04), "ep": 1}, {"dev": ieee(0x1A0A), "ep": 3}]}]}
+    b.api("PUT", "groups", doc)
+    time.sleep(1.0)
+    before = powers(b, 0x1A08)
+    m.publish("cmnd/gw/ZbSend", '{"Group":7,"Send":{"Power":1}}')
+    soon("the group's members are on", lambda: powers(b, 0x1A04) == [1] and powers(b, 0x1A0A) == [0, 0, 1, 0])
+    check(powers(b, 0x1A08) == before, "a lamp outside the group is not")
+    b.api("POST", "groups/command", {"id": 7, "cmd": "Power", "v": [0]})
+    soon("the page switches the whole group", lambda: powers(b, 0x1A04) == [0] and powers(b, 0x1A0A) == [0, 0, 0, 0])
+    refused(b, "POST", "groups/command", {"id": 8, "cmd": "Power", "v": [0]}, "group")
+    refused(b, "POST", "groups/command", {"id": 7, "cmd": "Fly"}, "unknown_command")
+    refused(b, "PUT", "groups", {"groups": [{"id": 0}]}, "group")
+
+
+def the_map(b):
+    b.api("POST", "map/scan", {})
+    got, some = {}, []
+    # What the page draws meanwhile: only ever more.
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        now = b.api("GET", "map?live=1")
+        if not now["running"]:
+            break
+        some.append({(x[0], x[1]) for x in now["links"]} if now["live"] else set())
+        time.sleep(0.05)
+    check(len({len(s) for s in some}) > 3 and all(a <= z for a, z in zip(some, some[1:])), "link by link while it asks", [len(s) for s in some])
+
+    def ready():
+        nonlocal got
+        got = b.api("GET", "map")
+        return got["at"] and not got["running"]
+    soon("the map is done", ready, 30)
+    links = {(x[0], x[1]) for x in got["links"]}
+    check(some and some[-1] <= links, "and all of them are there in the end", some and some[-1] - links)
+    check((0x1A03, 0x1A05) in links and (0x1A05, 0x2B03) in links and len(links) > 30, "links", len(links))
+    check(not got["silent"] and got["asked"] == 10, "every router answered", got["asked"], got["silent"])
+
+
+def settings(b, m):
+    """What can be set on Tuya's devices: asked of the device, and shown as it says it."""
+    hall, plug = "devices/" + ieee(0x1A01), "devices/" + ieee(0x1A03)
+    d = b.devices()
+    check(d[ieee(0x1A01)].get("settings") and "settings" not in d[ieee(0x2B03)] and "settings" not in d[ieee(0x1A09)],
+          "worth asking are Tuya's that are awake")
+    check("tuya" in b.api("GET", "info")["features"], "the page is told")
+    check(b.api("GET", hall + "/settings") == {"items": [], "state": "none"}, "nothing before it is asked")
+    refused(b, "PUT", hall + "/settings", {"key": "backlight", "value": 0}, "no_setting")
+    refused(b, "POST", "devices/" + ieee(0x2B03) + "/settings", None, "not_supported")
+    refused(b, "POST", "devices/0000000000000001/settings", None, "no_device")
+
+    def now(dev):
+        o = b.api("GET", dev + "/settings")
+        return o["state"], {(x["key"], x.get("ep", 0)): (x.get("value"), x.get("busy", False), x.get("refused", False)) for x in o["items"]}
+
+    b.api("POST", hall + "/settings")
+    want = {("backlight", 0): (1, False, False), ("led", 0): (0, False, False), ("start", 0): (2, False, False)}
+    soon("it says what it has", lambda: now(hall) == ("ready", want), 15)
+    first = int(b.ask("asked 1A01"))
+    # What there is is kept for all of its kind: only the three are asked for.
+    like = "devices/" + ieee(0x1A07)
+    time.sleep(2)
+    b.ask("asked 1A07")
+    b.api("POST", like + "/settings")
+    check(now(like)[0] == "ready" and set(now(like)[1]) == set(want), "one like it has them at once", now(like))
+    soon("and says how each is", lambda: now(like) == ("ready", want), 15)
+    time.sleep(1)
+    second = int(b.ask("asked 1A07"))
+    check(first > 3 and second == 3, "it was asked for nothing else", first, second)
+    b.api("POST", like + "/settings", {"anew": True})
+    check(now(like)[0] == "asking", "asked anew, it is asked for all")
+    soon("and has them again", lambda: now(like) == ("ready", want), 15)
+    check(int(b.ask("asked 1A07")) == first, "as the first was")
+    b.api("POST", hall + "/settings")
+    soon("the first again", lambda: now(hall) == ("ready", want), 15)
+    refused(b, "PUT", hall + "/settings", {"key": "backlight", "value": 2}, "value")
+    refused(b, "PUT", hall + "/settings", {"key": "backlight"}, "bad_request")
+    b.api("PUT", hall + "/settings", {"key": "backlight", "value": 0})
+    b.api("PUT", hall + "/settings", {"key": "led", "value": 2})
+    want[("backlight", 0)], want[("led", 0)] = (0, False, False), (2, False, False)
+    soon("both are set and confirmed", lambda: now(hall) == ("ready", want), 15)
+    check(b.ask("own 1A01").split() == ["5000=0", "8001=2", "8002=2"], "and so in the switch", b.ask("own 1A01"))
+    b.api("POST", plug + "/settings")
+    soon("a plug has a lock", lambda: now(plug) == ("ready", {("lock", 0): (0, False, False)}), 15)
+    check(now(hall)[0] == "none", "one device at a time")
+    power = value(b, 0x1A03, "Power")
+    b.api("PUT", plug + "/settings", {"key": "lock", "value": 1})
+    soon("it takes no other value, and that is said", lambda: now(plug) == ("ready", {("lock", 0): (0, False, True)}), 15)
+    check(value(b, 0x1A03, "Power") == power, "the lock isn't its switch")
+
+
+def device_firmware(b):
+    """A device fetches new firmware from the bridge, block by block."""
+    dev, body = "devices/" + ieee(0x1A09) + "/firmware", os.urandom(3000)
+
+    def image(kind=0x0205, version=0x1006):
+        part = struct.pack("<HI", 0, len(body)) + body
+        return struct.pack("<IHHHHHIH32sI", 0x0BEEF11E, 0x0100, 56, 0, 0x1286, kind, version, 2, b"made up", 56 + len(part)) + part
+
+    state = lambda: b.api("GET", dev)["state"]
+    d = b.devices()
+    check(d[ieee(0x1A09)].get("firmware") and "firmware" not in d[ieee(0x1A02)], "one of them can fetch new firmware")
+    check("device_updates" in b.api("GET", "info")["features"], "the page is told so")
+    refused(b, "PUT", dev, image(), "ask_first")
+    refused(b, "POST", "devices/" + ieee(0x1A02) + "/firmware", None, "not_supported")
+    b.api("POST", dev)
+    soon("it says what it runs", lambda: state() == "known", 10)
+    check(b.api("GET", dev)["version"] == 0x1005, "by its number", b.api("GET", dev))
+    refused(b, "PUT", dev, image(kind=0x0206), "other_device")
+    refused(b, "PUT", dev, image(version=0x1005), "not_newer_device")
+    refused(b, "PUT", dev, image()[:-1], "not_ota_file")
+    refused(b, "PUT", dev, b"", "bad_request")
+    refused(b, "DELETE", dev, None, "not_running")
+    b.api("PUT", dev, image())
+    soon("it fetches it", lambda: state() == "sending", 10)
+    refused(b, "PUT", dev, image(), "busy")
+    power = value(b, 0x1A06, "Power")
+    b.ask("flip 1a06 1")
+    soon("while the others go on as ever", lambda: value(b, 0x1A06, "Power") == 1 - power, 5)
+    b.ask("flip 1a06 1")
+    b.api("DELETE", dev)
+    soon("it can be stopped", lambda: b.api("GET", dev) .get("why") == "stopped", 10)
+    check(b.ask("fw 1A09").split()[0] == str(0x1005), "and stays as it was", b.ask("fw 1A09"))
+    b.api("POST", dev)
+    soon("asked once more", lambda: state() == "known", 10)
+    b.api("PUT", dev, image())
+    soon("it has all of it and runs it", lambda: state() == "done", 60)
+    total = 0
+    for x in image():
+        total = (total * 31 + x) & 0xFFFFFFFF
+    got = b.ask("fw 1A09").split()
+    check(got[:3] == [str(0x1006), str(len(image())), str(total)], "byte for byte", got)
+    check(b.api("GET", dev)["version"] == 0x1006, "and says so")
+
+
+def drivers(b):
+    text = "#Z2Tv1\n:TS0001,_TZ3000_madeup07\n0006/4001,LampState\n"
+    b.api("PUT", "drivers/made_up.zb", text)
+    d = b.api("GET", "drivers")["drivers"]
+    check(d == [{"name": "made_up.zb", "rules": 1, "devices": 1}], "a driver and the device it is for", d)
+    refused(b, "PUT", "drivers/..%2Fx.zb", text, "file_name")
+    own = b.api("GET", "drivers")["builtin"]
+    check(len(own) == 5 and {"model": "ZBMicro", "manuf": "SONOFF", "devices": 0} in own, "those the firmware brings", own)
+    b.api("PUT", "drivers/same.zb", "#Z2Tv1\r\n# one that is built in\r\n:ZBMicro,SONOFF\r\nFC11/0012%int16,RFTurboValue,manuf:1286\r\n")
+    d = [x for x in b.api("GET", "drivers")["drivers"] if x["name"] == "same.zb"]
+    check(d and d[0].get("builtin") == "same", "and a file that says the same", d)
+    b.api("PUT", "drivers/same.zb", "#Z2Tv1\n:ZBMicro,\nFC11/0012,Turbo\n")
+    d = [x for x in b.api("GET", "drivers")["drivers"] if x["name"] == "same.zb"]
+    check(d and d[0].get("builtin") == "other", "or something else", d)
+    b.api("DELETE", "drivers/same.zb")
+    try:
+        b.api("PUT", "drivers/bad.zb", "not a driver")
+        check(False, "a bad driver is refused")
+    except ApiError as e:
+        check(e.body.get("line") is not None and e.status == 400, "it says in which line", e.body)
+
+
+def capitals(b):
+    """The bridge's name stays as it was typed."""
+    was = b.api("GET", "network")["hostname"]
+    b.api("PUT", "network", {"hostname": "Nami-Hall"})
+    now = b.api("GET", "network")["hostname"], b.api("GET", "info")["hostname"]
+    check(now == ("Nami-Hall", "Nami-Hall.local"), "a name with capitals", now)
+    b.api("PUT", "network", {"hostname": "nami-hall"})
+    check(b.api("GET", "info")["hostname"] == "nami-hall.local", "and only those changed")
+    r = b.api("GET", "reach")
+    check(r == {"via": "home", "product": "NamiBridge32", "name": "nami-hall", "version": b.api("GET", "info")["version"]},
+          "a page that looks for bridges is told this one's name, and nothing else", r)
+    refused(b, "PUT", "network", {"hostname": "nami_hall"}, "bad_hostname")
+    b.api("PUT", "network", {"hostname": None})
+    check(b.api("GET", "network")["hostname"] == was, "the default one again")
+
+
+class Tasmota:
+    """The old bridge, as far as its names are read."""
+
+    def __init__(self):
+        import http.server
+        import threading
+        import urllib.parse
+        asked = self.asked = []
+        old = [("0x5A01", ieee(0x1A01), "Old hall", {"1": "Old hall lamp", "2": "Old porch lamp"}), ("0x5A02", ieee(0x1A02), "#舊客廳", {"2": "舊壁燈"}),
+               ("0x5A03", "FADEC000A55AFFFF", "Not here", {})]
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                q = urllib.parse.parse_qs(self.path.partition("?")[2])
+                cmd = q["cmnd"][0]
+                asked.append(cmd)
+                if q.get("password") != ["p&w"]:
+                    status, out = 401, {"WARNING": "Need user=<username>&password=<password>"}
+                elif cmd == "ZbStatus1":
+                    status, out = 200, {"ZbStatus1": [{"Device": o[0], "Name": o[2]} for o in old]}
+                else:
+                    o = next(o for o in old if "ZbStatus3 " + o[0] == cmd)
+                    status, out = 200, {"ZbStatus3": [{"Device": o[0], "Name": o[2], "Names": o[3], "IEEEAddr": "0x" + o[1], "Power": 1}]}
+                    if not o[3]:
+                        del out["ZbStatus3"][0]["Names"]
+                body = json.dumps(out, ensure_ascii=False).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = s.server_port
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+
+
+def old_names(b):
+    t = Tasmota()
+
+    def read(pw):
+        b.api("POST", "zigbee/names", {"host": f"{HOST}:{t.port}", "password": pw})
+        soon("the names are read", lambda: not b.api("GET", "zigbee/names")["running"], 20)
+        return b.api("GET", "zigbee/names")
+
+    refused(b, "POST", "zigbee/names", {"host": "a b/c"}, "host")
+    check(read("no")["error"] == "password", "a wrong password is said")
+    b.api("PATCH", "devices/" + ieee(0x1A01), {"name": "Mine", "eps": {}})
+    r = read("p&w")
+    check(r["error"] is None and r["waiting"] == 1 and r["total"] == 3, "one name waits for a device that isn't here", r)
+    check(b.api("GET", "zigbee/names?list=1")["names"] == ["Not here"], "and which one is listed")
+    check(set(t.asked) == {"ZbStatus1", "ZbStatus3 0x5A01", "ZbStatus3 0x5A02", "ZbStatus3 0x5A03"}, "nothing else was asked", t.asked)
+    d = b.devices()
+    one, two = d[ieee(0x1A01)], d[ieee(0x1A02)]
+    check(one["name"] == "Mine" and [e.get("name") for e in one["eps"]] == ["Old hall lamp", "Old porch lamp"], "a name given here stays", one["name"])
+    check(two["name"] == "#舊客廳" and two["eps"][1].get("name") == "舊壁燈", "names arrive as they were", two["name"])
+    # One removed here and read again waits until it is back.
+    b.api("DELETE", "devices/" + ieee(0x1A02))
+    check(read("p&w")["waiting"] == 2, "its name waits")
+    b.api("POST", "zigbee/permit", {"seconds": 60})
+    soon("the radio takes devices", lambda: b.ask("permit") != "0", 5)
+    b.ask("join 1a02")
+    soon("it is paired again", lambda: b.devices().get(ieee(0x1A02), {}).get("ready"), 20)
+    check(b.devices()[ieee(0x1A02)]["name"] == "#舊客廳" and b.api("GET", "zigbee/names")["waiting"] == 1, "and has its name at once")
+    b.api("DELETE", "zigbee/names")
+    check(b.api("GET", "zigbee/names?list=1") == {"running": False, "done": 3, "total": 3, "waiting": 0, "error": None, "names": []}, "names can be forgotten")
+
+
+class OldBridge:
+    """A Tasmota bridge with its radio, as far as it is read to take its place."""
+    KEY, SEED = bytes(range(0x40, 0x50)), bytes(range(0xA0, 0xB0))
+    EXT, IEEE = bytes.fromhex("0102030405060708"), "00124BFADE000001"
+    PAN, CHANNEL, COUNTER = 0x5A12, 20, 0x00123456
+
+    def __init__(self):
+        import http.server
+        import threading
+        import urllib.parse
+        old = self
+        self.asked, self.log, self.at = [], [], 41
+        self.levels = {"WebLog": 2, "MqttLog": 3, "SysLog": 0}
+        self.leaked = False                         # a reply went to another log
+        self.option66, self.zigbee, self.lost, self.mute = "OFF", True, 0, False
+        self.unheard, self.late = 0, 0              # commands it obeys without an answer; replies after a second
+        self.devices = [
+            {"Device": "0x1A01", "Name": "Old hall", "Names": {"2": "Old porch"}, "IEEEAddr": "0x" + ieee(0x1A01), "ModelId": "TS0002",
+             "Manufacturer": "_TZ3000_madeup02", "Endpoints": [1, 2, 242], "Power": 1, "LastSeenEpoch": 1790000000, "LinkQuality": 90},
+            {"Device": "0x1A02", "Name": "舊客廳", "IEEEAddr": "0x" + ieee(0x1A02), "Endpoints": [1, 2, 3]},
+            {"Device": "0x2B01", "Name": "Old remote", "IEEEAddr": "0x" + ieee(0x2B01), "Endpoints": [1, 2, 3, 4], "BatteryPercentage": 77},
+            {"Device": "0x5A09", "Name": "0x5A09", "IEEEAddr": "0x" + ieee(0x5A09), "Endpoints": [1]}]
+
+        def link(node, shift, state=2):
+            return bytes([9, 1, 0, 0, 3, 0, 0, 0]) + bytes.fromhex(ieee(node))[::-1] + bytes([state, 0, shift, 0])
+        free = bytes(8) + b"\xff" * 8 + bytes([0xFF, 0, 0, 0])
+        links = [link(0x1A01, 0), free, link(0x2B01, 5), link(0x7777, 6, 0)] + [free] * 6
+        nib = bytearray(116)
+        nib[24], nib[36:38], nib[57:65], nib[114] = self.CHANNEL, self.PAN.to_bytes(2, "little"), self.EXT[::-1], 4
+        items = {0x21: bytes(nib), 0x3A: bytes([2]) + self.KEY, 0x101: self.SEED}
+        counters = [bytes(4) + bytes(8), self.COUNTER.to_bytes(4, "little") + self.EXT[::-1]]
+
+        def reply(q):
+            if q[:4] == "211C":
+                d = items.get(int.from_bytes(bytes.fromhex(q[4:8]), "little"), b"")
+                return "611C" + bytes([0 if d else 2, len(d)]).hex().upper() + d.hex().upper()
+            table, entry = (int.from_bytes(bytes.fromhex(q[i:i + 4]), "little") for i in (6, 10))
+            rows = {4: links, 7: counters}[table]
+            d = rows[entry] if entry < len(rows) else b""
+            return "6133" + bytes([0 if d else 10, len(d)]).hex().upper() + d.hex().upper()
+
+        def command(cmd):
+            name, _, arg = cmd.partition(" ")
+            if name == "ZbConfig" and self.zigbee:
+                hexed = lambda b: "0x" + b[::-1].hex().upper()
+                return {"ZbConfig": {"Channel": self.CHANNEL, "PanID": f"0x{self.PAN:04X}", "ExtPanID": "0x" + self.EXT.hex().upper(),
+                                     "KeyL": hexed(self.KEY[:8]), "KeyH": hexed(self.KEY[8:]), "TxRadio": 20}}
+            if name == "ZbStatus0":
+                return {"ZbStatus0": {"Device": "0x0000", "IEEEAddr": "0x" + self.IEEE, "TotalDevices": len(self.devices)}}
+            if name == "ZbStatus1":
+                return {"ZbStatus1": [{"Device": d["Device"], "Name": d["Name"]} for d in self.devices]}
+            if name == "ZbStatus3":
+                return {"ZbStatus3": [next(d for d in self.devices if d["Device"] == arg)]}
+            if name == "SetOption66":
+                return {"SetOption66": self.option66}
+            if cmd == "Status 3":
+                return {"StatusLOG": {"SerialLog": 2, **self.levels, "LogHost": ""}}
+            if name in self.levels:
+                self.levels[name] = int(arg or self.levels[name])
+                return {name: self.levels[name]}
+            if name == "ZbZNPSend":
+                self.write("ZIG: ZbZNPSent " + arg)
+                self.lost += 1
+                self.leaked |= max(self.levels["MqttLog"], self.levels["SysLog"]) >= 3
+                line = 'ZIG: {"ZbZNPReceived":"%s"}' % reply(arg)
+                if self.late and self.lost % 5 == 4:
+                    self.late -= 1
+                    threading.Timer(1.1, self.write, [line]).start()
+                elif self.lost % 7 and not self.mute:   # a line is lost now and then
+                    self.write('ZIG: {"ZbZNPReceived":"4481000006000000010100"}')
+                    self.write(line)
+                return {"ZbZNPSend": "Done"}
+            return {"Command": "Unknown"}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                path, _, query = self.path.partition("?")
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+                status, body = 200, ""
+                if path == "/cs":
+                    if self.headers["Authorization"] != "Basic " + base64.b64encode(b"admin:p&w").decode():
+                        status = 401
+                    else:
+                        body = f"{old.at}}}1{old.levels['WebLog']}}}1" + "\n".join(t for i, t in old.log if i > int(q["c2"])) + "}1"
+                else:
+                    old.asked.append(q["cmnd"])
+                    if q.get("password") != "p&w":
+                        status, body = 401, '{"WARNING":"Need user=<username>&password=<password>"}'
+                    else:
+                        body = json.dumps(command(q["cmnd"]), ensure_ascii=False)
+                        if q["cmnd"].startswith("ZbZNPSend") and old.unheard and old.lost % 5 == 2:
+                            old.unheard -= 1              # it did what it was told, and nobody hears
+                            self.close_connection = True
+                            return
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body.encode())))
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def log_message(self, *a):
+                pass
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def write(self, text):
+        if self.levels["WebLog"] >= 3:
+            self.at += 1
+            self.log = self.log[-20:] + [(self.at, "15:57:21.085 " + text)]
+
+    def off(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def move(b):
+    """In place of a Tasmota bridge, without pairing anything again."""
+    t = OldBridge()
+
+    def read(pw="p&w"):
+        b.api("POST", "zigbee/move", {"host": f"{HOST}:{t.port}", "password": pw})
+        soon("the old bridge is read", lambda: b.api("GET", "zigbee/move")["state"] != "reading", 60)
+        return b.api("GET", "zigbee/move")
+
+    check("move" in b.api("GET", "info")["features"], "the page is told that it can")
+    refused(b, "POST", "zigbee/move", {"host": "a b/c"}, "host")
+    refused(b, "PUT", "zigbee/move", {"replace": True}, "not_read")
+    r = read("no")
+    check(r["error"] == "password" and r["state"] == "none", "a wrong password is said", r)
+    t.zigbee = False
+    check(read()["error"] == "no_zigbee", "a Tasmota without Zigbee")
+    t.zigbee, t.option66 = True, "ON"
+    r = read()
+    check(r["error"] == "option66" and not any(a.startswith("ZbZNPSend") for a in t.asked), "its keys aren't sent to its MQTT server", r)
+    t.option66, t.mute = "OFF", True
+    r = read()
+    check(r["error"] == "no_reply" and r["state"] == "none" and t.levels == {"WebLog": 2, "MqttLog": 3, "SysLog": 0}, "a radio whose replies don't come isn't one without keys", r)
+    t.mute, t.unheard, t.late, t.leaked = False, 3, 2, False
+    t.asked.clear()
+    r = read()
+    check(r["error"] is None and r["state"] == "ready" and (r["devices"], r["links"], r["channel"], r["own"]) == (4, 2, 20, 16), "what waits", r)
+    check(t.levels == {"WebLog": 2, "MqttLog": 3, "SysLog": 0} and not t.leaked, "its logs are as they were, and only one had keys", t.levels)
+    check(t.unheard == t.late == 0, "with answers that were lost and replies that came late", (t.unheard, t.late))
+    time.sleep(1)
+    links = set(re.findall(rb'\{"ieee":"([0-9A-F]{16})","rx":\d+,"tx":\d+,"key":"([0-9A-F]{32})"\}', b.flash.read_bytes()))
+    check({i.decode() for i, _ in links} == {ieee(0x1A01), ieee(0x2B01)} and len(links) == 2, "each key is its own device's", links)
+    allowed = re.compile(r"(ZbConfig|ZbStatus[013]( 0x[0-9A-F]{4})?|SetOption66|Status 3|WebLog [23]|MqttLog [23]|ZbZNPSend 21(1C|33)[0-9A-F]+)$")
+    check(all(allowed.match(a) for a in t.asked), "it was only read", [a for a in t.asked if not allowed.match(a)])
+
+    # It waits through a restart.
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.online()
+    check(b.api("GET", "zigbee/move")["state"] == "ready", "what was read waits")
+    b.api("PATCH", "devices/" + ieee(0x1A03), {"name": "Ours", "eps": {}})
+    refused(b, "PUT", "zigbee/move", {}, "has_devices")
+    check(len(b.devices()) == 16, "nothing has changed yet")
+    # Whether the old one is unplugged the page asks the person: nobody asks it.
+    t.asked.clear()
+    start = time.monotonic()
+    b.restarted(lambda: b.api("PUT", "zigbee/move", {"replace": True}))
+    b.online()
+    check(t.asked == [] and "after" not in b.api("GET", "zigbee"), "the old bridge isn't asked whether it is off", (t.asked, time.monotonic() - start))
+    t.off()
+    net = {}
+
+    def told():
+        try:
+            net.update(b.api("GET", "zigbee/network"))
+        except ApiError:
+            pass
+        return net.get("pan") == t.PAN
+    soon("the old network runs here", told, 15)
+    check((net["channel"], net["key"], net["ext_pan"], net["key_seq"], net["update"]) ==
+          (t.CHANNEL, t.KEY.hex().upper(), t.EXT[::-1].hex().upper(), 2, 4), "with its key", {k: v for k, v in net.items()})
+    counter = json.loads(b.ask("net"))["counter"]
+    check(t.COUNTER + 1000000 <= counter < t.COUNTER + 3000000, "its counter goes on", counter)
+    d = b.devices()
+    came = {ieee(n) for n in (0x1A01, 0x1A02, 0x2B01, 0x5A09)}
+    # One that happens to say something is asked who it is, and is new then.
+    check(came <= set(d) and not any(x.get("name") for i, x in d.items() if i not in came), "its devices are here, and none of before", list(d))
+    hall = d[ieee(0x1A01)]
+    check(hall["name"] == "Old hall" and [e.get("name") for e in hall["eps"]][:2] == [None, "Old porch"], "with their names", hall)
+    check(d[ieee(0x1A02)]["name"] == "舊客廳" and d[ieee(0x2B01)]["battery"] == 77, "and what was known of them")
+    soon("those that are awake tell the rest", lambda: all(b.devices()[ieee(n)]["ready"] for n in (0x1A01, 0x1A02)), 60)
+    check(b.ask("permit") == "0", "nothing was paired")
+    b.api("POST", "devices/" + ieee(0x1A01) + "/command", {"ep": 2, "cmd": "Power", "v": [1]})
+    soon("a command works", lambda: powers(b, 0x1A01)[1] == 1)
+    b.ask("flip 1a02 3")
+    soon("a switch on the wall as well", lambda: value(b, 0x1A02, "Power", 3) == 1)
+    check(b.api("GET", "zigbee/move")["state"] == "none", "nothing waits any more")
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.online()
+    now = b.devices()
+    check(set(d) <= set(now) and now[ieee(0x1A01)]["name"] == "Old hall" and b.api("GET", "zigbee/network")["pan"] == t.PAN, "all of it stays", list(now))
+    log = b.console()
+    check(not any(k.hex().upper() in log.upper() for k in (t.KEY, t.KEY[:8], t.KEY[:8][::-1], t.SEED)), "no key is in the log")
+
+
+OLD_SCRIPTS = {"autoexec.be": "load('rules.be')\n# load('left_out.be')\n",
+               "left_out.be": "tasmota.add_rule('ZbReceived#Old hall#Power', def () zbsend_switch('Old porch', 0) end)\n",
+               "rules.be": '''import webclient
+def zbsend_switch(name, value)
+  tasmota.cmd(string.format('ZbSend {"Device":"%s","Send":{"Power":%i}}', name, value))
+end
+tasmota.add_rule("ZbReceived#Old hall#Power", def (value) zbsend_switch("Old porch", value) end)
+tasmota.add_rule("Odd#Thing", def () zbsend_switch("Old porch", 0) end)
+'''}
+
+
+def ahead(b):
+    """Everything in its place while the old bridge still runs the home."""
+    t = OldBridge()
+    t.devices.append({"Device": "0x2B05", "Name": "Old door", "IEEEAddr": "0x" + ieee(0x2B05), "Endpoints": [1], "Config": ["~01.1", "A01.2"],
+                      "ZoneStatus": 0, "BatteryPercentage": 31})
+    host = f"{HOST}:{t.port}"
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": False}))
+    b.api("POST", "zigbee/move", {"host": host, "password": "p&w"})
+    soon("the old bridge is read", lambda: b.api("GET", "zigbee/move")["state"] != "reading", 60)
+    r = b.api("GET", "zigbee/move")
+    check(r["state"] == "ready" and (r["devices"], r["links"], r["own"]) == (5, 2, 16), "what waits", r)
+    refused(b, "PUT", "zigbee/move", {}, "has_devices")
+
+    def take():
+        r = b.api("PUT", "zigbee/move", {"replace": True})
+        refused(b, "PUT", "zigbee", {"on": True}, "changed")     # before the restart, too
+        return r
+    b.restarted(take)
+    z, d = b.api("GET", "zigbee"), b.devices()
+    check((z["on"], z["state"], z["devices"], z["after"]) == (False, "disabled", 5, host), "taken over, and still off", z)
+    check({ieee(n) for n in (0x1A01, 0x1A02, 0x2B01, 0x2B05, 0x5A09)} == set(d) and d[ieee(0x2B05)]["zone"] == 21 and d[ieee(0x1A02)]["name"] == "舊客廳", "its devices are listed", list(d))
+    check(b.api("GET", "zigbee/move")["state"] == "none", "nothing waits any more")
+    # Only who says which old bridge is unplugged can switch it on.
+    refused(b, "PUT", "zigbee", {"on": True}, "changed")
+    refused(b, "PUT", "zigbee", {"on": True, "after": "192.0.2.99"}, "changed")
+    # Read anew later, since a name has changed there: nothing to pair again.
+    t.devices[0]["Name"] = "Old hall, new name"
+    b.api("POST", "zigbee/move", {"host": host, "password": "p&w"})
+    soon("the old bridge is read again", lambda: b.api("GET", "zigbee/move")["state"] != "reading", 60)
+    r = b.api("GET", "zigbee/move")
+    check(r["state"] == "ready" and r["same"] and r["own"] == 5, "it is known to be the same network", r)
+    b.restarted(lambda: b.api("PUT", "zigbee/move", {"replace": True}))
+    z, d = b.api("GET", "zigbee"), b.devices()
+    check(not z["on"] and z["after"] == host and len(d) == 5 and d[ieee(0x1A01)]["name"] == "Old hall, new name", "the new list is here, and it is still off", (z, d))
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    z = b.api("GET", "zigbee")
+    check(not z["on"] and z["after"] == host and len(b.devices()) == 5, "nor after a restart", z)
+    t.off()
+    # Which groups its devices are in, only they know. They come without
+    # endpoints and are asked for those first.
+    b.ask("group 1a01 1 44")
+    for n in ("2b01", "2b05"):
+        b.ask(f"deaf {n} 1")
+    check(not any(e.get("in") for d in b.devices().values() for e in d["eps"]) and b.api("GET", "groups")["groups"] == [], "nothing is known of that yet")
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": True, "after": host}))
+    b.online()
+    soon("the old network runs here", lambda: b.api("GET", "zigbee/network")["key"] == t.KEY.hex().upper(), 30)
+    z = b.api("GET", "zigbee")
+    check(z["on"] and z["state"] == "online" and "after" not in z, "and nobody is waited for", z)
+    soon("its devices answer", lambda: b.devices()[ieee(0x1A01)]["ready"], 60)
+    b.api("POST", "devices/" + ieee(0x1A01) + "/command", {"ep": 1, "cmd": "Power", "v": [1]})
+    soon("and do what they are told", lambda: powers(b, 0x1A01)[0] == 1, 15)
+    soon("and tell their groups", lambda: [(g["id"], g["members"]) for g in b.api("GET", "groups")["groups"]] == [(44, [{"dev": ieee(0x1A01), "ep": 1}])], 120)
+    # Some with a battery never tell what they are. What they send counts all the same.
+    does = lambda ep: [{"a": "set", "dev": ieee(0x1A02), "ep": ep, "cmd": "Power", "v": [1]}]
+    b.api("PUT", "rules", {"rules": [{"id": "a1", "name": "Remote", "on": True, "when": [{"t": "press", "dev": ieee(0x2B01), "ep": 2, "press": "single"}], "do": does(1)},
+                                     {"id": "a2", "name": "Door", "on": True, "when": [{"t": "value", "dev": ieee(0x2B05), "attr": "Contact", "op": "=", "v": 1}], "do": does(2)}]})
+    b.ask("press 2b01 2 single")
+    soon("a remote that never answers still does its work", lambda: powers(b, 0x1A02)[0] == 1, 15)
+    b.ask("set 2b05 zone 1")
+    soon("so does a door", lambda: powers(b, 0x1A02)[1] == 1, 15)
+    d = b.devices()
+    check(value(b, 0x2B05, "Contact") == 1 and not any(d[ieee(n)]["ready"] or d[ieee(n)]["eps"][0].get("in") for n in (0x2B01, 0x2B05)), "though neither has told what it is", [d[ieee(n)] for n in (0x2B01, 0x2B05)])
+    soon("they aren't asked for ever", lambda: all(b.devices()[ieee(n)]["asleep"] for n in (0x2B01, 0x2B05)), 60)
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": False}))
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": True}))
+    b.online()
+    check(b.api("GET", "zigbee/network")["key"] == t.KEY.hex().upper(), "off and on as always")
+
+
+def backup(b):
+    """The same from the files of tools/tasmota_backup.py, for a board that was
+    the old bridge itself: its address is ours, and nobody else is there."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    import tasmota_backup
+    import tasmota_convert
+    tasmota_backup.say = lambda text: None
+    t = OldBridge()
+    t.unheard, t.late = 2, 1
+    zigbee, devices, links = tasmota_backup.read_zigbee(tasmota_backup.Tasmota(f"127.0.0.1:{t.port}", "p&w"))
+    check((devices, links) == (4, 2) and t.levels == {"WebLog": 2, "MqttLog": 3, "SysLog": 0} and not t.leaked, "the tool reads what the bridge would", (devices, links, t.levels))
+    t.off()
+    out = b.work / "old"
+    (out / "files").mkdir(parents=True)
+    for name, text in OLD_SCRIPTS.items():
+        (out / "files" / name).write_text(text)
+    (out / "files" / "made_up.zb").write_text("#Z2Tv1\n# made up\n:TS0002*\n")
+    (out / "config.dmp").write_bytes(bytes(4096))
+    (out / "zigbee.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in zigbee))
+    own = "10.0.2.15"
+    (out / "commands.json").write_text(json.dumps({"Status 0": {"StatusNET": {"IPAddress": own, "Hostname": "old-bridge"}, "StatusFWR": {"Version": "13.0.0.1"}}}))
+    lines, _ = tasmota_convert.convert(out)
+    rules = next(x["body"] for x in lines if x.get("put") == "rules")
+    check([r["when"][0]["dev"] for r in rules["rules"]] == [ieee(0x1A01)] and [x["text"][:29] for x in lines if "note" in x] == ['tasmota.add_rule("Odd#Thing",'],
+          "its rule is a trigger, and what isn't is told", (rules, [x for x in lines if "note" in x]))
+    rules["rules"][0]["do"][0]["ep"] == 2 or check(False, "for the endpoint of that name", rules)
+    text = [json.dumps(x, ensure_ascii=False) for x in lines if "cmd" in x or "namibridge32" in x]
+
+    def send(some):
+        b.api("POST", "zigbee/move/file", ("\n".join(some) + "\n").encode())
+        soon("the file is read", lambda: b.api("GET", "zigbee/move")["state"] != "reading", 60)
+        return b.api("GET", "zigbee/move")
+    refused(b, "POST", "zigbee/move/file", b"something else\n", "bad_file")
+    refused(b, "POST", "zigbee/move/file", b'{"type":"namibridge32-zigbee"}\n', "bad_file")
+    r = send([x for x in text if "0x1A02" not in x or "ZbStatus3" not in x])
+    check(r["error"] == "bad_file" and r["state"] == "none", "a file that lacks a device", r)
+
+    # Made ready with Zigbee off, beside an old bridge that still runs: read,
+    # but never taken over before Zigbee is on. Here without its radio's part.
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": False}))
+    r = send([x for x in text if "ZbZNPSend" not in x])
+    check(r["state"] == "ready" and (r["devices"], r["links"], r["channel"]) == (4, 0, 20), "a file without keys, while Zigbee is off", r)
+    check(b.api("GET", "zigbee")["state"] == "disabled" and len(b.devices()) == 16 and r["own"] == 16, "nothing has changed yet", r)
+    # Neither has it to be heard: its place is taken, and it is named before
+    # Zigbee is switched on.
+    r = send([x.replace(own, f"{HOST}:{t.port}") for x in text])
+    check(r["host"] == f"{HOST}:{t.port}" and not r["here"], "the file of a bridge that is off", r)
+    check("after" not in b.api("GET", "zigbee") and len(b.devices()) == 16, "and nothing has changed")
+    send([x for x in text if "ZbZNPSend" not in x])
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": True}))
+    b.online()
+    r = b.api("GET", "zigbee/move")
+    check(r["state"] == "ready" and not r["same"] and b.api("GET", "zigbee/network")["key"] != t.KEY.hex().upper(), "it waits, and our own network is back", r)
+
+    r = send(text)
+    check(r["state"] == "ready" and (r["devices"], r["links"], r["channel"], r["file"], r["here"], r["same"]) == (4, 2, 20, True, True, False), "what waits", r)
+    keys = set(re.findall(rb'\{"ieee":"([0-9A-F]{16})","rx":\d+,"tx":\d+,"key":"([0-9A-F]{32})"\}', b.flash.read_bytes()))
+    check({i.decode() for i, _ in keys} == {ieee(0x1A01), ieee(0x2B01)}, "with each device's own key", keys)
+    b.api("PUT", "rules", rules)
+    refused(b, "PUT", "zigbee/move", {}, "has_devices")
+    start = time.monotonic()
+    b.restarted(lambda: b.api("PUT", "zigbee/move", {"replace": True}))
+    check(time.monotonic() - start < 25, "it doesn't ask itself whether the old one is off", time.monotonic() - start)
+    b.online()
+    soon("the old network runs here", lambda: b.api("GET", "zigbee/network")["key"] == t.KEY.hex().upper(), 15)
+    d = b.devices()
+    check({ieee(n) for n in (0x1A01, 0x1A02, 0x2B01, 0x5A09)} <= set(d) and d[ieee(0x1A02)]["name"] == "舊客廳", "its devices are here", list(d))
+    soon("those that are awake tell the rest", lambda: b.devices()[ieee(0x1A01)]["ready"], 60)
+    b.ask("flip 1a01 1")
+    soon("and the old rule works", lambda: powers(b, 0x1A01)[1] == powers(b, 0x1A01)[0] == 1, 15)
+    n = b.api("GET", "rules/status")
+    b.ask("flip 1a01 2")
+    soon("the second key is on its own", lambda: powers(b, 0x1A01)[1] == 0)
+    time.sleep(1)
+    check(b.api("GET", "rules/status") == n and powers(b, 0x1A01)[:2] == [1, 0], "and doesn't set off what listens to the first", (n, b.api("GET", "rules/status"), powers(b, 0x1A01)))
+    r = send(text)
+    check(r["state"] == "ready" and r["same"] and r["own"] >= 4, "once more, it is the network it has", r)
+    b.api("DELETE", "zigbee/move")
+    # What was read and never used goes with everything else: it has a key.
+    check(send(text)["state"] == "ready", "read again")
+    b.restarted(lambda: b.api("POST", "factory-reset", {"bridge_id": b.api("GET", "info")["bridge_id"]}))
+    b.set_up()
+    check(b.api("GET", "zigbee/move")["state"] == "none", "nothing of it after a factory reset", b.api("GET", "zigbee/move"))
+    log = b.console()
+    check(not any(k.hex().upper() in log.upper() for k in (t.KEY, t.KEY[:8], t.KEY[:8][::-1], t.SEED)), "no key is in the log")
+
+
+def sensors(b):
+    """Bluetooth: what is heard, kept, sent on, and acted upon."""
+    THERMO, DOOR, BUTTON, LOCKED = "A4C138005A01", "A4C138005A02", "A4C138005A03", "A4C138005A04"
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw", "user": "u", "password": "p"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT connects")
+    b.api("PATCH", "devices/" + ieee(0x1A01), {"name": "Hall switch", "eps": {}})
+    r = b.api("GET", "bluetooth")
+    check(r == {"on": True, "state": "on", "one_radio": False, "lamp_left": 0, "around": 0, "heard": []}, "it listens", r)
+    c = http.client.HTTPConnection("127.0.0.1", b.port, timeout=10)
+    c.request("GET", "/api/info", headers={"Host": GUEST})
+    a = c.getresponse()
+    check(a.getheader("X-Nami-Version") == json.load(a)["version"], "each answer says the version", a.getheaders())
+    c.close()
+
+    def heard():
+        return {x["id"][4:]: x for x in b.api("GET", "bluetooth")["heard"]}
+    b.advertise(THERMO, "D2FC40000102C40903BF13", -50)      # packet 1: 25.00 °C, 50.55 %
+    b.advertise(LOCKED, "95FE58585B0510045A0038C1A41122334455667788", -70)
+    b.advertise("A4C138005A09", "0F180102")                 # not a sensor
+    soon("both are heard", lambda: len(heard()) == 2)
+    t = heard()[THERMO]
+    check(t["values"] == {"Temperature": 25, "Humidity": 50.55}, "with their readings", t)
+    check(list(heard()) == [THERMO, LOCKED] and heard()[LOCKED]["encrypted"], "the closest first")
+    refused(b, "POST", "bluetooth/keep", {"id": "0000" + LOCKED}, "encrypted")
+    refused(b, "POST", "bluetooth/keep", {"id": "0000A4C138005A77"}, "no_device")
+
+    b.api("POST", "bluetooth/keep", {"id": "0000" + THERMO})
+    d = b.devices()["0000" + THERMO]
+    check(d["ble"] and d["ready"] and d["name"] == "BTHome 5A01" and "node" not in d and d["eps"][0]["in"] == [1026, 1029], "kept as a device", d)
+    check(d["eps"][0]["values"]["Temperature"] == 25 and THERMO not in heard(), "with what it said")
+    check(d["rssi"] == -50 and d["lqi"] == 183 and d["seen"] > 1.7e9 and d["type"] == "end" and d["model"] == "BTHome",
+          "with what the page shows of a sensor", d)
+    # What else is there, from when somebody asks. Sensors are not in it,
+    # those kept, those that aren't, and what they say beside their readings.
+    TV, PHONE, SCALE = "C05A00000001", "5A5A00000002", "C05A00000003"
+
+    def around():
+        return {x["mac"].replace(":", ""): x for x in b.api("GET", "bluetooth/around")["devices"]}
+    b.advertise(TV, "75000102", kind=0xFF)
+    check(around() == {}, "nothing is gathered before somebody asks")
+    b.advertise(TV, "75000102", -58, kind=0xFF)
+    b.advertise(TV, "4465" + "6E", -58, kind=0x09)          # its name comes apart from the rest
+    b.advertise(PHONE, "4C001005", -48, kind=0xFF)
+    b.advertise(SCALE, "1D1822", -80)
+    b.advertise(LOCKED, "95FE30585B050101", -70)            # an encrypted sensor that only says it is there
+    b.advertise(THERMO, "4142", kind=0x09)
+    soon("the others are listed", lambda: len(around()) == 3)
+    l = around()
+    check(l[TV] == {"mac": "C0:5A:00:00:00:01", "fixed": True, "name": "Den", "model": "", "company": 0x75, "service": 0, "product": 0, "rssi": -58},
+          "by name and maker", l)
+    check(l[PHONE]["company"] == 0x4C and not l[PHONE]["fixed"] and l[SCALE]["service"] == 0x181D and l[SCALE]["rssi"] == -80, "and what else they say", l)
+    b.advertise("A4C138005A44", "95FE30585B050101", -66)
+    soon("a silent sensor by its model", lambda: around().get("A4C138005A44", {}).get("model") == "LYWSD03MMC")
+    for i in range(60):
+        b.advertise("C05A000001%02X" % i, "4C0010", -90, kind=0xFF, gap=0.004)
+    b.advertise("C05A000002FF", "4C0010", -40, kind=0xFF)
+    soon("the closest have room in a crowd", lambda: "C05A000002FF" in around())
+    l = around()
+    # Of 48 places two are the sensors', which aren't shown.
+    check(len(l) == 46 and {TV, PHONE, SCALE, "A4C138005A44"} <= set(l), "and stay in it", len(l))
+
+    refused(b, "PATCH", "devices/0000" + THERMO, {"name": "hall SWITCH"}, "name_taken")
+    b.api("PATCH", "devices/0000" + THERMO, {"name": "Wine shelf"})
+    refused(b, "PATCH", "devices/" + ieee(0x1A02), {"name": "Wine shelf"}, "name_taken")
+    refused(b, "POST", "devices/0000" + THERMO + "/command", {"ep": 1, "cmd": "Power", "v": [1]}, "receive_only")
+    refused(b, "POST", "devices/0000" + THERMO + "/interview", {}, "receive_only")
+
+    # A door opens, and the hall light goes on. Its state counts at once.
+    b.advertise(DOOR, "D2FC4400011A00")
+    b.advertise(BUTTON, "D2FC4400013A003A01")
+    soon("the others are heard", lambda: {DOOR, BUTTON} <= set(heard()))
+    for x in (DOOR, BUTTON):
+        b.api("POST", "bluetooth/keep", {"id": "0000" + x})
+    b.api("PATCH", "devices/0000" + DOOR, {"name": "Shed door"})
+    b.api("PATCH", "devices/0000" + BUTTON, {"name": "Shed button"})
+    check([e["out"] for e in b.devices()["0000" + BUTTON]["eps"]] == [[6], [6]], "two buttons, two endpoints")
+    b.api("PUT", "rules", {"links": [], "rules": [
+        {"id": "d", "name": "Shed", "on": True, "when": [{"t": "value", "dev": "0000" + DOOR, "ep": 1, "attr": "Contact", "op": "=", "v": 1}],
+         "do": [{"a": "set", "dev": ieee(0x1A01), "ep": 1, "cmd": "Power", "v": [1]}]},
+        {"id": "b", "name": "Button", "on": True, "when": [{"t": "press", "dev": "0000" + BUTTON, "ep": 2, "press": "double"}],
+         "do": [{"a": "set", "dev": ieee(0x1A01), "ep": 1, "cmd": "Power", "v": [2]}]}]})
+    was = powers(b, 0x1A01)
+    b.ask("flip 1a01 1") if was[0] else None
+    n = len(m.messages)
+    b.advertise(DOOR, "D2FC4400021A01", times=4)
+    soon("the door's trigger turns the light on", lambda: powers(b, 0x1A01)[0] == 1)
+    got = m.wait("tele/gw/Shed_door/SENSOR", since=n)
+    check(got and got[1] == '{"BLEReceived":{"Shed door":{"Device":"%s","Name":"Shed door","Contact":1,"Endpoint":1,"RSSI":-60}}}' % DOOR, "its message", got)
+    got = m.wait("tele/gw/Shed_door/Contact", since=n)
+    check(got and got[1] == "1" and got[2], "and the value alone", got)
+    # One press is sent many times, and is one press.
+    b.advertise(BUTTON, "D2FC4400023A003A02", times=5)
+    soon("the button's trigger turns it off", lambda: powers(b, 0x1A01)[0] == 0)
+    time.sleep(0.5)
+    b.advertise(BUTTON, "D2FC4400033A003A01")
+    time.sleep(0.5)
+    ran = b.api("GET", "rules/status")
+    check(powers(b, 0x1A01)[0] == 0 and '"count": 1' in json.dumps(ran).replace('"count":1', '"count": 1'), "once", ran)
+
+    # A reading that drifts isn't told each time.
+    n = len(m.messages)
+    for i in range(20):
+        b.advertise(THERMO, "D2FC4000%02X02%s0903BF13" % (10 + i, "%02X" % (0xC4 + i)))
+    time.sleep(0.5)
+    told = [x for x in m.messages[n:] if x[1] == "tele/gw/Wine_shelf/SENSOR"]
+    check(len(told) <= 1, "a drifting reading is told now and then", len(told))
+
+    # Kept across a restart; the switch off stops it.
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    d = b.devices()
+    check(d["0000" + THERMO]["name"] == "Wine shelf" and len([x for x in d.values() if x.get("ble")]) == 3, "still there after a restart")
+    b.advertise(DOOR, "D2FC4400091A00", times=2, gap=0.3)
+    soon("and still heard", lambda: value_of(b, DOOR, "Contact") == 0)
+    b.api("DELETE", "devices/0000" + BUTTON)
+    check("0000" + BUTTON not in b.devices(), "one can be removed")
+    b.advertise(BUTTON, "D2FC44000B3A003A02")
+    soon("and is then a stranger again", lambda: BUTTON in heard())
+    b.api("PUT", "bluetooth", {"on": False})
+    r = b.api("GET", "bluetooth")
+    check(r == {"on": False, "state": "off", "one_radio": False, "lamp_left": 0, "around": 0, "heard": []}, "it can be turned off", r)
+
+
+def clock(b):
+    """Time zones, daylight saving, the bridge's place and its sun."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    from mock_server import sun
+    BERLIN = "<+01>-1<+02>,M3.5.0,M10.5.0/3"
+    ZONES = {"Asia/Taipei": "<+08>-8", "Europe/Berlin": BERLIN, "America/New_York": "<-05>5<-04>,M3.2.0,M11.1.0",
+             "Australia/Lord_Howe": "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0", "Asia/Kathmandu": "<+0545>-5:45",
+             "America/St_Johns": "<-0330>3:30<-0230>,M3.2.0,M11.1.0"}
+    z = b.api("GET", "timezone")
+    check(z["auto"] and "place" not in z and "sunrise" not in z, "at first it follows the browser, and has no place", z)
+    b.api("PUT", "time", {"now": int(time.time()), "tz_offset_min": 60, "tz_name": "Europe/Berlin", "tz_rule": BERLIN})
+    z = b.api("GET", "timezone")
+    check(z["name"] == "Europe/Berlin" and z["rule"] == BERLIN and abs(z["now"] - time.time()) < 5, "a browser's zone is taken", z)
+    for name, rule in ZONES.items():
+        z = b.api("PUT", "timezone", {"auto": False, "name": name, "rule": rule})
+
+        def off(at, name=name):
+            return int(datetime.datetime.fromtimestamp(at, ZoneInfo(name)).utcoffset().total_seconds() // 60)
+        at = z["now"]
+        check(z["offset_min"] == off(at) and not z["auto"], name + ": its offset", z)
+        change = next((h for h in range(at - at % 3600, at + 366 * 86400, 1800) if h > at and off(h) != off(at)), None)
+        check(z.get("change") == (change and {"at": change, "offset_min": off(change)}), name + ": when that changes next", z, change)
+    b.api("PUT", "time", {"now": int(time.time()), "tz_offset_min": 60, "tz_name": "Europe/Berlin", "tz_rule": BERLIN})
+    check(b.api("GET", "timezone")["name"] == "America/St_Johns", "one that was chosen stays")
+    # The place alone, the zone alone, and what is wrong with either.
+    b.api("PUT", "rules", {"links": [], "rules": [{"id": "s", "name": "Dusk", "on": True, "when": [{"t": "sun", "at": "sunset", "offset": 0}],
+                                                    "do": [{"a": "event", "name": "dusk"}]}]})
+    for bad, why in (({}, "bad_request"), ({"auto": 1}, "bad_request"), ({"auto": False, "rule": "x y"}, "bad_request"),
+                     ({"place": {"lat": 91, "lon": 0}}, "place"), ({"place": {"lat": 1}}, "place"), ({"place": 5}, "place")):
+        refused(b, "PUT", "timezone", bad, why)
+    z = b.api("PUT", "timezone", {"auto": False, "name": "Asia/Taipei", "rule": "<+08>-8", "place": {"lat": 25.03, "lon": 121.56}})
+    want = sun(25.03, 121.56, z["now"], 480)
+    check(abs(z["sunrise"] - want[0]) <= 1 and abs(z["sunset"] - want[1]) <= 1, "sunrise and sunset", z, want)
+    doc = b.api("GET", "rules")
+    check(doc["place"] == {"lat": 25.03, "lon": 121.56} and len(doc["rules"]) == 1, "beside the triggers, which stay", doc)
+    z = b.api("PUT", "timezone", {"place": {"lat": -89.5, "lon": 0}})
+    check(z["name"] == "Asia/Taipei" and "sunrise" not in z and z["place"]["lat"] == -89.5, "no sunrise at the pole", z)
+    b.api("PUT", "timezone", {"auto": False, "name": "Europe/Berlin", "rule": BERLIN, "place": {"lat": 52.5, "lon": 13.4}})
+    was = b.api("GET", "timezone")
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.api("PUT", "time", {"now": int(time.time()), "tz_offset_min": 480})
+    z = b.api("GET", "timezone")
+    check({k: v for k, v in z.items() if k != "now"} == {k: v for k, v in was.items() if k != "now"}, "all of it is kept over a restart", was, z)
+
+
+def mi(b):
+    """Xiaomi's Bluetooth devices that need no key, one of each kind."""
+    MOTION, SCALE, LOCK, WALL, AIR, PLANT = ("A4C138005B%02X" % i for i in range(1, 7))
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw", "user": "u", "password": "p"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT connects")
+
+    def heard():
+        return {x["id"][4:]: x for x in b.api("GET", "bluetooth")["heard"]}
+    b.advertise(MOTION, "95FE4030DD032403000101")
+    b.advertise(SCALE, "1D18821400E507040B101708")          # somebody steps on it
+    b.advertise(LOCK, "95FE40449E064C0B000921020001807C442F61")
+    b.advertise(WALL, "95FE4040FD0D01011003060000")          # all three keys at once
+    b.advertise(AIR, "CDFD880E015B0038C1A401040301160212040200020013022502")
+    b.advertise(PLANT, "50FD0E006E0134A428005B")
+    soon("all are heard", lambda: len(heard()) == 6)
+    h = heard()
+    check({k: h[k]["model"] for k in h} == {MOTION: "MUE4094RT", SCALE: "XMTZC04HM", LOCK: "ZNMS16LM", WALL: "K9B-3BTN", AIR: "CGDN1", PLANT: "HHCCJCY10"}, "by their models", h)
+    check(h[SCALE]["values"] == {} and h[WALL]["buttons"] == 3 and h[LOCK]["values"] == {"LockState": 1}, "with what they say", h)
+    check(h[AIR]["values"] == {"Temperature": 25.9, "Humidity": 53.4, "PM25": 2, "PM10": 2, "CO2": 549}, "all of the air", h[AIR])
+    for x in h:
+        b.api("POST", "bluetooth/keep", {"id": "0000" + x})
+    b.api("PATCH", "devices/0000" + SCALE, {"name": "Scale"})
+    start = time.monotonic()
+    b.advertise(MOTION, "95FE4030DD032503000101")
+    d = b.devices()
+    check([e["out"] for e in d["0000" + WALL]["eps"]] == [[6]] * 3 and d["0000" + LOCK]["zone"] == 0x8001, "keys and kinds", d["0000" + LOCK])
+    # Weighed: told at once, and not again while the scale repeats it.
+    b.advertise(PLANT, "50FD0F006E0134A428005B")
+    n = len(m.messages)
+    b.advertise(SCALE, "1D18229E43E507040B101301", times=8)
+    weighed = lambda p: '"Weight":86.55' in p  # noqa: E731
+    check(m.wait("tele/gw/Scale/SENSOR", weighed, since=n), "the weight is told", m.messages[n:])
+    b.advertise(SCALE, "1D18A29E43E507040B101301", times=3)  # steps off
+    time.sleep(0.5)
+    check(len([x for x in m.messages[n:] if x[1] == "tele/gw/Scale/SENSOR"]) == 1 and value_of(b, SCALE, "Weight") == 86.55, "once, and it stays", m.messages[n:])
+    n = len(m.messages)
+    b.advertise(LOCK, "95FE40449E064D0B000920020001807C442F61")
+    soon("the lock opens", lambda: value_of(b, LOCK, "LockState") == 2)
+    check(not re.search(r"0001807C|7C442F61|80010002", json.dumps(m.messages[n:], default=str) + json.dumps(b.devices()), re.I), "whose finger it was is told to nobody")
+    n = len(m.messages)
+    b.advertise(WALL, "95FE4040FD0D02011003050002", times=3)  # the left and the right one, twice
+    time.sleep(0.7)
+    keys = [x for x in m.messages[n:] if x[1].endswith("/SENSOR")]
+    check(len(keys) == 2 and all('"Click":"double"' in str(x) for x in keys), "two keys, pressed twice, once each", keys)
+    # One that never says that nobody is there.
+    check(value_of(b, MOTION, "Occupancy") == 1, "somebody is there")
+    time.sleep(max(0, 80 - (time.monotonic() - start)))
+    check(value_of(b, MOTION, "Occupancy") == 1, "still, after 80 seconds")
+    b.advertise(SCALE, "1D18229E43E507050B101301")            # the same weight on another day
+    check(m.wait("tele/gw/Scale/SENSOR", weighed, since=n), "the same weight again is another weighing", m.messages[n:])
+    soon("and nobody after 90", lambda: value_of(b, MOTION, "Occupancy") == 0, 20)
+    # A restart in between doesn't leave them there for good.
+    b.advertise(MOTION, "95FE4030DD032503000101")
+    soon("somebody again", lambda: value_of(b, MOTION, "Occupancy") == 1)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    check(value_of(b, MOTION, "Occupancy") == 1, "still there after a restart")
+    soon("and nobody 90 seconds later", lambda: value_of(b, MOTION, "Occupancy") == 0, 110)
+
+
+def sealed(mac, key, n, content, product=0x055B):
+    """What an encrypted sensor of Xiaomi's sends: n counts its packets."""
+    m, head, more = bytes.fromhex(mac)[::-1], product.to_bytes(2, "little") + bytes([n & 255]), (n >> 8).to_bytes(3, "little")
+    c = AESCCM(bytes.fromhex(key), tag_length=4).encrypt(m + head + more, bytes.fromhex(content), b"\x11")
+    return "95FE" + (b"\x58\x58" + head + m + c[:-4] + more + c[-4:]).hex()
+
+
+def keys(b):
+    """Encrypted sensors: a key typed in, and those of a Xiaomi account."""
+    THERMO, DOOR, SHARED, OLD, OTHER = ("A4C138005C%02X" % i for i in range(1, 6))
+    K = {x: os.urandom(16).hex() for x in (THERMO, DOOR, SHARED, OLD, OTHER)}
+    cloud = Cloud()
+    VIEW, path = "a-page-of-its-own-1", "bluetooth/keys"
+
+    def heard():
+        return {x["id"][4:]: x for x in b.api("GET", "bluetooth")["heard"]}
+
+    def state(view=VIEW):
+        return b.api("GET", path + "?view=" + view)
+
+    def start(**more):
+        b.api("POST", path, {"view": VIEW, "locale": "zh_TW", "cloud": f"http://{HOST}:{cloud.port}", **more})
+
+    def ends(want, timeout=30):
+        soon(want, lambda: state()["state"] in ("done", "failed", "off"), timeout)
+        return state()
+    check(state() == {"state": "off", "region": 0, "regions": 8, "found": 0, "devices": []}, "nothing yet", state())
+
+    # Typed in.
+    refused(b, "PUT", path, {"id": "0000" + OLD, "key": K[OLD]}, "no_device")
+    b.advertise(OLD, sealed(OLD, K[OLD], 1, "19100100", 0x098B))      # a door, open
+    soon("it is heard", lambda: OLD in heard())
+    check(heard()[OLD]["encrypted"] and heard()[OLD]["key"] == "none" and heard()[OLD]["values"] == {}, "but can't be read", heard())
+    refused(b, "POST", "bluetooth/keep", {"id": "0000" + OLD}, "encrypted")
+    refused(b, "PUT", path, {"id": "0000" + OLD, "key": K[OLD][1:]}, "bad_key")
+    refused(b, "PUT", path, {"id": "0000" + OLD, "key": K[DOOR]}, "wrong_key")
+    check(heard()[OLD]["key"] == "none" and state()["devices"] == [], "a wrong key isn't kept", heard())
+    b.api("PUT", path, {"id": "0000" + OLD, "key": K[OLD].upper()})
+    check(heard()[OLD]["values"] == {"Contact": 1} and "key" not in heard()[OLD], "the right one reads it at once", heard())
+    b.api("POST", "bluetooth/keep", {"id": "0000" + OLD})
+    b.advertise(OLD, sealed(OLD, K[OLD], 2, "19100101", 0x098B))
+    soon("and from then on", lambda: value_of(b, OLD, "Contact") == 0)
+
+    # Out of an account, with a home of its own and one shared by somebody.
+    cloud.add("cn", 111, "Study thermometer", "A4:C1:38:00:5C:01", K[THERMO])
+    cloud.add("cn", 111, "A lamp on Wi-Fi", "A4:C1:38:00:5C:99", "", did="123456")
+    cloud.add("de", 222, "玄關的門感測器放在鞋櫃上面靠近大門左邊那一個", "A4:C1:38:00:5C:02", K[DOOR])
+    cloud.add("de", 333, "Theirs", "A4:C1:38:00:5C:03", K[SHARED], shared=987654321)
+    cloud.add("de", 222, "Without a key", "A4:C1:38:00:5C:05", "")
+    b.advertise(THERMO, sealed(THERMO, K[THERMO], 1, "0410020401"))
+    refused(b, "POST", path, {"view": "short", "locale": "en"}, "bad_request")
+    start()
+    soon("the code", lambda: state()["state"] == "wait")
+    r = state()
+    check("ticket=lp_" in r["qr"] and "ticket=lp_" in r["link"] and 290 <= r["left"] <= 300, "is for the page that asked", r)
+    check("lp_" not in json.dumps([state("another-page-that-looks"), b.api("GET", path)]), "and for no other", state("x"))
+    refused(b, "POST", path, {"view": VIEW, "locale": "en"}, "busy")
+    time.sleep(3)
+    check(state()["state"] == "wait" and cloud.tickets == 1, "it waits")
+    cloud.scanned.set()
+    r = ends("the keys")
+    check(r["state"] == "done" and r["found"] == 3 and {x["id"][4:]: x["name"] for x in r["devices"]} ==
+          {THERMO: "Study thermometer", DOOR: "玄關的門感測器放在鞋", SHARED: "Theirs"}, "come with their names", r)
+    check(not cloud.wrong and {x[0] for x in cloud.asked} == {"cn", "de", "us", "ru", "tw", "sg", "in", "i2"}, "from all regions", cloud.wrong)
+    h = heard()[THERMO]
+    check(h["name"] == "Study thermometer" and h["values"] == {"Temperature": 26} and not h["encrypted"], "one heard before can be read", h)
+    b.api("POST", "bluetooth/keep", {"id": "0000" + THERMO})
+    b.advertise(DOOR, sealed(DOOR, K[DOOR], 5, "19100100", 0x098B))
+    soon("one that is used later as well", lambda: heard().get(DOOR, {}).get("values") == {"Contact": 1})
+    b.api("POST", "bluetooth/keep", {"id": "0000" + DOOR})
+    check(b.devices()["0000" + DOOR]["name"] == "玄關的門感測器放在鞋", "with its name", b.devices()["0000" + DOOR])
+    b.api("DELETE", path)
+    check(state()["devices"] == [] and state()["state"] == "off", "the rest is forgotten", state())
+    b.advertise(SHARED, sealed(SHARED, K[SHARED], 1, "0410020401"))
+    soon("it can't be read then", lambda: heard().get(SHARED, {}).get("key") == "none")
+
+    # The keys of those kept are still there after a restart.
+    time.sleep(6)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    # Unless the internet has told it the time by now, or does so this moment.
+    try:
+        b.api("POST", path, {"view": VIEW, "locale": "en"})
+        b.api("DELETE", path)
+        soon("a clock set meanwhile", lambda: "Clock set by SNTP" in b.console().split("Calling app_main")[-1])
+        soon("and nothing goes on", lambda: b.api("GET", path)["state"] == "off", 12)
+    except ApiError as e:
+        check(e.body.get("error") == "no_clock", "without the time it can't be done", e.body)
+    b.advertise(THERMO, sealed(THERMO, K[THERMO], 2, "0410020501"))
+    b.advertise(DOOR, sealed(DOOR, K[OTHER], 6, "19100101", 0x098B))     # added to its app anew
+    soon("read after a restart", lambda: value_of(b, THERMO, "Temperature") == 26.1)
+    soon("one with another key says so", lambda: b.devices()["0000" + DOOR].get("key") == "wrong")
+    check("key" not in b.devices()["0000" + THERMO], "the other one doesn't")
+    refused(b, "PUT", path, {"id": "0000" + DOOR, "key": K[OLD]}, "wrong_key")
+    b.api("PUT", path, {"id": "0000" + DOOR, "key": K[OTHER]})
+    check("key" not in b.devices()["0000" + DOOR] and value_of(b, DOOR, "Contact") == 0, "until it has it", b.devices()["0000" + DOOR])
+    # A removed one takes its key along.
+    b.api("DELETE", "devices/0000" + OLD)
+    b.advertise(OLD, sealed(OLD, K[OLD], 9, "19100100", 0x098B))
+    soon("a key goes with its device", lambda: heard().get(OLD, {}).get("key") == "none")
+
+    b.api("PUT", "time", {"now": int(time.time()), "tz_offset_min": 0, "tz_name": "UTC", "tz_rule": "UTC0"})
+    # What else may happen: nobody scans, somebody thinks better of it, no answer, another one than expected.
+    cloud.scanned.clear()
+    cloud.patience, cloud.timeout, cloud.onward = 1, 3, True
+    start()
+    r = ends("time runs out", 12)
+    check(r["state"] == "failed" and r["error"] == "expired", "nobody scanned it", r)
+    cloud.timeout = 300
+    start()
+    # Soon after a start with files to write the whole emulator may crawl for
+    # seconds when others run beside it.
+    soon("the next code", lambda: state()["state"] == "wait", 15)
+    b.api("DELETE", path)
+    soon("called off", lambda: state()["state"] == "off", 15)
+    start()
+    soon("another code", lambda: state()["state"] == "wait", 15)
+    time.sleep(2.5)                                             # it has asked more than once by now
+    cloud.scanned.set()
+    r = ends("the keys again")
+    check(r["state"] == "done" and r["found"] == 3, "asked anew, and sent on", r)
+    for broken, error in (("code", "changed"), ("token", "changed"), ("refuse", "refused")):
+        cloud.broken = broken
+        start()
+        r = ends(broken)
+        check(r["state"] == "failed" and r["error"] == error, f"{broken}: {error}", r)
+    start(cloud=f"http://{HOST}:9")
+    check(ends("no cloud").get("error") == "offline", "nobody there", state())
+    # None of it is told anywhere.
+    log = b.console()
+    told = log + json.dumps([b.devices(), b.api("GET", "bluetooth"), state(), b.api("GET", "info")])
+    for what in [*K.values(), cloud.secret, cloud.token[:24], "pass-token", str(cloud.USER), "lp_0"]:
+        check(what.lower() not in told.lower(), "nothing secret is told", what)
+
+
+def value_of(b, mac, attr):
+    return b.devices()["0000" + mac]["eps"][0].get("values", {}).get(attr)
+
+
+def lamps(b):
+    """Bluetooth lamps: paired, told, followed. The emulator logs what it
+    sends; the test is the lamp."""
+    def sent(since=0):
+        return [lamp_codec.decode(bytes.fromhex(x)) for x in re.findall(r"bluetooth: Sent ([0-9A-F]{62})", b.console())[since:]]
+
+    def tells(what, want, do, timeout=6):
+        """do() makes the bridge send just these: [(op, cold, warm)…]"""
+        n = len(sent())
+        do()
+        short = lambda: [x[3:] if x[3] == "levels" else x[3] for x in sent(n)]
+        try:
+            Bench.until(lambda: len(short()) >= len(want), timeout, what, 0.05)
+        except TimeoutError:
+            pass
+        time.sleep(1.4)  # nothing comes after it
+        check(short() == want, what, short(), want)
+
+    def says(adv, rssi=-40, times=3):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            for _ in range(times):
+                u.sendto(bytes.fromhex("C0FFEE000001") + bytes([rssi & 255]) + adv, ("127.0.0.1", b.port))
+                time.sleep(0.05)
+
+    lamp = lambda **o: b.api("POST", "bluetooth/lamp", o)
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT connects")
+    refused(b, "POST", "bluetooth/lamp", {"do": "blink", "way": 0}, "no_pairing")
+    refused(b, "POST", "bluetooth/lamp", {"do": "dance"}, "bad_request")
+    lamp(do="pair")
+    left = b.api("GET", "bluetooth")["lamp_left"]
+    check(38 <= left <= 40, "pairing runs for 40 seconds", left)
+    soon("it calls in all four ways", lambda: {x[0] for x in sent()} == {0, 1, 2, 3} and {x[3] for x in sent()} == {"pair"})
+    who = {x[:3] for x in sent()}
+    refused(b, "POST", "bluetooth/lamp", {"do": "blink", "way": 4}, "bad_request")
+    n = len(sent())
+    lamp(do="blink", way=1)
+    soon("then only blinks", lambda: [x[3] for x in sent(n)][-2:] == ["off", "on"], 6)
+    check({x[:3] for x in sent(n)[-2:]} <= who and sent(n)[-1][0] == 1, "in the way asked for, as the same sender", sent(n))
+    check(b.api("GET", "bluetooth")["lamp_left"] == 0, "and pairs no more")
+    time.sleep(1.2)
+    n = len(sent())
+    LAMP = lamp(do="keep", way=1)["id"]
+    d = b.devices()[LAMP]
+    me = sent(n - 1)[0][:3]
+    check(d["ble"] and d["ready"] and not d["sleepy"] and d["lamp"] == 0 and d["eps"][0]["in"] == [6, 8, 768] and d["model"] == "LampSmart Pro", "kept as a lamp", d)
+    check(d["eps"][0]["values"] == {"Power": 1, "Dimmer": 254, "CT": 217} and "rssi" not in d and "node" not in d, "with its values", d)
+    check(str(me[1]) not in json.dumps(d) and "%X" % me[1] not in LAMP, "and without what controls it")
+    refused(b, "POST", "bluetooth/lamp", {"do": "blink", "way": 1}, "no_pairing")
+    b.api("PATCH", "devices/" + LAMP, {"name": "Dining lamp"})
+
+    tell = lambda cmd, *v: b.api("POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": cmd, "v": list(v)})
+    now = lambda: b.devices()[LAMP]["eps"][0]["values"]
+    k = len(m.messages)
+    tells("off", ["off"], lambda: tell("Power", 0))
+    check(now()["Power"] == 0, "is then known")
+    got = m.wait("tele/gw/Dining_lamp/SENSOR", lambda p: '"Power":0' in p, since=k)
+    check(got and got[1] == '{"BLEReceived":{"Dining lamp":{"Device":"%s","Name":"Dining lamp","Power":0,"Dimmer":254,"CT":217,"Endpoint":1}}}' % LAMP[4:], "and told", got)
+    tells("steps and warmth leave a lamp off", [], lambda: (tell("DimmerStepUp", 25), tell("CT", 370)))
+    tells("which has its warmth once it is on", ["on", ("levels", 0, 255)], lambda: tell("Power", 2))
+    n, t = len(sent()), time.monotonic()
+    for x in (100, 90, 80, 50):
+        tell("Dimmer", x)
+        time.sleep(0.15)
+    soon("the last of many brightnesses counts", lambda: sent(n) and sent(n)[-1][3:] == ("levels", 0, 50))
+    # A lamp takes one every 1.15 seconds; the emulator is slow while it writes files.
+    check(len(sent(n)) <= 2 + (time.monotonic() - t) // 1.15, "and not each is sent", sent(n))
+    # Somebody passes on what the bridge sends, most likely the lamp. By then
+    # a newer brightness may be waiting.
+    time.sleep(1.4)
+    n, k = len(sent()), len(m.messages)
+    tell("Dimmer", 200)
+    soon("the first of two is on the air", lambda: len(sent(n)) == 1)
+    tell("Dimmer", 100)
+    kind, who_, index, op, cold, warm = sent(n)[0]
+    says(lamp_codec.encode(kind, who_, 77, op, cold, warm, index))
+    soon("heard again, it doesn't take the newer one's place", lambda: sent(n)[-1][3:] == ("levels", 0, 100) and now()["Dimmer"] == 100, 4)
+    says(lamp_codec.encode(kind, who_, 78, op, cold, warm, index))
+    time.sleep(0.5)
+    got = [json.loads(p)["BLEReceived"]["Dining lamp"]["Dimmer"] for _, t, p, _ in m.messages[k:] if t == "tele/gw/Dining_lamp/SENSOR"]
+    check(got == [200, 100], "nor is it told as news", got)
+    lamp(do="follow", id=LAMP)
+    says(lamp_codec.encode(kind, who_, 79, op, cold, warm, index))
+    time.sleep(0.5)
+    check(b.devices()[LAMP]["lamp"] == 0 and b.api("GET", "bluetooth")["lamp_left"] > 20 and now()["Dimmer"] == 100, "nor taken for an app to follow")
+    lamp(do="stop")
+    tells("no brightness is off", ["off"], lambda: tell("Dimmer", 0))
+    tells("brightness turns it on", ["on", ("levels", 0, 128)], lambda: tell("Dimmer", 127))
+    refused(b, "POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": "HueSat", "v": [1, 2]}, "unknown_command")
+    refused(b, "POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": "Power", "v": [7]}, "value")
+    refused(b, "POST", f"devices/{LAMP}/command", {}, "bad_request")
+
+    def ask(command, payload, want):
+        k = len(m.messages)
+        m.publish(f"cmnd/gw/{command}", payload)
+        r = m.wait("stat/gw/RESULT", since=k)
+        check(r and want(r[1]), f"{command} {payload}", r)
+    tells("by MQTT, as the old bridge's lamps", ["off"], lambda: ask("ZbSend", '{"Device":"Dining lamp","Send":{"Power":"off"}}', lambda p: p == '{"ZbSend":"Done"}'))
+    ask("ZbSwitch", '{"Dining lamp":0}', lambda p: "already synced" in p)
+    # Homebridge asks when it starts.
+    n, k = len(sent()), len(m.messages)
+    ask("ZbSend", '{ "device":"Dining lamp", "cluster":6, "read":0}', lambda p: p == '{"ZbSend":"Done"}')
+    got = m.wait("tele/gw/Dining_lamp/SENSOR", since=k)
+    check(got and got[1].startswith('{"BLEReceived":{"Dining lamp":{') and '"Power":0,"Dimmer":' in got[1], "asked how it is, it says so", got)
+    check(sent(n) == [], "and nothing is sent to it", sent(n))
+
+    # Two-way switching with a key on the wall.
+    b.ask("flip 1a01 1") if powers(b, 0x1A01)[0] else None
+    b.api("PUT", "rules", {"rules": [], "links": [{"id": "l", "name": "Dining", "on": True, "members": [{"dev": LAMP, "ep": 1}, {"dev": ieee(0x1A01), "ep": 1}]}]})
+    time.sleep(0.5)
+    tells("the key turns the lamp on, once", ["on"], lambda: b.ask("flip 1a01 1"))
+    tells("the lamp takes the key along", ["off"], lambda: tell("Power", 0))
+    soon("both are off", lambda: powers(b, 0x1A01)[0] == 0)
+
+    # The phone app: someone else until it is followed.
+    app = lambda op, tx, cold=0, warm=0, **o: says(lamp_codec.encode(0, 0xB7405727, tx, op, cold, warm), **o)
+    app("on", 1)
+    time.sleep(0.3)
+    check(now()["Power"] == 0, "a stranger's command isn't for it")
+    lamp(do="follow", id=LAMP)
+    app("on", 2, rssi=-88)
+    time.sleep(0.3)
+    check(b.devices()[LAMP]["lamp"] == 0 and b.api("GET", "bluetooth")["lamp_left"] > 25, "nor one from far away")
+    n = len(sent())
+    app("levels", 3, 255, 0)
+    soon("the one nearby is followed", lambda: b.devices()[LAMP]["lamp"] == 1)
+    check(now() == {"Power": 1, "Dimmer": 254, "CT": 154}, "with what it said", now())
+    soon("and the key comes along", lambda: powers(b, 0x1A01)[0] == 1)
+    app("off", 4)
+    soon("off too", lambda: now()["Power"] == 0 and powers(b, 0x1A01)[0] == 0)
+    check(sent(n) == [], "while the bridge sends nothing itself", sent(n))
+
+    # It hangs on a key of the wall. It never answers, so that key and the time tell.
+    b.api("PUT", "rules", {"rules": [], "links": []})
+    HALL, power = ieee(0x1A01), lambda: b.devices()[LAMP].get("power")
+    if not powers(b, 0x1A01)[1]:
+        b.ask("flip 1a01 2")
+    soon("the key is on", lambda: powers(b, 0x1A01)[1] == 1)
+    tells("on, to begin with", ["on", ("levels", 0, 128)], lambda: (tell("CT", 370), tell("Dimmer", 127)))
+    refused(b, "PATCH", "devices/" + LAMP, {"fed": {"dev": HALL, "ep": 9}}, "fed")
+    refused(b, "PATCH", "devices/" + ieee(0x1A02), {"fed": {"dev": LAMP, "ep": 1}}, "fed")
+    b.api("PATCH", "devices/" + LAMP, {"fed": {"dev": HALL, "ep": 2}})
+    time.sleep(3)
+    n, k = len(sent()), len(m.messages)
+    b.ask("flip 1a01 2")
+    soon("without power with its key", lambda: power() == "off" and now()["Power"] == 0)
+    check(m.wait("tele/gw/Dining_lamp/SENSOR", lambda p: '"Power":0' in p, since=k), "which the broker hears")
+    tell("Dimmer", 64)
+    app("on", 6)
+    time.sleep(1.5)
+    check(sent(n) == [] and power() == "off" and now()["Power"] == 0 and b.devices()[LAMP]["held"] == {"Dimmer": 64}, "nothing is sent into the dark, nor is an app believed", sent(n), b.devices()[LAMP])
+    tells("it gets power, and then all it is to be", ["on", ("levels", 0, 64)], lambda: tell("Power", 1), 5)
+    check(powers(b, 0x1A01)[1] == 1 and power() is None and now()["Power"] == 1 and now()["Dimmer"] == 64 and "held" not in b.devices()[LAMP], "by its key", b.devices()[LAMP])
+    soon("and once more", lambda: [x[3] for x in sent(n)] == ["on", "levels", "on", "levels"], 8)
+    b.ask("flip 1a01 2")
+    soon("off again", lambda: power() == "off" and now()["Power"] == 0)
+    # Over MQTT, as the Home app does it: off is told again, and on switches its key.
+    time.sleep(1)
+    n, k = len(sent()), len(m.messages)
+    ask("ZbSwitch", '{"Dining lamp":0}', lambda p: "already synced" not in p)
+    check(m.wait("tele/gw/Dining_lamp/SENSOR", lambda p: '"Power":0' in p, since=k), "off is told again")
+    check(powers(b, 0x1A01)[1] == 0 and sent(n) == [], "and nothing else happens", sent(n))
+    k = len(m.messages)
+    tells("on lights it by its key", ["on", ("levels", 0, 64)], lambda: ask("ZbSend", '{"Device":"Dining lamp","Send":{"Power":1}}', lambda p: p == '{"ZbSend":"Done"}'), 5)
+    check(powers(b, 0x1A01)[1] == 1 and m.wait("tele/gw/Dining_lamp/SENSOR", lambda p: '"Power":1' in p, since=k), "which the broker hears")
+    b.ask("flip 1a01 2")
+    soon("dark once more", lambda: power() == "off")
+
+    # A sleeping bridge forgets neither.
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    check(b.devices()[LAMP]["name"] == "Dining lamp" and b.devices()[LAMP]["lamp"] == 1, "still there after a restart")
+    check(b.devices()[LAMP]["fed"] == {"dev": HALL, "ep": 2}, "with its key", b.devices()[LAMP])
+    soon("which is known to be off", lambda: power() == "off", 25)
+    b.api("PATCH", "devices/" + LAMP, {"fed": None})
+    check("fed" not in b.devices()[LAMP] and not power(), "taken off the key")
+    soon("Bluetooth runs", lambda: b.api("GET", "bluetooth")["state"] == "on")
+    tells("and told as before", ["on"], lambda: tell("Power", 1))
+    check(sent(-1)[0][:3] == me, "by the same sender", sent(-1), me)
+    lamp(do="unfollow", id=LAMP)
+    app("off", 5)
+    time.sleep(0.3)
+    check(now()["Power"] == 1 and b.devices()[LAMP]["lamp"] == 0, "the app is a stranger again")
+    refused(b, "POST", "bluetooth/lamp", {"do": "follow", "id": ieee(0x1A01)}, "no_device")
+    b.api("PUT", "bluetooth", {"on": False})
+    refused(b, "POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": "Power", "v": [0]}, "bluetooth_off")
+    check(now()["Power"] == 1, "what wasn't sent isn't believed")
+    b.api("DELETE", "devices/" + LAMP)
+    check(LAMP not in b.devices(), "it can be removed")
+    check("%X" % me[1] not in re.sub(r"Sent [0-9A-F]+", "", b.console()), "the log doesn't tell who controls it")
+
+
+def choice(b):
+    """Zigbee switched off and on: nothing may get lost."""
+    THERMO = "A4C138005A01"
+
+    def switch(on):
+        r = b.restarted(lambda: b.api("PUT", "zigbee", {"on": on}))
+        check(r == {"restart": True}, "the switch restarts the bridge", r)
+
+    ble = "bluetooth" in b.api("GET", "info")["features"]    # the switch is there without it, too
+    if ble:
+        b.advertise(THERMO, "D2FC40000102C40903BF13", -50)
+        soon("the sensor is heard", lambda: b.api("GET", "bluetooth")["heard"])
+        b.api("POST", "bluetooth/keep", {"id": "0000" + THERMO})
+    b.api("PUT", "groups", {"groups": [{"id": 100, "name": "Down", "members": [{"dev": ieee(0x1A01), "ep": 1}]}]})
+    b.api("PUT", "rules", {"links": [], "rules": [
+        {"id": "s", "name": "Start", "on": True, "when": [{"t": "start"}], "do": [{"a": "set", "dev": ieee(0x1A02), "ep": 1, "cmd": "Power", "v": [1]}]}]})
+    check(b.api("PUT", "zigbee", {"on": True}) == {"restart": False}, "on already")
+    b.api("PATCH", "devices/" + ieee(0x1A01), {"name": "Hall switch", "eps": {"1": "Hall light"}})
+    before, z = strip(b.devices()), b.api("GET", "zigbee")
+    check(z["on"] and len(before) == z["devices"], "all of them are here", z)
+    b.ask("group 1a02 2 44")
+    saved = b.api("GET", "zigbee/network")
+    switch(False)       # at once: the name isn't stored by itself yet
+
+    y = b.api("GET", "zigbee")
+    check((y["on"], y["state"], y["devices"]) == (False, "disabled", z["devices"]) and "pan" not in y, "Zigbee is off", y)
+    check(strip(b.devices()) == before, "the devices are listed as they were")
+    check(b.api("GET", "bluetooth")["state"] == ("on" if ble else "none"), "Bluetooth runs where there is any")
+    dev = "devices/" + ieee(0x1A01)
+    refused(b, "PATCH", dev, {"name": "x"}, "zigbee_off")
+    refused(b, "DELETE", dev, None, "zigbee_off")
+    refused(b, "POST", dev + "/command", {"ep": 1, "cmd": "Power", "v": [1]}, "zigbee_off")
+    refused(b, "PUT", "groups", {"groups": []}, "zigbee_off")
+    # A name needs no device, nor does a group nobody is in yet.
+    g = b.api("GET", "groups")
+    g["groups"][0]["name"] = "Downstairs"
+    g["groups"].append({"id": 44, "name": "Old one", "members": []})
+    b.api("PUT", "groups", g)
+    check([x["name"] for x in b.api("GET", "groups")["groups"]] == ["Downstairs", "Old one"], "groups are named while it is off")
+    refused(b, "POST", "groups/command", {"id": 100, "cmd": "Power", "v": [1]}, "zigbee_off")
+    refused(b, "POST", "zigbee/new-network", {}, "zigbee_off")
+    refused(b, "POST", "zigbee/permit", {"seconds": 60}, "offline")
+    refused(b, "GET", "zigbee/network", None, "offline")    # so the page says to save it first
+    refused(b, "PUT", "zigbee/network", saved, "zigbee_off")
+    if ble:
+        refused(b, "PATCH", "devices/0000" + THERMO, {"name": "hall LIGHT"}, "name_taken")
+    soon("the start trigger ran all the same", lambda: b.api("GET", "rules/status").get("s", {}).get("count"))
+
+    # What is stored meanwhile must not cost the others their place.
+    if ble:
+        b.api("PATCH", "devices/0000" + THERMO, {"name": "Cellar"})
+        time.sleep(6.5)
+        b.advertise(THERMO, "D2FC40000202D00703BF13", -50)      # 20.00 °C
+        soon("the sensor's readings go on", lambda: b.devices()["0000" + THERMO]["eps"][0]["values"]["Temperature"] == 20)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    named = lambda d: d["0000" + THERMO]["name"] == "Cellar" if ble else "0000" + THERMO not in d
+    d = b.devices()
+    check(strip(d) == before and named(d), "the same after another start")
+
+    # The radio can be updated, and goes back to sleep.
+    b.ask("boot")
+    b.api("POST", "zigbee/firmware", bytes.fromhex("eb17a60308000000000000030001000000")[:16] + bytes(i * 7 & 255 for i in range(20000)))
+    soon("Zigbee is still off after the radio's update", lambda: b.api("GET", "zigbee")["state"] == "disabled")
+
+    switch(True)
+    b.online()
+    d, y = b.devices(), b.api("GET", "zigbee")
+    check(strip(d) == before and named(d), "everything is back", strip(d))
+    check((z["pan"], z["channel"]) == (y["pan"], y["channel"]) and y["on"], "in the same network", z, y)
+    g = {x["name"]: x for x in b.api("GET", "groups")["groups"]}
+    check(set(g) == {"Downstairs", "Old one"} and len(g["Downstairs"]["members"]) == 1, "with its groups", g)
+    soon("who was in the other one all along is found",
+         lambda: [x["members"] for x in b.api("GET", "groups")["groups"] if x["id"] == 44] == [[{"dev": ieee(0x1A02), "ep": 2}]], 120)
+    b.ask("flip 1a02 2")
+    soon("and they are heard", lambda: value(b, 0x1A02, "Power", 2) is not None)
+
+    # Its backup goes into a bridge with another network, which goes on as this
+    # one: the counter ahead of all that was sent since, or nobody listens.
+    b.api("POST", "zigbee/new-network", {})
+    soon("another network", lambda: b.api("GET", "zigbee").get("pan", z["pan"]) != z["pan"], 40)
+    b.online()
+    b.api("PUT", "zigbee/network", saved)
+    soon("the network of the backup", lambda: b.api("GET", "zigbee").get("pan") == z["pan"] and b.api("GET", "zigbee")["state"] == "online", 40)
+    n, now = json.loads(b.ask("net")), {}
+
+    def told():
+        try:
+            now.update(b.api("GET", "zigbee/network"))
+        except ApiError:
+            pass
+        return now
+    soon("it can be saved again", told)
+    other = [k for k in ("pan", "ext_pan", "channel", "key", "tc_key", "key_seq") if now.get(k) != saved[k]]
+    check(not other, "with its keys", other)
+    check(n["counter"] >= saved["counter"] + 100000 and n["bits"] & 0x1000 and n["bad"] == 0, "and a counter ahead of the backup's", n, saved["counter"])
+    b.ask("flip 1a02 2")
+    soon("its devices are heard without pairing", lambda: ieee(0x1A02) in b.devices() and value(b, 0x1A02, "Power", 2) is not None, 60)
+
+    # Erased while it is off: the radio leaves the old network once it runs.
+    switch(False)
+    who = {"bridge_id": b.api("GET", "info")["bridge_id"]}
+    b.restarted(lambda: b.api("POST", "factory-reset", who))
+    b.set_up()
+    soon("a new network", lambda: b.api("GET", "zigbee").get("pan", z["pan"]) != z["pan"], 40)
+    check(b.devices() == {}, "without the old devices")
+
+    # Another one, while the radio refuses to leave: told again until it does,
+    # or the wish would stand until the network goes for some other reason.
+    soon("online", lambda: b.api("GET", "zigbee")["state"] == "online", 20)
+    was, n = b.api("GET", "zigbee")["pan"], json.loads(b.ask("net"))
+    b.ask("stay 1")
+    b.api("POST", "zigbee/new-network", {})
+    soon("another network, at the second try", lambda: b.api("GET", "zigbee").get("pan", was) != was and
+         b.api("GET", "zigbee")["state"] == "online", 40)
+    time.sleep(3)
+    now = json.loads(b.ask("net"))
+    check((now["leaves"], now["forms"]) == (n["leaves"] + 2, n["forms"] + 1) and now["joined"], "and only one", n, now)
+
+
+def strip(devices):
+    return {k: (v.get("name"), v["model"], [e.get("name") for e in v["eps"]]) for k, v in devices.items() if not v.get("ble")}
+
+
+def RP(b):
+    zb = lambda: b.api("GET", "zigbee")
+    return zb, lambda: json.loads(b.ask("net")), lambda want: lambda: zb()["state"] == want
+
+
+def role(b, repeater):
+    r = b.restarted(lambda: b.api("PUT", "zigbee", {"repeater": repeater}))
+    check(r == {"restart": True}, "the role changes with a restart", r)
+
+
+def repeater(b):
+    """The radio strengthens another network and comes back to its own."""
+    THERMO = "A4C138005A01"
+    zb, net, state = RP(b)
+    b.name_all()
+    ble = "bluetooth" in b.api("GET", "info")["features"]    # a ZB-GW03 has none
+    if ble:
+        b.advertise(THERMO, "D2FC40000102C40903BF13", -50)
+        soon("the sensor is heard", lambda: b.api("GET", "bluetooth")["heard"])
+        b.api("POST", "bluetooth/keep", {"id": "0000" + THERMO})
+    else:
+        check(b.api("GET", "bluetooth")["state"] == "none", "no Bluetooth")
+    before, z, n = strip(b.devices()), zb(), net()
+    check(z["repeater"] is False and n["type"] == 1, "a network of its own", z, n)
+    refused(b, "POST", "zigbee/repeater", {"do": "search"}, "offline")
+    refused(b, "PUT", "zigbee", {"repeater": 1}, "bad_request")
+    check(b.api("PUT", "zigbee", {"repeater": False}) == {"restart": False}, "no change, no restart")
+    keys = b.api("GET", "zigbee/network")
+    role(b, True)
+
+    soon("out of its own network", state("no_network"), 20)
+    y, n = zb(), net()
+    check((y["on"], y["repeater"], y["devices"], y["error"]) == (True, True, z["devices"], "") and "pan" not in y, "a repeater without a network", y)
+    check(y["firmware"] == z["firmware"] and n["leaves"] == 1 and not n["joined"], "it left once", y, n)
+    check(strip(b.devices()) == before and b.api("GET", "devices")["state"] == "repeater", "its devices are listed as they were")
+    dev = "devices/" + ieee(0x1A01)
+    refused(b, "PATCH", dev, {"name": "x"}, "repeater")
+    refused(b, "POST", dev + "/command", {"ep": 1, "cmd": "Power", "v": [1]}, "repeater")
+    refused(b, "PUT", "groups", {"groups": [{"id": 9, "members": [{"dev": ieee(0x1A01), "ep": 1}]}]}, "repeater")
+    refused(b, "POST", "zigbee/new-network", {}, "repeater")
+    refused(b, "PUT", "zigbee/network", keys, "repeater")
+    refused(b, "GET", "zigbee/network", None, "offline")
+    refused(b, "POST", "zigbee/permit", {"seconds": 60}, "offline")
+    refused(b, "POST", "zigbee/repeater", {"do": "leave"}, "offline")
+    refused(b, "POST", "zigbee/repeater", {"do": "x"}, "bad_request")
+
+    # Two are open: which one is for the person to say.
+    b.ask("air 0 5511 15 open")
+    b.ask("air 1 5522 25 open")
+    b.api("POST", "zigbee/repeater", {"do": "search"})
+    soon("it searches", lambda: zb()["state"] == "searching" and 20 < zb()["left"] <= 30)
+    soon("and asks which", state("choosing"), 9)
+    check([(x["pan"], x["channel"]) for x in zb()["networks"]] == [("0x5511", 15), ("0x5522", 25)], "both", zb())
+    b.api("POST", "zigbee/repeater", {"do": "join", "pan": "0x5522"})
+    soon("in the one that was chosen", state("online"), 9)
+    b.ask("way b222 90")
+    soon("how it hears its way", lambda: zb()["lqi"] == 90 and not zb()["direct"], 20)
+    y, n = zb(), net()
+    check((y["pan"], y["channel"], n["type"], n["joins"]) == ("0x5522", 25, 2, 1), "as a router", y, n)
+    refused(b, "GET", "zigbee/network", None, "offline")
+
+    # Bluetooth goes on, and nothing of that network is stored.
+    if ble:
+        b.advertise(THERMO, "D2FC40000202D00703BF13", -50)
+        soon("the sensor's readings go on", lambda: b.devices()["0000" + THERMO]["eps"][0]["values"]["Temperature"] == 20)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    soon("still in it after a restart", state("online"), 20)
+    m = net()
+    check(m["exports"] == n["exports"] and m["leaves"] == 1 and m["joins"] == 1 and m["forms"] == 1, "its key was never asked for", m)
+
+    # Zigbee off and on: a repeater still.
+    check(b.restarted(lambda: b.api("PUT", "zigbee", {"on": False})) == {"restart": True} and zb()["state"] == "disabled", "switched off")
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": True}))
+    soon("and on again", state("online"), 20)
+
+    # The radio's update, then the server throws it out. For a moment after
+    # the update the bridge still says what it was before.
+    b.ask("boot")
+    ups = b.console().count("On the network")
+    b.api("POST", "zigbee/firmware", bytes.fromhex("eb17a60308000000000000030001000000")[:16] + bytes(i * 7 & 255 for i in range(20000)))
+    soon("in it after the radio's update", lambda: b.console().count("On the network") > ups and state("online")(), 30)
+    b.ask("kick")
+    soon("thrown out", lambda: (zb()["state"], zb()["error"]) == ("no_network", "removed"))
+    time.sleep(3)
+    check(net()["joins"] == 1 and zb()["state"] == "no_network", "and it stays out")
+
+    b.ask("half on")    # what the radio leaves out is as the settings have it
+    role(b, False)
+    b.online()
+    soon("on a network", lambda: "pan" in zb())
+    y, n = zb(), net()
+    check(strip(b.devices()) == before and y["repeater"] is False, "everything is back")
+    check((y["pan"], y["channel"]) == (z["pan"], z["channel"]) and n["type"] == 1, "in its own network", y, n)
+    again = b.api("GET", "zigbee/network")
+    other = [k for k in ("pan", "ext_pan", "channel", "key", "tc_key", "key_seq") if again.get(k) != keys[k]]
+    check(not other, "with its keys, half told as they are", other, again, keys)    # made up ones, all of them
+    check(not re.search("E{16}", json.dumps(again)), "and nothing of the other network's", again)
+    b.ask("half")
+    check(n["counter"] >= keys["counter"] + 100000 and n["bits"] & 0x1000 and n["bad"] == 0, "and a counter ahead of the old one", n)
+    b.ask("flip 1a02 2")
+    soon("and its devices are heard", lambda: value(b, 0x1A02, "Power", 2) is not None)
+
+
+def roles(b):
+    """From another network straight to the bridge's own, and a factory reset."""
+    zb, net, state = RP(b)
+    b.api("PATCH", "devices/" + ieee(0x1A01), {"name": "Hall switch"})
+    before, z, n = strip(b.devices()), zb(), net()
+    b.ask("air 0 5511 15 open")
+    role(b, True)
+    soon("out again", state("no_network"), 20)
+    b.ask("air 1 5522 25 closed")
+    b.api("POST", "zigbee/repeater", {"do": "search"})
+    soon("the only open one needs no question", state("online"), 12)
+    check(net()["pan"] == 0x5511, "it is that one")
+    role(b, False)
+    # It is online for a moment in the other network, until it has left that.
+    soon("back in its own", lambda: zb().get("pan") == z["pan"] and zb()["state"] == "online", 40)
+    check((zb().get("pan"), net()["key"]) == (z["pan"], n["key"]) and strip(b.devices()) == before, "its own network once more")
+    role(b, True)
+    soon("out once more", state("no_network"), 20)
+    b.api("POST", "zigbee/repeater", {"do": "search"})
+    soon("in the other", state("online"), 12)
+    b.restarted(lambda: b.api("POST", "factory-reset", {"bridge_id": b.api("GET", "info")["bridge_id"]}))
+    b.set_up()
+    soon("a new network of its own after a factory reset", lambda: zb().get("pan") not in (None, z["pan"], "0x5511"), 40)
+    check(b.devices() == {} and zb()["repeater"] is False and net()["type"] == 1, "without the old devices")
+
+
+def radio(b):
+    old_names(b)
+    radio_firmware(b)
+
+
+def radio_firmware(b):
+    head = bytes.fromhex("eb17a60308000000000000030001000000")[:16]
+    image = head + bytes(i * 7 & 255 for i in range(40000))
+    refused(b, "POST", "zigbee/firmware", b"\xe9" + image[1:], "not_radio_firmware")
+    refused(b, "POST", "zigbee/firmware", image[:13] + b"\0" + image[14:], "unsigned")
+    # The emulator has no reset pin, so the home is told.
+    b.ask("boot refuse")
+    refused(b, "POST", "zigbee/firmware", image, "radio_refused")
+    time.sleep(1)
+    check(b.ask("booted").split()[1] == "0", "a refused image leaves the radio in its bootloader")
+    b.ask("boot")
+    b.api("POST", "zigbee/firmware", image)
+    check(b.ask("booted").split()[0] == "313", "the bootloader got every block", b.ask("booted"))
+    check(b.ask("installed").strip() == "1", "the bridge waited until the radio had installed them")
+    b.online()
+    b.ask("flip 1a02 2")
+    soon("the devices are back after the update", lambda: value(b, 0x1A02, "Power", 2) == 1)
+
+
+def found(b, m, n):
+    """Groups the devices know from before: each is asked, one after the other."""
+    old = b.api("GET", "groups")
+    of = lambda: {g["id"]: g for g in b.api("GET", "groups")["groups"]}
+    # The one that is in it is off at the wall when its turn comes.
+    soon("one that is off can't tell", lambda: b.devices()[ieee(0x1A02)].get("failed"), 90)
+    check(44 not in of(), "nobody is in it yet")
+    b.ask("mute 1a01 0")
+    b.ask("mute 1a02 0")
+    b.ask("flip 1a02 2")
+    soon("the group from before is found once it is back", lambda: 44 in of(), 200)
+    g = of()
+    check(g[44] == {"id": 44, "members": [{"dev": ieee(0x1A02), "ep": 2}]} and g[7]["name"] == "Upstairs" and len(g) == 2, "with who is in it, without a name", g)
+    refused(b, "PUT", "groups", old, "changed")
+    check(44 in of(), "a list from before doesn't take it away")
+    doc = b.api("GET", "groups")
+    next(x for x in doc["groups"] if x["id"] == 44)["name"] = "Old one"
+    b.api("PUT", "groups", doc)
+    check(of()[44]["name"] == "Old one" and len(of()[44]["members"]) == 1, "it can be named", of())
+    b.api("POST", "groups/command", {"id": 44, "cmd": "Power", "v": [1]})
+    soon("and switched", lambda: powers(b, 0x1A02)[1] == 1)
+    b.api("POST", "groups/command", {"id": 44, "cmd": "Power", "v": [0]})
+    soon("and off", lambda: powers(b, 0x1A02)[1] == 0)
+    # What the bridge asked for itself is no news for the broker.
+    said = [(t, p) for _, t, p, _ in m.messages[n:] if "GetGroup" in p or "GroupId" in p]
+    check(not said, "nothing of it on MQTT", said[:3])
+    doc = b.api("GET", "groups")
+    doc["groups"] = [x for x in doc["groups"] if x["id"] != 44]
+    b.api("PUT", "groups", doc)
+    soon("removed, the device forgets it", lambda: "44" not in b.ask("groups 1a02"))
+
+
+def out_of_reach(b):
+    """A lamp without power when its group changes is told once it is back."""
+    groups = lambda: re.findall(r"\d+", b.ask("groups 1a08"))
+    def back():
+        b.ask("mute 1a08 0")
+        b.ask("flip 1a08 1")
+    b.ask("mute 1a08 1")
+    doc = b.api("GET", "groups")
+    doc["groups"].append({"id": 45, "name": "Late", "members": [{"dev": ieee(0x1A08), "ep": 1}]})
+    b.api("PUT", "groups", doc)
+    soon("it can't be told", lambda: b.devices()[ieee(0x1A08)].get("failed"), 60)
+    check("45" not in groups(), "it isn't in the group")
+    back()
+    soon("and is once it is heard", lambda: "45" in groups(), 30)
+    time.sleep(26)      # or it might be told of the first change once more
+    b.ask("mute 1a08 1")
+    doc = b.api("GET", "groups")
+    doc["groups"] = [g for g in doc["groups"] if g["id"] != 45]
+    b.api("PUT", "groups", doc)
+    soon("nor of its removal", lambda: b.devices()[ieee(0x1A08)].get("failed"), 60)
+    back()
+    soon("until it is back", lambda: "45" not in groups(), 30)
+
+
+def restart(b, m, doc):
+    before, z = b.devices(), b.api("GET", "zigbee")
+    time.sleep(5.5)     # what changed last is stored by now
+    n = len(m.messages)
+    # One key is in a group that the bridge before made. It has no power for a
+    # while, nor has one before it in the list.
+    b.ask("group 1a02 2 44")
+    b.ask("mute 1a01 1")
+    b.ask("mute 1a02 1")
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    # A group changed before the network is there: its device is told later.
+    g = b.api("GET", "groups")
+    g["groups"][0]["members"].append({"dev": ieee(0x1A08), "ep": 1})
+    b.api("PUT", "groups", g)
+    print("  the group was changed while Zigbee was", b.api("GET", "zigbee")["state"])
+    b.online()
+    soon("a device is told of its group once it can be", lambda: "7" in re.findall(r"\d+", b.ask("groups 1a08")), 20)
+    g = b.api("GET", "groups")
+    g["groups"][0]["members"].pop()
+    b.api("PUT", "groups", g)
+    soon("and that it isn't in it any more", lambda: "7" not in re.findall(r"\d+", b.ask("groups 1a08")), 20)
+    after, y = b.devices(), b.api("GET", "zigbee")
+    strip = lambda d: {k: (v["name"], v["model"], [e.get("name") for e in v["eps"]]) for k, v in d.items()}
+    check(strip(before) == strip(after), "devices and names after a restart")
+    check((z["pan"], z["channel"]) == (y["pan"], y["channel"]), "the same network", z, y)
+    check(rules(b) == doc and len(b.api("GET", "groups")["groups"]) == 1 and
+          len(b.api("GET", "drivers")["drivers"]) == 1, "triggers, groups and drivers after a restart")
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online", n, 15), "MQTT is back")
+    # What a model can be set to is known from before.
+    like = "devices/" + ieee(0x1A07) + "/settings"
+    b.api("POST", like)
+    o = b.api("GET", like)
+    check(o["state"] == "ready" and [x["key"] for x in o["items"]] == ["backlight", "led", "start"], "what a model has is kept", o)
+    found(b, m, n)
+
+    # A radio that knows nothing: the network comes back from the settings.
+    key = b.api("GET", "zigbee/network")
+    b.stop_home()
+    b.start_home()
+    # The bridge can't reset this one, so it starts anew itself.
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.online()
+    new = {}
+
+    def told():
+        try:
+            new.update(b.api("GET", "zigbee/network"))
+        except ApiError:
+            pass
+        return new
+    soon("the network can be saved again", told)
+    same = ("pan", "ext_pan", "channel", "key")
+    check(all(key[k] == new[k] for k in same) and new["counter"] >= key["counter"], "the network is restored")
+    b.ask("flip 1a02 1")
+    soon("and its devices are heard", lambda: value(b, 0x1A02, "Power", 1) == 1)
+
+
+class Lamp:
+    """A Yeelight lamp, as Xiaomi's desk lamp was seen to be: it answers each
+    line, takes only on and off while it is off, and says how it is to a search."""
+
+    def __init__(self):
+        import threading
+        self.on, self.bright, self.ct = True, 60, 4000
+        self.told = []      # by connection
+        self.deaf = 0       # so many connections get no answer
+        self.slow = 0       # seconds before each answer
+        self.gone = False
+        self.open = self.asked = self.got = 0
+        self.server = socket.create_server(("127.0.0.1", 55443))
+        self.search = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.search.bind(("127.0.0.1", 1982))
+        for f in (self.listen, self.found):
+            threading.Thread(target=f, daemon=True).start()
+
+    def listen(self):
+        import threading
+        while True:
+            threading.Thread(target=self.serve, args=(self.server.accept()[0],), daemon=True).start()
+
+    def serve(self, c):
+        self.open += 1
+        deaf, self.deaf = self.deaf > 0 or self.gone, max(0, self.deaf - 1)
+        c.settimeout(8)
+        mine, data = [], b""
+        try:
+            while (x := c.recv(1024)):
+                data += x
+                *lines, data = data.split(b"\r\n")
+                for o in map(json.loads, lines):
+                    none = deaf or self.gone
+                    self.got += 1
+                    time.sleep(self.slow)
+                    if not none:
+                        mine.append((o["method"], o["params"][:1]))
+                        c.sendall(json.dumps({"id": o["id"], **self.does(o["method"], o["params"])}).encode() + b"\r\n")
+        except OSError:
+            pass
+        c.close()
+        self.open -= 1
+        if mine:
+            self.told.append(mine)
+
+    def does(self, what, v):
+        if what == "get_prop":
+            return {"result": ["on" if self.on else "off"]}
+        if what == "set_power":
+            self.on = v[0] == "on"
+        elif not self.on:
+            return {"error": {"code": -1, "message": "general error"}}
+        elif what == "set_bright":
+            self.bright = v[0]
+        else:
+            self.ct = v[0]
+        return {"result": ["ok"]}
+
+    def found(self):
+        while True:
+            _, who = self.search.recvfrom(1024)
+            self.asked += 1
+            if not self.gone:
+                self.search.sendto(("HTTP/1.1 200 OK\r\nCache-Control: max-age=3600\r\nDate: \r\nExt: \r\nLocation: yeelight://127.0.0.1:55443\r\nServer: POSIX UPnP/1.0 YGLC/1\r\n"
+                                    "id: 0x00001a2b3c4d5e6f\r\nmodel: desklamp\r\nfw_ver: 58\r\nsupport: get_prop set_default set_power toggle set_ct_abx set_bright start_cf stop_cf set_scene\r\n"
+                                    f"power: {'on' if self.on else 'off'}\r\nbright: {self.bright}\r\ncolor_mode: 2\r\nct: {self.ct}\r\nrgb: 0\r\nhue: 0\r\nsat: 0\r\nname: \r\n").encode(), who)
+
+
+def wifi(b):
+    """A Yeelight lamp as a device: found, told, asked again, and looked after."""
+    lamp, LAMP = Lamp(), "00021A2B3C4D5E6F"
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT connects")
+    found = lambda: b.api("GET", "yeelight")
+    check(found() == {"found": [], "searching": False}, "nobody searches by itself")
+    b.api("POST", "yeelight", {})
+    check(found()["searching"], "it searches")
+    # QEMU lets the call out into the network the test runs in: a real lamp may
+    # be among what it finds, and is left alone.
+    soon("and ends", lambda: not found()["searching"], 15)
+    check(not lamp.asked and not any(x["id"] == LAMP for x in found()["found"]), "which hasn't heard it", found())
+    for bad in ("300.1.1.1", "lamp.local", "10.0.2", "1.2.3.4.5"):
+        refused(b, "POST", "yeelight", {"host": bad}, "bad_address")
+    refused(b, "PUT", "yeelight", {"id": LAMP}, "no_device")
+    refused(b, "PUT", "yeelight", {"id": 7}, "bad_request")
+    b.api("POST", "yeelight", {"host": HOST})
+    soon("by its address it is there", lambda: found()["found"] == [{"id": LAMP, "model": "desklamp", "host": HOST, "known": False}])
+    b.api("PUT", "yeelight", {"id": LAMP})
+    d = b.devices()[LAMP]
+    check(d["lan"] == HOST and "ble" not in d and "node" not in d and "rssi" not in d and d["ready"] and not d["sleepy"] and d["model"] == "Yeelight desklamp", "a device", d)
+    check(d["eps"][0]["in"] == [6, 8, 768] and d["eps"][0]["values"] == {"Power": 1, "Dimmer": 152, "CT": 250}, "with what it can do, and how it is", d["eps"])
+    check(found()["found"][0]["known"], "and known from then on")
+    b.api("PUT", "yeelight", {"id": LAMP})
+    check(sum("lan" in x for x in b.devices().values()) == 1, "taken twice it is one")
+    b.api("PATCH", "devices/" + LAMP, {"name": "Desk lamp"})
+
+    tell = lambda cmd, *v: b.api("POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": cmd, "v": list(v)})
+    now = lambda: b.devices()[LAMP]["eps"][0]["values"]
+    n, k = len(lamp.told), len(m.messages)
+    tell("Power", 0)
+    soon("off", lambda: now()["Power"] == 0 and not lamp.on)
+    got = m.wait("tele/gw/Desk_lamp/SENSOR", lambda p: '"Power":0' in p, k)
+    check(got and got[1] == '{"ZbReceived":{"Desk lamp":{"Device":"%s","Name":"Desk lamp","Power":0,"Dimmer":152,"CT":250,"Endpoint":1}}}' % LAMP[4:], "and told", got)
+    ended = lambda: soon("and no connection stays", lambda: lamp.open == 0)
+    ended()
+    check(lamp.told[n:] == [[("set_power", ["off"])]], "for the one command", lamp.told[n:])
+    # After a rest the real one hears nothing on the first connection.
+    lamp.deaf, n = 1, len(lamp.told)
+    tell("Power", 1)
+    soon("said again when nothing comes back", lambda: lamp.on and now()["Power"] == 1)
+    ended()
+    lamp.deaf = 2
+    tell("Power", 2)
+    soon("the other way", lambda: not lamp.on and now()["Power"] == 0, 8)
+    lamp.on = True  # at its knob, a moment before
+    tell("Power", 2)
+    soon("which goes by the lamp, not by what was known", lambda: not lamp.on and now()["Power"] == 0)
+    tell("Power", 2)
+    tell("Power", 2)
+    time.sleep(1.5)
+    check(not lamp.on and now()["Power"] == 0, "twice is none")
+    tell("CT", 200)
+    time.sleep(1)
+    check(lamp.ct == 4000 and now()["CT"] == 200, "warmth waits until it is on", (lamp.ct, now()))
+    tell("Dimmer", 127)
+    soon("which brightness does", lambda: (lamp.on, lamp.bright, lamp.ct) == (True, 50, 5000) and now() == {"Power": 1, "Dimmer": 127, "CT": 200})
+    ended()
+    n = len(lamp.told)
+    for x in range(20, 240, 20):
+        tell("Dimmer", x)
+        time.sleep(0.08)
+    soon("the last of many counts", lambda: lamp.bright == 87 and now()["Dimmer"] == 221)
+    ended()
+    check(len(lamp.told) - n == 1 and len(lamp.told[n]) <= 4, "not each is sent, and those on one connection", lamp.told[n:])
+    lamp.on = False
+    tell("Dimmer", 254)
+    soon("one that was switched off at its knob goes on", lambda: lamp.on and lamp.bright == 100 and now()["Power"] == 1)
+    # A slider moved on a lamp that is off: the last of it comes while the lamp
+    # is told the first.
+    tell("Power", 0)
+    soon("off again", lambda: not lamp.on and now()["Power"] == 0)
+    time.sleep(1)
+    lamp.slow, k = 0.4, len(m.messages)
+    tell("Dimmer", 50)
+    time.sleep(0.5)
+    tell("Dimmer", 150)
+    soon("the last counts on one that was off as well", lambda: lamp.on and lamp.bright == 59 and now()["Dimmer"] == 150)
+    time.sleep(0.5)
+    got = [json.loads(p)["ZbReceived"]["Desk lamp"] for _, t, p, _ in m.messages[k:] if t == "tele/gw/Desk_lamp/SENSOR"]
+    check([(x["Power"], x["Dimmer"]) for x in got] == [(1, 150)], "and the first isn't told, or the app's slider would jump back", got)
+    tell("Power", 0)
+    soon("off once more", lambda: not lamp.on and now()["Power"] == 0)
+    # The other way, and the other way again while it is asked which that is.
+    k = len(m.messages)
+    tell("Power", 2)
+    time.sleep(0.3)
+    tell("Power", 2)
+    time.sleep(3)
+    check(not lamp.on and now()["Power"] == 0 and not any('"Power":1' in p for _, _, p, _ in m.messages[k:]), "twice is none, and none is told", m.messages[k:])
+    lamp.slow = 0
+    # Warmth for one that is off goes along when somebody turns its knob, and
+    # the knob is still seen after it.
+    tell("CT", 250)
+    time.sleep(0.5)
+    lamp.on, lamp.ct = True, 3000
+    soon("warmth from before reaches one switched on by hand", lambda: lamp.ct == 4000 and now() == {"Power": 1, "Dimmer": 150, "CT": 250}, 8)
+    lamp.on = False
+    soon("and its knob counts after that", lambda: now()["Power"] == 0, 6)
+    lamp.on = True
+    soon("both ways", lambda: now()["Power"] == 1, 6)
+    refused(b, "POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": "HueSat", "v": [1, 2]}, "unknown_command")
+    refused(b, "POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": "Power", "v": [7]}, "value")
+    lamp.on, lamp.bright, lamp.ct = False, 30, 3000
+    soon("what is done at the lamp shows while somebody looks", lambda: now() == {"Power": 0, "Dimmer": 76, "CT": 333}, 6)
+    time.sleep(6)
+    asked = lamp.asked
+    time.sleep(9)
+    check(lamp.asked - asked <= 1, "and it is left alone when nobody does", lamp.asked - asked)
+
+    # Triggers and commands of before, by its address or name.
+    b.api("PUT", "rules", {"rules": [
+        {"id": "a", "when": [{"t": "event", "name": "desk"}], "do": [{"a": "yeelight", "host": HOST, "v": "$", "bright": 40}]},
+        {"id": "b", "when": [{"t": "value", "dev": LAMP, "ep": 1, "attr": "Power", "op": "=", "v": 1}], "do": [{"a": "mqtt", "topic": "say", "payload": "lit"}]},
+        {"id": "c", "when": [{"t": "value", "dev": LAMP, "ep": 1, "attr": "Dimmer", "op": "=", "v": 51}], "do": [{"a": "mqtt", "topic": "say", "payload": "low"}]}]})
+    k = len(m.messages)
+    m.publish("cmnd/gw/Event", "desk=1")
+    soon("a trigger's Yeelight is that device", lambda: lamp.on and lamp.bright == 40 and now()["Power"] == 1)
+    check(m.wait("say", lambda p: p == "lit", k), "and one that waits for it is told")
+    # It does the first of two and then has no power: the first counts.
+    time.sleep(1)
+    lamp.slow, k, g = 0.6, len(m.messages), lamp.got
+    tell("Dimmer", 51)
+    soon("it is told the first", lambda: lamp.got > g, 2)
+    lamp.gone = True
+    tell("Dimmer", 150)
+    soon("it gave up on the second", lambda: b.devices()[LAMP]["failed"], 25)
+    check(now()["Dimmer"] == 51 and m.wait("say", lambda p: p == "low", k), "and what it did is known, to a trigger as well", now())
+    check([p for _, t, p, _ in m.messages[k:] if t == "say"] == ["low"], "once")
+    lamp.gone, lamp.slow = False, 0
+    tell("Dimmer", 102)
+    soon("and it is back", lambda: lamp.bright == 40 and now()["Dimmer"] == 102 and not b.devices()[LAMP]["failed"], 12)
+    m.publish("cmnd/gw/YeeLight", '{"device":"Desk lamp","power":0}')
+    soon("the script's command knows its name", lambda: not lamp.on and now()["Power"] == 0)
+    m.publish("cmnd/gw/ZbSend", '{"Device":"Desk lamp","Send":{"Power":1}}')
+    soon("and so does ZbSend", lambda: lamp.on and now()["Power"] == 1)
+    # Homebridge asks when it starts: the lamp itself answers, not what was known.
+    told = lambda k: [p for _, t, p, _ in m.messages[k:] if t == "tele/gw/Desk_lamp/SENSOR"]
+    read = lambda: m.publish("cmnd/gw/ZbSend", '{ "device":"Desk lamp", "cluster":6, "read":0}')
+    for what in ("as it is", "once more"):
+        time.sleep(1)
+        k = len(m.messages)
+        read()
+        soon("asked, it says how it is, " + what, lambda: told(k) == ['{"ZbReceived":{"Desk lamp":{"Device":"%s","Name":"Desk lamp","Power":1,"Dimmer":102,"CT":333,"Endpoint":1}}}' % LAMP[4:]], 3)
+    lamp.bright, k = 60, len(m.messages)
+    m.publish("cmnd/gw/ZbSend", '{"Device":"Desk lamp","Read":{"Dimmer":true}}')
+    soon("which may be news", lambda: len(told(k)) == 1 and '"Dimmer":152' in told(k)[0], 3)
+    b.api("POST", f"devices/{LAMP}/command", {"read": ["Power"]})
+    soon("the page can ask as well", lambda: len(told(k)) == 2, 3)
+
+    lamp.gone = True
+    start = time.monotonic()
+    tell("Power", 0)
+    soon("one without power is given up", lambda: b.devices()[LAMP]["failed"], 25)
+    check(10 < time.monotonic() - start < 22 and now()["Power"] == 1, "after a while, and stays as it was", time.monotonic() - start)
+    k = len(m.messages)
+    read()
+    time.sleep(4)
+    check(told(k) == [], "asked how it is, it says nothing", told(k))
+    lamp.gone = False
+    soon("and found again by itself", lambda: not b.devices()[LAMP]["failed"], 40)
+    soon("which it says then", lambda: len(told(k)) == 1 and '"Power":1' in told(k)[0], 3)
+    time.sleep(1)
+    check(lamp.on, "what was given up isn't done later")
+
+    k = len(m.messages)
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": False}))
+    soon("it is there after a restart, without Zigbee", lambda: b.devices().get(LAMP, {}).get("name") == "Desk lamp" and now()["Power"] == 1, 10)
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online", k), "MQTT is back")
+    k = len(m.messages)
+    read()
+    soon("which it doesn't need to say how it is", lambda: len(told(k)) == 1 and '"Power":1' in told(k)[0], 5)
+    tell("Power", 0)
+    soon("and answers", lambda: not lamp.on and now()["Power"] == 0, 8)
+    b.api("DELETE", "devices/" + LAMP)
+    check(LAMP not in b.devices(), "removed")
+
+
+def scripts(b):
+    """What the old bridge's Berry scripts did, by settings."""
+    door, climate = ieee(0x2B05), ieee(0x2B03)
+    b.name_all()
+    check({"topics", "messages", "restarts"} <= set(b.api("GET", "info")["features"]), "this board can")
+    first = b.api("GET", "restarts")
+    check(len(first) == 1 and first[0]["boot"] >= 1 and first[0]["why"] and first[0]["version"], "the first start is noted", first)
+
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT")
+    kept = lambda: {t[8:]: p.decode() for t, p in m.retained.items() if t.startswith("tele/gw/") and t.count("/") == 3}
+    own = lambda dev, mqtt: b.api("PATCH", "devices/" + dev, {"mqtt": mqtt})
+
+    # As it always was: a door's status word and its state on one topic, the
+    # state last.
+    n = len(m.messages)
+    b.ask("set 2b05 zone 1")
+    check(m.wait("tele/gw/Front_door/SENSOR", lambda p: '"Contact":1' in p, n), "the whole message")
+    time.sleep(0.5)
+    check([p for _, t, p, r in m.messages[n:] if t == "tele/gw/Front_door/Contact"] == ["1", "1"] and kept()["Front_door/Contact"] == "1" and "Front_door/SENSOR" not in kept(),
+          "without a wish nothing is different", m.messages[n:])
+
+    # Under a name of its own, kept or not, and the old one is taken away.
+    own(door, {"retain": True, "alone": {"ZoneStatusChange": False, "Contact": {"name": "State"}}})
+    soon("the new name has the last value at once, the old one is gone", lambda: kept().get("Front_door/State") == "1" and "Front_door/Contact" not in kept())
+    n = len(m.messages)
+    b.ask("set 2b05 zone 0")
+    check(m.wait("tele/gw/Front_door/State", lambda p: p == "0", n), "renamed")
+    soon("and the whole message is kept, too", lambda: '"Contact":0' in kept().get("Front_door/SENSOR", ""))
+    check(not [1 for _, t, p, r in m.messages[n:] if t == "tele/gw/Front_door/Contact"], "nothing under the old name")
+    own(climate, {"alone": {"Humidity": {"retain": False}, "Temperature": {"name": "T"}, "LinkQuality": {}}})
+    n = len(m.messages)
+    b.ask("set 2b03 temperature 2310")
+    b.ask("set 2b03 humidity 4870")
+    # The empty message that took the kept one away may still be on its way.
+    got = m.wait("tele/gw/Landing_climate/Humidity", lambda p: p, n)
+    check(got and got[1] == "48.7" and not got[2], "sent without being kept", got)
+    got = m.wait("tele/gw/Landing_climate/T", since=n)
+    check(got and got[1] == "23.1" and got[2], "and kept under another name", got)
+    for bad, code in (({"alone": {"Power": {"name": "a/b"}}}, "topic"), ({"alone": {"Power": {"name": "SENSOR"}}}, "topic"), ({"alone": []}, "bad_request"),
+                      ({"alone": {f"A{i}": {} for i in range(25)}}, "too_many")):
+        refused(b, "PATCH", "devices/" + door, {"mqtt": bad}, code)
+    check(b.devices()[door]["mqtt"]["alone"]["Contact"] == {"name": "State"}, "a refused one changes nothing")
+
+    # Rules on every message, on all of one message, and in turn.
+    value = lambda attr, op, v, **more: {"t": "value", "dev": climate, "ep": 1, "attr": attr, "op": op, "v": v, **more}
+    say = lambda what: [{"a": "mqtt", "topic": "say", "payload": what}]
+    event = lambda name: [{"t": "event", "name": name}]
+    b.api("PUT", "rules", {"yeelights": [{"name": "Desk", "host": HOST}], "rules": [
+        {"id": "a", "when": [value("Temperature", ">", 26, each=True)], "do": say("each")},
+        {"id": "b", "when": [value("Temperature", ">", 26)], "do": say("once")},
+        {"id": "c", "all": True, "when": [value("Temperature", ">", 26), value("Humidity", "<", 50)], "do": say("both")},
+        {"id": "d", "when": event("turn"), "do": [{"a": "mqtt", "topic": "say", "payload": "{alt}"}]},
+        {"id": "e", "when": event("desk"), "do": [{"a": "yeelight", "host": HOST, "v": "$", "bright": 40}]},
+        {"id": "f", "when": event("num"), "do": [{"a": "event", "name": "turned", "v": 7}]},
+        {"id": "g", "when": event("turned"), "do": say("got {value}")}]})
+    said = lambda n: [p for _, t, p, _ in m.messages[n:] if t == "say"]
+    n = len(m.messages)
+    b.ask("set 2b03 temperature 2700")
+    soon("the first time both", lambda: sorted(said(n)) == ["each", "once"])
+    time.sleep(0.6)
+    b.ask("set 2b03 temperature 2710")
+    soon("the second one is told, too", lambda: len(said(n)) > 2, 8)
+    check(sorted(said(n)) == ["each", "each", "once"], "then only the one for every report", m.messages[n:])
+    time.sleep(0.6)
+    check("both" not in said(n), "one value isn't both", said(n))
+    n = len(m.messages)
+    b.ask("set 2b03 temperature 2720")
+    b.ask("set 2b03 humidity 4100")
+    soon("both in one message", lambda: "both" in said(n))
+    n = len(m.messages)
+    for _ in range(3):
+        m.publish("cmnd/gw/Event", "turn")
+    soon("in turn", lambda: said(n) == ["1", "0", "1"])
+    m.publish("cmnd/gw/Event", "num")
+    soon("a number as the page sends it", lambda: said(n)[3:] == ["got 7"])
+
+    lamp = Lamp()
+    m.publish("cmnd/gw/Event", "desk=1")
+    soon("a lamp on, with its brightness", lambda: lamp.told == [[("set_power", ["on"]), ("set_bright", [40])]], 6)
+    lamp.deaf = 1
+    n = len(m.messages)
+    m.publish("cmnd/gw/YeeLight", '{"device":"Desk","power":1}')
+    got = m.wait("stat/gw/RESULT", since=n)
+    check(got and json.loads(got[1]) == {"YeeLight": {"name": "Desk", "ip": HOST, "method": "setPower", "power": 1}}, "the script's command", got)
+    soon("which is full brightness, said again when it goes unheard", lambda: lamp.told[1:] == [[("set_power", ["on"]), ("set_bright", [100])]], 6)
+    m.publish("cmnd/gw/YeeLight", '{"device":"Desk","power":0}')
+    soon("and off", lambda: lamp.told[2:] == [[("set_power", ["off"])]], 6)
+
+    # Two that undo each other stop by themselves, and say so.
+    stored, plug = rules(b), ieee(0x1A03)
+    flip = lambda i, at, to: {"id": i, "when": [{"t": "value", "dev": plug, "ep": 1, "attr": "Power", "op": "=", "v": at}],
+                              "do": [{"a": "set", "dev": plug, "ep": 1, "cmd": "Power", "v": [to]}]}
+    b.api("PUT", "rules", {"rules": [flip("on", 0, 1), flip("off", 1, 0)]})
+    n = len(m.messages)
+    b.api("POST", f"devices/{plug}/command", {"ep": 1, "cmd": "Power", "v": [2]})
+    soon("they give up", lambda: any(x.get("loop") for x in b.api("GET", "rules/status").values()), 30)
+    time.sleep(1)
+    went = lambda: sum(t == "tele/gw/Desk_plug/SENSOR" for _, t, _, _ in m.messages[n:])
+    at = went()
+    time.sleep(4)
+    check(5 < at < 40 and went() == at, "and the plug is left alone", (at, went()))
+    b.api("PUT", "rules", stored)
+
+    # Without PSRAM there is an end to it; with it 64 of them are nothing. What goes in can be changed again.
+    before, many = rules(b), lambda n: {"rules": [{"id": f"m{i}", "name": f"Rule {i}", "when": event(f"m{i}"), "do": say("x" * 180)} for i in range(n)]}
+    if b.api("GET", "bridge")["psram"]:
+        b.api("PUT", "rules", many(64))
+        check(len(b.api("GET", "rules")["rules"]) == 64, "with PSRAM there is room")
+    else:
+        refused(b, "PUT", "rules", many(64), "memory")
+        check(rules(b) == before, "too many change nothing")
+        took = 0
+        for n in range(20, 64, 4):
+            try:
+                b.api("PUT", "rules", many(n))
+            except ApiError as e:
+                check(e.body["error"] == "memory", "it says why", e.body)
+                break
+            took = n
+        check(took >= 20, "some fit", took)
+        for name in ("One", "Two"):
+            # At the very limit what else is going on counts: MQTT, an answer that
+            # is still on its way. A moment later there is room.
+            for again in range(4):
+                try:
+                    b.api("PUT", "rules", {"rules": [{**r, "name": name} for r in many(took)["rules"]]})
+                    break
+                except ApiError as e:
+                    check(e.body["error"] == "memory" and again < 3, "changing as many as fit", e.body)
+                    print(f"  no room to change {took} triggers, try {again + 1}")
+                    time.sleep(1)
+        b.api("PUT", "timezone", {"place": {"lat": 10, "lon": 20}})
+        check(b.api("GET", "rules")["rules"][-1]["name"] == "Two", "as many as fit can be changed")
+    b.api("PUT", "rules", before)
+
+    # All of it after a restart, which is noted.
+    time.sleep(5.5)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.online()
+    check(b.devices()[door]["mqtt"] == {"retain": True, "alone": {"ZoneStatusChange": False, "Contact": {"name": "State"}}}, "the names are still there")
+    last = b.api("GET", "restarts")
+    check(len(last) == 2 and last[0]["boot"] == first[0]["boot"] and last[1]["boot"] == first[0]["boot"] + 1 and last[1]["why"] != first[0]["why"], "the restart is noted", last)
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online", n, 15), "MQTT is back")
+    own(door, None)
+    soon("back to how it always was", lambda: kept().get("Front_door/Contact") == "0" and "Front_door/State" not in kept() and "Front_door/SENSOR" not in kept())
+    check("mqtt" not in b.devices()[door], "with nothing left of it")
+    given_up(b, own, kept)
+
+
+def given_up(b, own, kept):
+    """What the server keeps goes with a device's name, and with the device."""
+    climate, other, switch = ieee(0x2B03), ieee(0x2B04), ieee(0x1A01)
+    call = lambda dev, **what: b.api("PATCH", "devices/" + dev, what)
+    of = lambda name: {t.split("/")[1]: v for t, v in kept().items() if t.split("/")[0] == name}
+    own(climate, None)
+    b.ask("set 2b03 temperature 2150")
+    b.ask("set 2b03 humidity 4400")
+    b.ask("set 2b04 temperature 1980")
+    soon("kept as ever", lambda: of("Landing_climate").get("Temperature") == "21.5" and of("Landing_climate").get("Humidity") == "44" and "Temperature" in of("Bedroom_climate"))
+    was = of("Landing_climate")
+    call(climate, name="Upstairs")
+    soon("renamed: all of it is under the new name at once, and nothing under the old one", lambda: of("Upstairs").keys() == was.keys() and not of("Landing_climate"))
+    m.publish("cmnd/gw/ZbName", "Upstairs,Landing climate")
+    soon("by command as well", lambda: of("Landing_climate").keys() == was.keys() and not of("Upstairs"))
+    n = len(m.messages)
+    call(climate, name="Landing+climate")
+    time.sleep(0.6)
+    check(of("Landing_climate").keys() == was.keys() and not [t for _, t, p, r in m.messages[n:] if r and not p], "names that make the same topic change nothing", m.messages[n:])
+
+    # Two of one name, which only the command allows.
+    m.publish("cmnd/gw/ZbName", "Bedroom climate,Landing climate")
+    soon("the second one has the topic now", lambda: of("Landing_climate").get("Temperature", "").startswith("19") and not of("Bedroom_climate"))
+    call(other, name="Bedroom climate")
+    soon("it goes back", lambda: "Temperature" in of("Bedroom_climate"))
+    check(of("Landing_climate").keys() == was.keys(), "and what the other one uses isn't emptied", kept())
+
+    # Without a name it is its address, as when it was new.
+    call(climate, name="")
+    soon("under its address", lambda: "Humidity" in of("2B03") and not of("Landing_climate"))
+    call(climate, name="Landing climate")
+    soon("named: nothing stays there", lambda: "Humidity" in of("Landing_climate") and not of("2B03"))
+
+    # Whole messages go by the names of the keys.
+    own(switch, {"retain": True})
+    b.ask("flip 1a01 1")
+    b.ask("flip 1a01 2")
+    soon("a switch's messages, kept for each key", lambda: "SENSOR" in of("Hall_light") and "SENSOR" in of("Porch_light"))
+    call(switch, eps={"2": "Garden light"})
+    soon("one key renamed", lambda: not of("Porch_light"))
+    check("SENSOR" in of("Hall_light"), "the other one stays", kept())
+    own(switch, None)
+    soon("not kept any more", lambda: not of("Hall_light"))
+
+    # While the server is away it waits; what is newest counts.
+    b.api("PUT", "mqtt", {"enabled": False})
+    call(climate, name="Attic")
+    call(climate, name="Cellar")
+    call(other, name="Attic")
+    before = kept()
+    check(of("Landing_climate") and not of("Attic") and not of("Cellar"), "nothing is told without it", before)
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    soon("told once it is there", lambda: of("Cellar").get("Temperature", "").startswith("21") and of("Attic").get("Temperature", "").startswith("19") and not of("Landing_climate") and not of("Bedroom_climate"), 15)
+
+    # And with the device.
+    b.api("DELETE", "devices/" + climate)
+    soon("removed: nothing of it stays", lambda: not of("Cellar"))
+    check("Temperature" in of("Attic"), "the others are left alone", kept())
+
+
+class Web:
+    """Takes the calls of triggers."""
+
+    def __init__(self):
+        import http.server
+        import threading
+        paths = self.paths = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                paths.append(self.path)
+                if self.path.endswith("endless"): # as a camera's picture
+                    try:
+                        self.wfile.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                        while True:
+                            self.wfile.write(b"4\r\nmore\r\n")
+                            time.sleep(0.3)
+                    except OSError:
+                        paths.append("closed")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = s.server_port
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+
+
+def tuya(b):
+    """Devices with Tuya's own data points, TS0601: known by their maker."""
+    m = Broker()
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online", timeout=8), "MQTT")
+    check("tuya_devices" in b.api("GET", "info")["features"], "the page is told")
+    b.api("POST", "zigbee/permit", {"seconds": 200})
+    dimmer, shade, valve, remote, other = 0x1B01, 0x1B02, 0x1B03, 0x1B04, 0x1B05
+    b.ask("tuya 1b01 _TZE200_fjjbhx9d 1:1:0,2:2:500,7:1:1,8:2:1000")
+    b.ask("tuya 1b02 _TZE200_wmcdj3aq 1:4:1,2:2:0,3:2:30")
+    b.ask("tuya 1b03 _TZE200_ckud7u2l 2:2:200,3:2:185,7:1:0")
+    b.ask("tuya 1b04 _TZE200_dhke3p9w 1:4:0,3:4:0")
+    b.ask("tuya 1b05 _TZE200_madeup00 1:1:0,2:2:0")
+    five = [ieee(n) for n in (dimmer, shade, valve, remote, other)]
+    Bench.until(lambda: all(b.devices().get(i, {}).get("ready") for i in five), 40, "all five to be paired", 0.5)
+    d = b.devices()
+    eps = d[five[0]]["eps"]
+    check([e["id"] for e in eps] == [1, 2] and all(6 in e["in"] and 8 in e["in"] and 4 not in e["in"] for e in eps), "two keys that dim", eps)
+    soon("and how they are", lambda: [value(b, dimmer, "Dimmer", e) for e in (1, 2)] == [127, 254] and value(b, dimmer, "Power", 2) == 1)
+    check(len(d[five[3]]["eps"]) == 8 and len(d[five[4]]["eps"]) == 1, "a remote with eight keys, and one nobody knows")
+
+    b.api("PATCH", "devices/" + five[0], {"name": "Dining lamps"})
+    b.api("PATCH", "devices/" + five[0], {"eps": {"2": "Table"}})
+
+    def send(node, ep, cmd, *v):
+        b.api("POST", f"devices/{ieee(node)}/command", {"ep": ep, "cmd": cmd, "v": list(v)})
+
+    send(dimmer, 2, "Power", 0)
+    soon("the second is off", lambda: b.ask("points 1b01") == "1=0 2=500 7=0 8=1000" and value(b, dimmer, "Power", 2) == 0)
+    n = len(m.messages)
+    send(dimmer, 1, "Dimmer", 254)
+    soon("the first is on and bright", lambda: b.ask("points 1b01") == "1=1 2=1000 7=0 8=1000" and value(b, dimmer, "Dimmer") == 254)
+    check(m.wait("tele/gw/Dining_lamps/SENSOR", lambda p: '"Dimmer":254' in p and '"Endpoint":1' in p, n), "said as Tasmota says it", m.messages[n:])
+    n = len(m.messages)
+    b.ask("point 1b01 7 1")
+    check(m.wait("tele/gw/Table/SENSOR", lambda p: '"Power":1' in p and '"Endpoint":2' in p, n), "by hand, under the key's name", m.messages[n:])
+
+    send(shade, 1, "ShutterLift", 80)
+    soon("the shade is told where to go", lambda: b.ask("points 1b02") == "1=1 2=80 3=30")
+    check(value(b, shade, "CurrentPositionLiftPercentage") == 80, "which counts as where it is", b.devices()[five[1]])
+    b.ask("point 1b02 3 80")
+    send(shade, 1, "ShutterOpen")
+    soon("and opened", lambda: b.ask("points 1b02").startswith("1=2"))
+    check(value(b, valve, "OccupiedHeatingSetpoint") == 20 and value(b, valve, "LocalTemperature") == 18.5, "a radiator", b.devices()[five[2]])
+    b.ask("point 1b05 2 7")
+    soon("numbers stay where nothing is known", lambda: value(b, other, "EF00/0202") == 7)
+
+    # A key of the remote switches a switch, and two switches of both kinds are linked.
+    doc = b.api("GET", "rules")
+    doc["rules"] = [{"id": "r1", "name": "Key 3", "on": True, "when": [{"t": "press", "dev": five[3], "ep": 3, "press": "double"}],
+                     "if": [], "do": [{"a": "set", "dev": ieee(0x1A06), "ep": 1, "cmd": "Power", "v": [2]}]}]
+    doc["links"] = [{"id": "l1", "name": "Dining", "on": True, "members": [{"dev": five[0], "ep": 2}, {"dev": ieee(0x1A01), "ep": 1}]}]
+    b.api("PUT", "rules", doc)
+    was = powers(b, 0x1A06)[0]
+    b.ask("point 1b04 3 1")
+    soon("a double press", lambda: powers(b, 0x1A06)[0] == 1 - was)
+    b.ask("point 1b01 7 0")
+    time.sleep(1)
+    b.ask("point 1b01 7 1")
+    soon("one switch follows the other", lambda: powers(b, 0x1A01)[0] == 1)
+    time.sleep(1)
+    b.ask("flip 1a01 1")
+    soon("and the other way", lambda: "7=0" in b.ask("points 1b01"))
+
+    # Kept as they are, names and all.
+    b.restarted(lambda: b.api("POST", "restart"))
+    b.online()
+    d = b.devices()
+    check(len(d) == 21 and d[five[0]]["eps"][1]["name"] == "Table" and 8 in d[five[0]]["eps"][1]["in"], "all of it after a restart", d.get(five[0]))
+    send(dimmer, 2, "Dimmer", 127)
+    soon("and it works", lambda: "8=500" in b.ask("points 1b01"), 8)
+
+
+def circuits(b):
+    """Two lamps on a key of the wall switch in the hall: their power really
+    goes with it, and what the broker hears of it."""
+    A, B, HALL = ieee(0x1A04), ieee(0x1A08), ieee(0x1A01)
+    names(b)
+    m = Broker()
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "the broker is there")
+    power = lambda node: b.devices()[ieee(node)].get("power")
+    state = lambda node: tuple(int(x) for x in b.ask(f"state {node:x}").split()[0].split(":")[1:])
+    said = lambda n, topic: [json.loads(p)["ZbReceived"] for _, t, p, _ in m.messages[n:] if t == f"tele/gw/{topic}/SENSOR"]
+    send = lambda dev, ep, cmd, v: b.api("POST", f"devices/{dev}/command", {"ep": ep, "cmd": cmd, "v": [v]})
+
+    # Both are on, and somebody says where they hang.
+    if not powers(b, 0x1A01)[1]:
+        b.ask("flip 1a01 2")
+    soon("the key is on", lambda: value(b, 0x1A01, "Power", 2) == 1)
+    for lamp, ms in ((0x1A04, 900), (0x1A08, 1800)):
+        send(ieee(lamp), 1, "Power", 1)
+        b.ask(f"fed {lamp:x} 1a01 2 {ms}")
+        b.api("PATCH", "devices/" + ieee(lamp), {"fed": {"dev": HALL, "ep": 2}})
+        soon("a lamp is on", lambda: value(b, lamp, "Power") == 1)
+    b.api("PATCH", "devices/" + HALL, {"others": [2]})
+    d = b.devices()
+    check(d[A]["fed"] == {"dev": HALL, "ep": 2} and d[HALL]["others"] == [2] and not d[A].get("power"), "it is kept", d[A], d[HALL])
+    for one, fed in ((A, {"dev": A, "ep": 1}), (A, {"dev": HALL, "ep": 9}), (A, {"dev": "0000000000000001", "ep": 1}), (HALL, {"dev": ieee(0x1A02), "ep": 1}), (ieee(0x1A02), {"dev": A, "ep": 1}),
+                     (A, {"dev": HALL}), (A, 7), (ieee(0x2B03), {"dev": HALL, "ep": 1})):
+        refused(b, "PATCH", "devices/" + one, {"fed": fed}, "fed")
+    check("circuits" in b.api("GET", "info")["features"], "the page is told that it can")
+
+    # Somebody switches the wall off: they are without power, not broken.
+    n = len(m.messages)
+    b.ask("flip 1a01 2")
+    soon("both without power", lambda: (power(0x1A04), power(0x1A08)) == ("off", "off"))
+    check(m.wait("tele/gw/Bedroom_lamp/SENSOR", lambda p: '"Power":0' in p, n), "which the broker hears")
+    check(m.wait("tele/gw/Reading_lamp/SENSOR", lambda p: '"Power":0' in p, n), "of each")
+    order = [t.split("/")[2] for _, t, p, _ in m.messages[n:] if t.endswith("/SENSOR") and '"Power":0' in p]
+    check(order[0] == "Porch_light" and sorted(order[1:]) == ["Bedroom_lamp", "Reading_lamp"], "after the key, once each", order)
+    check(not any(b.devices()[x]["failed"] for x in (A, B)), "neither is at fault")
+
+    # The Home app starts, and asks everything how it is, all at once. For those
+    # without power the bridge answers.
+    n = len(m.messages)
+    start = time.monotonic()
+    for i in range(40):
+        name = ("Bedroom lamp", "Reading lamp", "Porch light", "0x1A02")[i % 4]
+        m.publish("cmnd/gw/ZbSend", json.dumps({"device": name, "cluster": 6, "read": 0}))
+    done = lambda: sum(t == "stat/gw/RESULT" and p == '{"ZbSend":"Done"}' for _, t, p, _ in m.messages[n:])
+    soon("each is taken", lambda: done() == 40, 8)
+    print(f"  40 questions taken in {time.monotonic() - start:.1f} s")
+    for lamp in ("Bedroom_lamp", "Reading_lamp"):
+        soon("and answered", lambda: sum('"Power":0' in p for _, t, p, _ in m.messages[n:] if t == f"tele/gw/{lamp}/SENSOR") == 10)
+    check(m.wait("tele/gw/Porch_light/SENSOR", lambda p: '"Power":0' in p, n), "by the key itself, too")
+    time.sleep(6)
+    check(not any(b.devices()[x]["failed"] for x in (A, B)) and power(0x1A04) == "off", "nothing went into the dark")
+    d = b.api("GET", "mqtt")
+    check(d["unsent"] == 0 and 0 < d["queued_max"] <= 16384 and d["free_min"] > 24576, "none was lost", d)
+
+    # Brightness and white wait. They light nothing.
+    send(A, 1, "Dimmer", 77)
+    m.publish("cmnd/gw/ZbSend", '{"Device":"Bedroom lamp","Send":{"CT":251}}')
+    soon("both are held", lambda: b.devices()[A].get("held") == {"Dimmer": 77, "CT": 251})
+    time.sleep(1)
+    check(powers(b, 0x1A01)[1] == 0 and power(0x1A04) == "off", "and nothing is lit")
+
+    # One of them is switched on over MQTT, as the Home app does.
+    n = len(m.messages)
+    start = time.monotonic()
+    m.publish("cmnd/gw/ZbSend", '{"Device":"Bedroom lamp","Send":{"Power":1}}')
+    soon("its key goes on", lambda: powers(b, 0x1A01)[1] == 1, 2)
+    soon("and the lamp, as it was to be", lambda: state(0x1A04) == (1, 77, 251), 6)
+    check(m.wait("tele/gw/Bedroom_lamp/SENSOR", lambda p: '"Power":1' in p, n), "which it says itself")
+    print(f"  on {time.monotonic() - start:.1f} s after the command, with a lamp that takes 0.9 s to start")
+    soon("all have power", lambda: (power(0x1A04), power(0x1A08)) == (None, None))
+    check(not b.devices()[A].get("held"), "nothing is held any more")
+
+    # One off by itself, its key stays on. Then the key's name for all of them.
+    send(A, 1, "Power", 0)
+    soon("one off", lambda: state(0x1A04)[0] == 0 and value(b, 0x1A04, "Power") == 0)
+    time.sleep(1)
+    check(powers(b, 0x1A01)[1] == 1 and state(0x1A08)[0] == 1, "by itself")
+    n = len(m.messages)
+    m.publish("cmnd/gw/ZbSend", '{"Device":"Porch light","Send":{"Dimmer":140}}')
+    soon("every lamp of the key", lambda: state(0x1A04)[:2] == (1, 140) and state(0x1A08)[:2] == (1, 140))
+    check(m.wait("tele/gw/Porch_light/SENSOR", lambda p: '"Dimmer":140' in p, n), "and the key's name says so")
+    time.sleep(1)
+    # The other one, alone on for a second, may have told its own just before.
+    dims = [list(x.values())[0]["Dimmer"] for x in said(n, "Porch_light") if "Dimmer" in list(x.values())[0]]
+    check(dims.count(140) == 1 and dims[-1] == 140, "once", said(n, "Porch_light"))
+
+    # Off while it starts: it is off when it has started.
+    b.ask("flip 1a01 2")
+    soon("dark again", lambda: power(0x1A08) == "off")
+    b.ask("flip 1a01 2")
+    soon("starting", lambda: power(0x1A08) == "waking", 1.5)
+    send(B, 1, "Power", 0)
+    soon("off as soon as it could be told", lambda: power(0x1A08) is None and state(0x1A08)[0] == 0, 6)
+    soon("the other is on", lambda: state(0x1A04)[0] == 1)
+
+    # The link of two switches takes the lamp's key with it: one press is enough.
+    b.api("PUT", "rules", {"links": [{"id": "l1", "name": "Porch", "on": True, "members": [{"dev": ieee(0x1A06), "ep": 1}, {"dev": A, "ep": 1}]}], "rules": []})
+    if not powers(b, 0x1A06)[0]:
+        b.ask("flip 1a06 1")
+    soon("linked", lambda: powers(b, 0x1A06)[0] == 1 and state(0x1A04)[0] == 1)
+    time.sleep(2.5)
+    b.ask("flip 1a01 2")
+    soon("the other switch goes off with the lamp", lambda: powers(b, 0x1A06)[0] == 0)
+    time.sleep(5)
+    check(powers(b, 0x1A01)[1] == 0 and powers(b, 0x1A06)[0] == 0, "and no light goes on by itself", powers(b, 0x1A01), powers(b, 0x1A06))
+    b.ask("flip 1a06 1")
+    soon("one press there lights it", lambda: powers(b, 0x1A01)[1] == 1 and state(0x1A04)[0] == 1, 8)
+    b.api("PUT", "rules", {"links": [], "rules": []})
+
+    # A restart while the key is off: the bridge asks it, and tells nobody "on".
+    b.ask("flip 1a01 2")
+    soon("off", lambda: power(0x1A04) == "off")
+    time.sleep(5.5)
+    n = len(m.messages)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.online()
+    d = b.devices()
+    check(d[A]["fed"] == {"dev": HALL, "ep": 2} and d[B]["fed"] == d[A]["fed"] and d[HALL]["others"] == [2], "kept through a restart", d[A])
+    soon("and known to be off again", lambda: (power(0x1A04), power(0x1A08)) == ("off", "off"), 25)
+    check(not any(b.devices()[x]["failed"] for x in (A, B)), "without a fault")
+    send(B, 1, "Power", 1)
+    soon("it still works", lambda: state(0x1A08)[0] == 1 and power(0x1A08) is None, 8)
+    check(not [x for x in said(n, "Bedroom_lamp") if list(x.values())[0].get("Power") == 1 and power(0x1A04) == "off"], "no lamp was said to be on that wasn't")
+
+    # A device that is removed takes its circuit's power with it, not the lamp.
+    b.api("PATCH", "devices/" + B, {"fed": None})
+    check("fed" not in b.devices()[B], "taken off the key")
+    print("  the task's longest turn:", b.api("GET", "bridge")["longest_ms"], "ms")
+
+
+def the_page(b):
+    """The page is sent once: a browser that has it is told so."""
+    def get(**more):
+        c = http.client.HTTPConnection("127.0.0.1", b.port, timeout=10)
+        c.request("GET", "/", headers={"Host": GUEST, **more})
+        a = c.getresponse()
+        r = a.status, a.getheader("ETag"), a.getheader("Cache-Control"), len(a.read())
+        c.close()
+        return r
+    r = get()
+    check(r[0] == 200 and r[1] and len(r[1]) > 8 and r[2] == "no-cache" and r[3] > 50000, "the page, with a mark", r)
+    check(get(**{"If-None-Match": r[1]}) == (304, r[1], "no-cache", 0), "not again to who has it")
+    check(get(**{"If-None-Match": '"another"'})[::3] == (200, r[3]), "but to who has an older one")
+
+
+def talk(b):
+    the_page(b)
+    for part in (names, asked, commands):
+        part(b)
+    mqtt(b, m)
+    noted(b, m)
+    at_once(b, m)
+    in_two_parts(b, m)
+    new_settings(b, m)
+    all_at_once(b, m)
+    all_asked(b, m)
+    slider(b, m)
+    busy(b, m)
+    doc = triggers(b, m)
+    groups(b)
+    the_map(b)
+    settings(b, m)
+    device_firmware(b)
+    drivers(b)
+    capitals(b)
+    out_of_reach(b)
+    restart(b, m, doc)
+
+
+# Each on a bridge of its own, side by side; but not "scripts" beside "wifi",
+# since Yeelight lamps have ports of their own.
+PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
+         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116)}
+
+
+def run(name):
+    part, port = PARTS[name]
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory() as work:
+        b = Bench(work, port=port, radio=port + 1, control=port + 2)
+        try:
+            b.start()
+            b.set_up()
+            b.online()
+            b.pair_all()
+            part(b)
+            log = b.console()
+            crash = re.search(r"assert failed|Guru Meditation|Stack canary|Out of memory|Backtrace", log)
+            check(not crash, "no crash", crash and log[max(0, crash.start() - 1500):crash.start() + 1500])
+            # Writing the devices took 4 seconds once. Forming a network may wait for the radio, and taking over ends in a restart.
+            # What says so may come before or after it: another task writes that line.
+            stood = [x for x in re.findall(r"(.*\n.*Nothing went on for (\d+) ms.*\n(?!(?:.*\n){0,3}?.*(?: move: |Forming a new|Zigbee: (?:forming|online|no_network|leaving))).*)", log)
+                     if int(x[1]) >= 3000 and " move: This bridge takes the place of" not in x[0].split("\n")[0]]
+            check(not stood, "it goes on while files are written", stood)
+            held = sorted(set(re.findall(r"(\S+) was opened with the lock held", log)))
+            check(not held, "nobody waits for a file with the bridge's lock", held)
+        except Exception as e:  # noqa: BLE001
+            check(False, "the test ran to its end:", "".join(traceback.format_exception(e)))
+        finally:
+            b.stop()
+            if failed or "-v" in sys.argv:
+                print("\n".join(b.console().splitlines()[-60:]))
+            free = re.findall(r"(\d+) bytes free, largest block (\d+)", b.console())
+    print(f"test_home {name}: {done} checks, {failed} failed, {time.monotonic() - start:.0f} s; free at the start {free}", flush=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    chosen = [a for a in sys.argv[1:] if a in PARTS] or list(PARTS)
+    if len(chosen) == 1:
+        web, m = Web(), Broker()
+        sys.exit(run(chosen[0]))
+    flags = [a for a in sys.argv[1:] if a not in PARTS]
+    sys.exit(max(p.wait() for p in [subprocess.Popen([sys.executable, __file__, n, *flags]) for n in chosen]))

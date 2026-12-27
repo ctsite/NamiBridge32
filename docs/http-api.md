@@ -1,0 +1,180 @@
+# HTTP API
+
+What the page uses, at `http://<bridge>/api/`. JSON both ways unless noted.
+
+## Access rules
+
+- Every request that changes something needs the header `X-Nami: 1`.
+- With an admin password: `POST login` gives a session cookie, 30 minutes idle, 7 days at most. Without one, requests from the home network count as signed in, if `Host` is the bridge's address or name.
+- Errors are `{"error": "<code>"}`. Codes are stable; the page has a text for each (`e.<code>` in `i18n/ui/`). 400 the request, 401 `login_required`, 403 not from here, 404 `no_…` or `not_found`, 409 not now, 429 `too_many_attempts` with `retry_s`, 5xx the bridge.
+- JSON nested deeper than 32 is `bad_request`, and a body has to be there within 20 seconds, files excepted: the bridge serves one request at a time.
+- Every JSON answer has the running version in the header `X-Nami-Version`, so that a page from before an update notices.
+- Every answer to whoever is signed in has `X-Nami-Update`: a newer version the bridge knows of, or nothing. `GET info` has the same as `update`, `null` for none ([firmware-update.md](firmware-update.md#looking-once-a-day)).
+- `info`, `reach`, `lang` and `login` are open. During setup, on the hotspot, so are `wifi/…`, `time` and `setup/finish`.
+
+## For those who ask a Tasmota bridge
+
+`GET /cm?cmnd=<command>` answers as Tasmota's web server does, so that ZigRouter and other tools find out what the devices are called without knowing which bridge it is: `ZbStatus1` lists every Zigbee device with its short address and name, `ZbStatus2 <device>` one with its keys' names, IEEE address, model and endpoints, `ZbStatus3 <device>` its values as well. `<device>` is a name, `0x1A2B` or its place in the list, from 1. A list is never cut short, however long it is. Bluetooth devices aren't on it.
+
+It only reads: every other command answers `{"Command":"Unknown"}`, and so do these while Zigbee is off or strengthens another network. With an admin password it takes that one by basic authentication, user `admin`; 401 without. Not from the setup hotspot.
+
+## Zigbee
+
+| Request | |
+|---|---|
+| `GET zigbee` | `on`, `state` (`online`, `starting`, …, `disabled` while switched off), `firmware`, `firmware_file` (the kind of file `zigbee/firmware` takes: `gbl` or `hex`), `devices`, `permit` seconds left, `channel`, `pan`, `ieee` |
+| `PUT zigbee` | `{"on"}` switches Zigbee on or off, on every board; `restart` tells whether the bridge restarts for it. While it is off, `devices` still lists its devices as they were, and what needs them answers `zigbee_off`. After taking over from a bridge while Zigbee was off (`after` in `GET zigbee`), switching it on needs the same address, `{"on":true,"after":"…"}`: whoever sends it says that this bridge is unplugged. `changed` without it. Nobody asks that bridge |
+| `POST zigbee/permit` | `{"seconds"}`, 0 closes |
+| `POST zigbee/new-network` | leaves the network and forms another |
+| `GET zigbee/network` | the network **with its keys**, a backup file. `PUT` continues it here |
+| `POST zigbee/firmware` | the radio's image as the body. `no_bootloader`, `not_radio_firmware`, `upload_failed`, … |
+| `GET zigbee/names` | names from a Tasmota bridge: `running`, `done`, `total`, `waiting`, `error`; with `?list=1` also `names` |
+| `POST zigbee/names` | `{"host","password"}` starts reading; `DELETE` forgets what waits |
+| `… zigbee/move` | take the place of a Tasmota bridge, see below |
+
+## Devices
+
+| Request | |
+|---|---|
+| `GET devices?since=<rev>` | `rev`, `all`, `state`, `permit`, `presses` and the `devices` that changed since, were heard (told at most once a minute) or stopped answering; all of them without `since` |
+| `PATCH devices/<ieee>` | `{"name","eps":{"2":"Fan"}}`, an empty name removes it. `name_taken`. `mqtt`, with the feature `topics`: what is sent alone, under what name, and what the server keeps ([mqtt.md](mqtt.md)); it replaces the whole object, `null` removes it. `topic` for a name that can't be one, `too_many`. With the feature `circuits` ([circuits.md](circuits.md)): `{"fed":{"dev","ep"}}` for a lamp, the key of a wall switch that cuts it off from power, `{"fed":{"plain":true}}` for a switch the bridge doesn't know, `null` for none; `{"others":[1]}` for a switch, its keys that have ordinary bulbs as well. Refused with `fed` |
+| `DELETE devices/<ieee>` | asks it to leave and forgets it |
+| `POST devices/<ieee>/interview` | asks it again what it can do |
+| `POST devices/<ieee>/command` | `{"ep","cmd","v":[…]}` with Tasmota's command names, or `{"ep","read":[…]}` |
+| `POST devices/<ieee>/settings` | Only with the feature `tuya`, for devices with `"settings": true`: asks it what it can set (`components/nb_zigbee/src/zb_tuya.c`). One device at a time: the one before is forgotten. What a maker's model in one version has is kept in the bridge's flash, so for the next like it only the values are read. `{"anew":true}` asks for everything all the same, and so does a request after `interview`. `not_supported`, `zigbee_off` |
+| `GET devices/<ieee>/settings` | `state`: `none` (nobody asked, or another device was), `asking`, `ready`, `silent`; `items`: `[{"key","ep","value","busy","refused"}]`, `ep` only where each key has its own. `busy` until the device has said what it is now, `refused` when it stayed as it was. Without `value` it is known only that the device has it: with `busy` that is being read, without it the device didn't say, and it can be set all the same. Keys: `backlight` and `lock` 0 or 1; `led` 0 off, 1 while on, 2 while off, 3 always; `level` 0 to 2; `start`, after a power cut, 0 off, 1 on, 2 as before; `mode` 0 switch, 1 scene; `reverse`, `stay_off` 0 or 1; `turbo` 0 or 1, more power for the radio of SONOFF's ZBMicro |
+| `PUT devices/<ieee>/settings` | `{"key","ep","value"}`. `no_setting`, `value` |
+| `POST devices/<ieee>/firmware` | Only with the feature `device_updates`, for devices with `"firmware": true`: asks it what it runs. `busy` while another one is updated |
+| `GET devices/<ieee>/firmware` | `state`: `none` (with `busy` when another one is updated), `asking`, `silent`, `known`, `offered`, `sending`, `installing`, `done`, `failed`; `version`, `manuf`, `type` and, if it tells, `hw` (its hardware) as it says them, `to`, and while sending `sent`, `size`, `left` (seconds), `stopping`. `why` it failed: `stopped`, `silent`, `refused` (by the device), `bridge` (it was updated itself), `unsure` (taken, but no word of the new version) |
+| `PUT devices/<ieee>/firmware` | a Zigbee OTA file as the body, from its `1E F1 EE 0B` on. It is kept in memory while the device fetches it. `ask_first`, `busy`, `not_ota_file`, `other_device`, `other_hardware`, `not_newer_device`, `too_large` |
+| `DELETE devices/<ieee>/firmware` | stops it, until the device installs. `not_running` |
+
+A device has `ieee`, `node`, `name`, `model`, `manuf`, `type`, `sleepy`, `ready`, `battery` with `battery_at`, `seen` (both times UTC), `lqi` (of the last hop to the bridge; missing while unknown) and `eps`, each with `id`, `name`, `in`, `out` (clusters) and `values` under Tasmota's attribute names. While it is asked, `step` and `asleep`. With the feature `circuits` `fed` and `others` as they were set, and for a lamp on a key `power`, `off` or `waking`, while it has none or starts, and `held`, the `Dimmer` and `CT` it will be told then. A Bluetooth sensor has `"ble": true`, `rssi`, no `node`, and `0000` before its address; it answers `receive_only` to commands. A Bluetooth lamp has `lamp` instead of `rssi`, the number of apps and remotes it follows, and `0001` before a made-up address; it takes `Power`, `Dimmer`, `CT` and the `Dimmer…` steps, and its values are what it was last told. A lamp with `lan` is [one of Yeelight's](#yeelight-lamps). With the feature `tuya_devices` a `TS0601` device may have more `eps` than it says itself ([drivers.md](drivers.md)).
+
+### In place of a Tasmota bridge
+
+Where `features` of `GET info` has `move`; `not_supported` elsewhere. The other bridge is asked over its web server and only read, except that its `WebLog` is 3 for the time of reading. What was read, keys included, waits in files here, also through a restart, and is never in an answer or the log.
+
+| Request | |
+|---|---|
+| `GET zigbee/move` | `state`: `none`, `reading` or `ready`; `own`, how many Zigbee devices this bridge has; `error` of the last try. Reading: `step` (`network`, `devices`, `keys`), `done`, `total`, `devices` read so far. Ready: `host`, `devices`, `links` (devices with a key of their own), `channel`, `at`, `file` (it came from a backup), `here` (this very board was the old bridge), `same` (this bridge is in that network already, so nothing has to be paired again) |
+| `POST zigbee/move` | `{"host","password"}` starts reading. Errors, here or later in `error`: `host`, `busy`, `no_answer`, `no_reply` (it was cut short), `password`, `not_tasmota`, `no_zigbee` (its Zigbee isn't running), `option66` (its `SetOption66` is on, so the keys would go to its MQTT server), `storage`, `memory` |
+| `POST zigbee/move/file` | the backup of a bridge as the body, `namibridge-import.jsonl` ([import.md](import.md)), 192 KB at most. Only its head and its `cmd` lines are used here. Errors as above, and `bad_file` |
+| `PUT zigbee/move` | `{"replace":true}` takes over and restarts the bridge. While Zigbee is off here, the old bridge may go on: its devices are listed from then on, and `GET zigbee` has its address in `after`. `not_read`, `has_devices` (without `replace` while there are devices here), `storage`. Whether the old bridge is unplugged isn't checked: with Zigbee on here it has to be before this is sent |
+| `DELETE zigbee/move` | forgets what was read |
+
+### As a repeater
+
+With `{"repeater": true}` the radio strengthens another Zigbee network, and the bridge's own rests. `GET zigbee` then has `"repeater": true` and:
+
+- `state`: besides the radio's own states `searching`, `choosing` and `joining`; `no_network` and `online` are about the other network.
+- `error`, why it is on none: `""`, `none` (no network heard), `closed` (only ones that take no new devices), `failed`, `removed` (by its server).
+- `left`: seconds the search goes on.
+- `networks` while choosing: `pan`, `channel`, `lqi`.
+- `online`: `pan`, `channel`, `lqi` of the first hop to the server (0: not known yet), `direct` when that hop is the server, `children`: the battery devices that go through it.
+- `devices`: how many of its own rest. The list of devices has `"state": "repeater"`.
+
+| Request | |
+|---|---|
+| `PUT zigbee` | `{"repeater"}`, like `{"on"}` with a restart when it changes. `offline`: the bridge's own network isn't in the settings yet, so joining another would lose it |
+| `POST zigbee/repeater` | `{"do":"search"}` looks for up to 30 seconds and joins when just one network is open; `{"do":"join","pan":"0x…"}` picks one of several; `{"do":"leave"}`. `offline`: not now |
+
+What needs the bridge's own network answers `repeater`. The other network's key is never read from the radio.
+
+## Bluetooth
+
+Only with the feature `bluetooth`, which the ZB-GW03 doesn't have: there `state` is `none`, and the rest answers `not_supported`. Zigbee can be switched off there as well since 0.9.2.
+
+| Request | |
+|---|---|
+| `GET bluetooth` | `on`, `state`, `lamp_left` (seconds of pairing or of listening for an app), `around` (about how many Bluetooth devices of any kind were heard in a minute) and `heard`: `id`, `model`, `name`, `rssi`, `age`, `encrypted`, `buttons`, `values`; `key`, in a build with the feature `keys`, when a key would help: `none`, or `wrong` when the one there is doesn't fit. A kept device has the same `key` in `GET devices` while it can't be read |
+| `GET bluetooth/around` | Only with the feature `around`. `devices`, those heard that are neither sensors the bridge can read nor known to it: `mac`, `fixed` (false: it changes its address all the time), `name`, `model` (of a Xiaomi device), `company` and `service` (numbers of the Bluetooth SIG), `product` (Xiaomi's number for the model), `rssi`; 0 and `""` where it doesn't say. They are gathered for 15 seconds after each request, up to 48, the closest; ask again every few seconds, the first answer is empty. Meanwhile the bridge asks the devices for their names |
+| `PUT bluetooth` | `{"on"}`. On takes a restart |
+| `POST bluetooth/keep` | `{"id"}` from `heard`. `encrypted`, `too_many_sensors` |
+| `PUT bluetooth/keys` | Only with the feature `keys`, as the next three; a build has it when `CONFIG_NB_BLUETOOTH_KEYS=y` (off by default). `{"id","key"}`, the key of a sensor that encrypts its readings, 32 or 24 hex digits. It is tried at once on what was heard last: `bad_key`, `wrong_key`, `no_device` (nothing encrypted heard from it). It is stored when the sensor is kept. No answer of this API ever has a key |
+| `POST bluetooth/keys` | `{"view","locale"}` begins to fetch all keys of a Xiaomi account. `view` is a word of 16 to 32 characters that the page makes up, `locale` the language of Xiaomi's page (`zh_TW`). `busy`, `no_clock`, `memory`, `bluetooth_off` |
+| `GET bluetooth/keys?view=` | `state`: `off`, `start`, `wait` (for somebody to scan the code, with `left` seconds), `fetch`, `done`, `failed` with `error`: `offline`, `expired`, `refused`, `changed` (Xiaomi answered something unknown), `memory`. `region` of `regions`, `found`, and `devices`, whose keys wait in memory for an hour: `id`, `name`. `qr`, the address of a picture, and `link`, which it holds, are there only for the `view` that began, since whoever has them can take over the sign-in |
+| `DELETE bluetooth/keys` | Ends it, or forgets the keys that wait |
+| `POST bluetooth/lamp` | `{"do":"pair"}` calls a LampSmart Pro lamp for 40 seconds in all four encodings, `{"do":"blink","way":0…3}` turns it off and on in one of them, `{"do":"keep","way"}` adds it and answers with its `id`, `{"do":"stop"}` ends any of it. `{"do":"follow","id"}` listens 30 seconds for an app or remote nearby, `unfollow` forgets them all. `no_pairing`, `too_many_lamps`, `bluetooth_off` |
+
+`one_radio`: without a network cable only one of Zigbee and Bluetooth can run. `state`: `on`, `off`, `restart` (starts after one), `cable` (needs the network cable, or Zigbee switched off), `memory`, `failed` (it crashed at the last try), `none` (this board has none).
+
+Who knows the id a Bluetooth lamp listens to controls it, so no answer, message or log line has it. It is in `sensors.jsonl` only.
+
+## Yeelight lamps
+
+Only with the feature `yeelight`, which the ZB-GW03 doesn't have. The lamps are on the home's network, with *LAN Control* switched on in Yeelight's app.
+
+| Request | |
+|---|---|
+| `POST yeelight` | calls for lamps for four seconds, or asks one alone with `{"host":"192.0.2.7"}`. `bad_address` |
+| `GET yeelight` | `searching`, and `found`: `id`, `model`, `host`, `known` (it is a device already; its address is put right by being found) |
+| `PUT yeelight` | `{"id"}` of a found one makes it a device. `no_device`, `too_many_lamps` (8), `memory` |
+
+A lamp is then in `GET devices` with `"ble": true`, `0002` before its id, and `lan`, its address; it takes `Power`, `Dimmer`, `CT` and the `Dimmer…` steps, and `failed` says that it didn't answer.
+
+## Map, triggers, groups, drivers
+
+| Request | |
+|---|---|
+| `GET map`, `GET map?live=1` | `running`, `asked`, `total`, `at`, `live`, `silent`, `links` `[from, to, lqi, relation]` (`lqi` 0: not told), `routes` `[from, to, via]`, by node. While the bridge asks, this is the last map that was finished; with `live=1` it is what has been told so far, and `live` is true |
+| `POST map/scan` | asks every router for its neighbors and routes |
+| `GET`, `PUT rules` | [triggers.md](triggers.md). A refused document says `where`. One with a `rev` that isn't the current one any more gets `changed` (409): get it and make the change again |
+| `GET rules/status`, `POST rules/run` | when each ran and how often, `loop` while it rests, links as `link/<id>`; `{"id"}` runs one now |
+| `GET`, `PUT groups` | [Groups](#groups) |
+| `POST groups/command` | `{"id","cmd","v"}` to the whole group. `group`: there is none with this number |
+| `GET drivers`, `PUT`, `DELETE drivers/<name>.zb` | [drivers.md](drivers.md), the text as the body. A refused file says `line`. A file for a device whose driver is built in has `builtin`: `same` when all its rules are, or `other`. The list `builtin` beside `drivers` has those devices (`model`, `manuf`), and `devices` is missing while Zigbee is off |
+
+### Groups
+
+`{"groups":[{"id":100,"name":"Upstairs","members":[{"dev":"<ieee>","ep":1}]}],"rev":7}`, all of them at once. `id` is the group's number on the air, 1 to 65527, and stays the same: a changed one is another group. `name` may be missing. `PUT` tells the devices that join and leave.
+
+- **`rev`** goes back with the changed list. When it isn't the current one any more the answer is `changed` (409): get the list and make the change again. Without `rev` the list is taken as it is.
+- **Groups from before** (feature `groups_found`, not on the ZB-GW03): 20 seconds after the network is up the bridge asks every key of every device that listens which groups it is in, one every two seconds, and lists what it hears, without a `name` when it knew nothing of the group. Such an answer only ever adds. Who doesn't answer is asked again later, and battery devices are never asked.
+- **While Zigbee is off or strengthens another network** names can be changed, and groups without members added and removed. What would need a device answers `zigbee_off` or `repeater`.
+- `group` (a number there can't be), `twice`, `name`, `device`, `too_many` (32 groups, 24 KB), `storage`, `memory`.
+
+## Bridge
+
+| Request | |
+|---|---|
+| `GET info` | what the page needs before anyone signs in |
+| `GET reach` | `{"via": "home", "product": "NamiBridge32", "name": "namibridge32-7f3a", "version": "0.9.8"}`. `via` is `hotspot` for a phone on the setup hotspot, and setup changes networks by it; `name` is the hostname without `.local`. Any website may read this answer (`Access-Control-Allow-Origin: *`), so that a page can list the bridges at home: no address, network or device belongs in it |
+| `GET restarts` | Only with the feature `restarts`. The last 20 starts, the newest last: `[{"boot","at","why","version"}]`, `at` in UTC and missing when the clock wasn't set |
+| `GET bridge` | the Bridge information page. `heap_…` counts the PSRAM as well; on a board with it `internal_free` and `internal_min` are what the radios have left. The lowest ones add up the low marks of several regions, reached at different times, so there was never less than they say. Before 0.9.1 `…_min` left out what joined the heap after the start, the PSRAM and 32 KB of the internal memory: it said up to 32 KB too little. `longest_ms`: the longest time since the start in which nothing went on, as while files are written |
+| `GET`, `PUT network` | `hostname`, `ipv4`. `bad_hostname`, `bad_address`. A name's capitals are kept as they were sent |
+| `POST wifi/scan`, `GET wifi/scan`, `POST wifi/connect`, `GET wifi/status` | |
+| `GET`, `PUT timezone`, `PUT time` | [Time and place](#time-and-place) |
+| `GET`, `PUT lang` | |
+| `GET`, `PUT mqtt` | `enabled`, `host`, `port`, `user`, `password`, `topic`, `telemetry_s`. The password is never given back. Since the start: `unsent`, messages there was no memory for; `queued_max`, the most bytes that waited to be sent; `free_min`, the least internal memory that was free when a message was queued, 0 before the first |
+| `POST`, `DELETE admin/password`, `POST admin/decline`, `POST login`, `POST logout` | |
+| `GET logs?since=<seq>` | `lines` of `seq`, `t`, `lv`, `tag`, `msg`, 1000 at most: ask again with the last `seq` for the rest. After a restart the numbers begin at 1 again, and a `since` beyond the newest gives all lines. `mqtt`, how the connection stands, is there only while the messages of MQTT are kept (feature `mqtt_log`, MQTT on) |
+| `GET logs?of=mqtt&since=<seq>` | those messages: `lines` of `seq`, `t`, `in` (it came; else it went), `retained`, `topic`, `msg`. A longer one than 1020 bytes ends in `…`. Bytes that aren't UTF-8 are given as they came |
+| `POST setup/finish`, `POST restart`, `POST factory-reset` | the last with `{"bridge_id","password"}` |
+
+### Time and place
+
+`GET timezone` answers with
+
+| | |
+|---|---|
+| `auto`, `name`, `rule`, `offset_min` | whether it follows the browser, the zone's IANA name, its POSIX TZ rule and its offset now, east of UTC |
+| `now` | the bridge's clock, UTC. Missing until it is set |
+| `change` | `at` (UTC) and `offset_min`: when daylight saving next begins or ends, and the offset from then on. Missing in a zone without |
+| `place` | `lat`, `lon`, the ones of the triggers' document. Missing until somebody sets it |
+| `sunrise`, `sunset` | today's, in minutes after midnight, as triggers use them. Missing without a clock or a place, and where the sun doesn't rise or set today |
+
+`PUT timezone` takes `{"auto":true}`, or `{"auto":false,"name","rule"}`, and `{"place":{"lat","lon"}}`, each alone or both, and answers like `GET`. `bad_request`, `place`. The bridge has no table of zones: the page makes the rule from the browser's own data (`tzRule()` in `web/src/time.js`), such as `<+01>-1<+02>,M3.5.0,M10.5.0/3` for Berlin.
+
+`PUT time` with `now`, `tz_offset_min`, `tz_name` and `tz_rule` is what the page sends once when it opens. The clock counts only until the bridge has the internet's, the zone only while `auto` is on.
+
+## Firmware
+
+| Request | |
+|---|---|
+| `GET firmware` | version, `build`, `layout` (`two`, `single`), `room`, `rescue`, `previous`, `source_url` where it looks for updates, `source_default` the build's own address, empty in one without, `channel` (`stable`, `beta`) and the `channels` there are, `signed_only` and the progress in `ota` |
+| `POST firmware/check`, `POST firmware/install` | the newest release of the source |
+| `PUT firmware/source` | `{"url"}`, empty for the build's own, or `{"signed_only"}`: `false` lets versions in that don't have the project's signature, by file and from the source ([firmware-update.md](firmware-update.md)) |
+| `PUT firmware/channel` | `{"channel"}`, one of `channels`: which list of the build's own source counts. Answers like `GET`. `bad_channel`, `busy` |
+| `POST firmware/upload` | the image as the body. `?other=1` takes another firmware such as Tasmota's. `not_firmware`, `wrong_chip`, `wrong_build`, `unsigned`, `bad_signature`, `damaged` (while `signed_only` is off), `too_large`, `no_slot` |
+| `POST firmware/rescue` | restarts into Tasmota's safeboot, where there is one |

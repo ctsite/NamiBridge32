@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// nb_bridge: ties the Zigbee network, the triggers, MQTT and the files
+// together. It owns the task that talks to the radio and the lock that
+// guards devices and triggers.
+//
+// The functions below take the lock themselves and are for the web server.
+// Errors are stable codes for the page (docs/http-api.md), NULL when fine.
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cJSON.h"
+#include "esp_err.h"
+
+// After the files, the network and MQTT.
+esp_err_t nb_bridge_start(void);
+// Its task hasn't come round for two minutes: only a restart helps.
+bool nb_bridge_stuck(void);
+// Nobody pairs a device or draws the map, and the radio gets no new firmware.
+bool nb_bridge_idle(void);
+uint32_t nb_bridge_longest_ms(void); // how long it has done nothing else at most
+
+// Long answers go out in parts, one device at a time: all of them at once
+// would not fit in memory. False stops.
+typedef bool (*nb_sink_t)(void *ctx, const char *text, size_t len);
+
+cJSON *nb_bridge_zigbee_json(void);
+// What Tasmota answers to one of its commands that only read the devices
+// (ZbStatus1 to 3); NULL for any other, and while Zigbee is off.
+cJSON *nb_bridge_ask(const char *command, const char *payload);
+// {"on"} and {"repeater"}: both work at the next start; *restart: something
+// changed, and one must follow. While Zigbee is off or strengthens another
+// network, the devices stay in their file.
+const char *nb_bridge_zigbee_set(const cJSON *body, bool *restart);
+// As a repeater: {"do":"search"}, {"do":"join","pan"} one of several found,
+// {"do":"leave"}.
+const char *nb_bridge_repeater(const cJSON *body);
+// What changed after revision `since`; everything when that is 0.
+void nb_bridge_devices(uint32_t since, nb_sink_t out, void *ctx);
+// live: of a scan that runs, what it has found so far.
+void nb_bridge_map(nb_sink_t out, void *ctx, bool live);
+const char *nb_bridge_map_scan(void);
+
+const char *nb_bridge_permit(int seconds);
+// {"name","eps":{"2":"…"},"mqtt":{…}}, whichever are to change (docs/http-api.md).
+const char *nb_bridge_device_edit(const char *ieee, const cJSON *body);
+const char *nb_bridge_device_remove(const char *ieee);
+const char *nb_bridge_device_interview(const char *ieee);
+// What can be set on it (zb_net.h), USE_TUYA_SETTINGS. The JSON is NULL without such a device.
+cJSON *nb_bridge_device_settings_json(const char *ieee);
+const char *nb_bridge_device_settings_ask(const char *ieee, bool anew); // anew: also what there is, whatever is known of its kind
+const char *nb_bridge_device_settings_set(const char *ieee, const cJSON *body);  // {"key","ep","value"}
+// New firmware for it (zb_net.h), USE_DEVICE_UPDATES. begin takes over the image.
+cJSON *nb_bridge_device_fw_json(const char *ieee);
+const char *nb_bridge_device_fw_ask(const char *ieee);
+const char *nb_bridge_device_fw_check(const char *ieee);
+const char *nb_bridge_device_fw_begin(const char *ieee, uint8_t *image, size_t len);
+const char *nb_bridge_device_fw_stop(const char *ieee);
+void nb_bridge_device_fw_drop(void);                    // the bridge itself is updated
+const char *nb_bridge_device_command(const char *ieee, const cJSON *body);  // {"ep","cmd","v"} or {"ep","read":[…]}
+
+// Bluetooth sensors and lamps. Before the network starts: whether it should do without
+// Wi-Fi when a cable is there.
+bool nb_bridge_bluetooth_wants_cable(void);
+cJSON *nb_bridge_bluetooth_json(void);
+cJSON *nb_bridge_bluetooth_around_json(void); // only with USE_BLUETOOTH_AROUND
+const char *nb_bridge_bluetooth_set(const cJSON *body);     // {"on"}
+const char *nb_bridge_bluetooth_keep(const cJSON *body);    // {"id"}
+// Only with USE_BLUETOOTH_KEYS: a sensor's key, typed in, and all of them out
+// of a Xiaomi account, signed in to by a code that is scanned.
+const char *nb_bridge_bluetooth_key(const cJSON *body);     // {"id","key"}
+const char *nb_bridge_mi_start(const cJSON *body);          // {"view","locale"}
+cJSON *nb_bridge_mi_json(const char *view);                 // the code only for the page that started it
+void nb_bridge_mi_stop(void);                               // or forget what it found
+// Adding a lamp and whom one follows (docs/http-api.md); id: of a new one.
+const char *nb_bridge_lamp(const cJSON *body, char id[17]);
+
+// Yeelight lamps on the home's network (nb_yeelight.c). A search takes some four
+// seconds: {} asks everybody, {"host"} one address. "bad_address"
+const char *nb_bridge_yeelight_search(const cJSON *body);
+cJSON *nb_bridge_yeelight_json(void);   // {"searching","found":[{"id","model","host","known"}]}
+const char *nb_bridge_yeelight_keep(const char *id); // makes a found one a device. "no_device", "too_many_lamps", "memory"
+// An update is about to need memory.
+void nb_bridge_bluetooth_make_room(void);
+
+// Names read from a Tasmota Zigbee bridge: {"host","password"}. The answer
+// tells how far that is and how many wait for their devices.
+const char *nb_bridge_names_fetch(const cJSON *body);
+// With list, also what those are called.
+cJSON *nb_bridge_names_json(bool list);
+const char *nb_bridge_names_forget(void);
+
+// In place of a Tasmota Zigbee bridge, with its network and devices
+// ("not_supported" where the build can't). Reading it takes a minute or two;
+// taking over needs {"replace":true} when there are devices here, the old
+// bridge switched off, and then a restart.
+cJSON *nb_bridge_move_json(void);   // NULL: not supported
+const char *nb_bridge_move_read(const cJSON *body); // {"host","password"}
+// The same from a file of tools/tasmota_backup.py; more gives the next bytes.
+const char *nb_bridge_move_file(int (*more)(void *ctx, char *buf, size_t max), void *ctx, size_t total);
+const char *nb_bridge_move_forget(void);
+const char *nb_bridge_move_take(const cJSON *body);
+
+// New firmware for the radio, in pieces, on the caller's task. The first 16
+// bytes are looked at before anything happens; they are written with the
+// rest. end() is due once begin() returned NULL, whatever write() said;
+// complete is false for an upload that was cut off.
+const char *nb_bridge_radio_format(void);   // "gbl" (also .ota) or "hex"
+const char *nb_bridge_radio_begin(const uint8_t *head, size_t n, size_t total);
+const char *nb_bridge_radio_write(const uint8_t *data, size_t n);
+const char *nb_bridge_radio_end(bool complete);
+
+// The network with its keys: to keep, and to bring back here or on another
+// bridge. Restoring leaves the present network.
+cJSON *nb_bridge_backup_json(void);
+const char *nb_bridge_restore(const cJSON *body);
+const char *nb_bridge_new_network(void);
+
+char *nb_bridge_rules_text(void); // JSON, with its "rev"; NULL when there is no room for it
+const char *nb_bridge_rules_room(size_t bytes); // "memory" where a text that long can't go in
+// doc is the bridge's from then on, also when it is refused; "changed" with a
+// "rev" that isn't the current one any more.
+const char *nb_bridge_rules_put(cJSON *doc, char *where, size_t where_len);
+cJSON *nb_bridge_rules_status(void);
+// Where the bridge is, {"lat","lon"}, a part of the triggers' document; and
+// that with today's sunrise and sunset, in minutes after midnight.
+const char *nb_bridge_place_put(const cJSON *place);
+void nb_bridge_sun_json(cJSON *o);
+const char *nb_bridge_rule_run(const char *id);
+
+cJSON *nb_bridge_groups_json(void);
+const char *nb_bridge_groups_put(const cJSON *doc);
+const char *nb_bridge_group_command(const cJSON *body);     // {"id","cmd","v"}
+
+cJSON *nb_bridge_drivers_json(void);
+// On a file that can't be used, *line is where.
+const char *nb_bridge_driver_put(const char *name, const char *text, size_t len, int *line);
+const char *nb_bridge_driver_remove(const char *name);
+
+// The last starts, [{"boot","at","why","version"}]; only with USE_RESTART_LOG.
+cJSON *nb_bridge_restarts_json(void);
+
+// Before a restart that is meant: the last values.
+void nb_bridge_save(void);
+// Leaves the Zigbee network and deletes the devices, triggers, groups and
+// drivers. A restart must follow. True when Zigbee is off, so that the radio
+// couldn't be told: nb_bridge_erased(), after the settings, makes it leave
+// once it runs again.
+bool nb_bridge_erase(void);
+void nb_bridge_erased(void);

@@ -1,0 +1,21 @@
+# ESP-IDF build output and local configuration
+build/
+test/host/build/
+sdkconfig
+sdkconfig.old
+managed_components/
+
+# Firmware signing keys must never be committed
+/keys/
+
+# Python
+__pycache__/
+
+# macOS
+.DS_Store
+
+# Web UI build output
+web/dist/
+
+# The website as it is deployed (tools/pages.py)
+_site/

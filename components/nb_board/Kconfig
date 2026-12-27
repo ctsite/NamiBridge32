@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+menu "NamiBridge32 board"
+
+    choice NB_BOARD
+        prompt "Board"
+        default NB_BOARD_ZBGW03
+        help
+            The gateway this image is for. Pins and the radio's protocol
+            follow from it (nb_board.h).
+
+        config NB_BOARD_ZBGW03
+            bool "eWeLink ZB-GW03 (EFR32MG21, Ethernet)"
+            depends on IDF_TARGET_ESP32
+        config NB_BOARD_ZBBPRO
+            bool "Sonoff Zigbee Bridge Pro (CC2652P, no Ethernet)"
+            depends on IDF_TARGET_ESP32
+        config NB_BOARD_MR5U
+            bool "SMLIGHT SLZB-MR5U (ESP32-S3, two EFR32MG24, Ethernet)"
+            depends on IDF_TARGET_ESP32S3
+        config NB_BOARD_EMULATOR
+            bool "ESP32 or ESP32-S3 emulator (QEMU), for tests"
+            help
+                Emulated Ethernet, no Wi-Fi and no Bluetooth; the radio's
+                UART is the emulator's second serial port.
+    endchoice
+
+    config NB_BOARD_NAME
+        string
+        default "zbgw03" if NB_BOARD_ZBGW03
+        default "zbbpro" if NB_BOARD_ZBBPRO
+        default "mr5u" if NB_BOARD_MR5U
+        default "emulator-s3" if NB_BOARD_EMULATOR && IDF_TARGET_ESP32S3
+        default "emulator" if NB_BOARD_EMULATOR
+
+    config NB_BOARD_MODEL
+        string
+        default "ZB-GW03" if NB_BOARD_ZBGW03
+        default "Zigbee Bridge Pro" if NB_BOARD_ZBBPRO
+        default "SLZB-MR5U" if NB_BOARD_MR5U
+        default "Emulator" if NB_BOARD_EMULATOR
+
+    config NB_IMPROV
+        bool "Improv Wi-Fi over the serial console"
+        default n
+        help
+            For boards with a USB port, where a web installer can hand the
+            Wi-Fi network over. It keeps a task and the UART's buffers,
+            some 5 KB of memory.
+
+    # On an EFR32 the coordinator's address and its key table would have to be
+    # written over, which isn't done yet; the emulator's radio takes anything.
+    # An option, since the page leaves its part out as well.
+    config NB_ZIGBEE_MOVE
+        bool
+        default y if NB_BOARD_ZBBPRO || NB_BOARD_EMULATOR
+
+    config NB_BLUETOOTH_EMULATED
+        bool "Bluetooth in the emulator, with made-up advertisements"
+        depends on NB_BOARD_EMULATOR
+        default y
+        help
+            n makes a bridge without Bluetooth of it, to test one.
+
+    # The list of Bluetooth devices that are heard but can't be read.
+    config NB_BLUETOOTH_AROUND
+        bool
+        default y if (!NB_BOARD_ZBGW03 && BT_NIMBLE_ENABLED) || NB_BLUETOOTH_EMULATED
+
+    # What the first bridge's Berry scripts could do beyond the rest. The ZB-GW03
+    # gets no new features.
+    config NB_DEVICE_TOPICS
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_TASMOTA_RULES
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_GROUPS_FOUND
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_BUILTIN_DRIVERS
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_TUYA_SETTINGS
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_TUYA_DEVICES
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_YEELIGHT
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_CIRCUITS
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_RESTART_LOG
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_MQTT_LOG
+        bool
+        default y if !NB_BOARD_ZBGW03
+
+    config NB_DEVICE_UPDATES
+        bool "Update the firmware of Zigbee devices over the air"
+        depends on !NB_BOARD_ZBGW03
+        default n
+        help
+            USE_DEVICE_UPDATES. Somebody picks a file (.ota) for a device on its
+            page; nothing is fetched or installed by itself. Off unless asked
+            for: a wrong or broken file can ruin a device.
+            boards/sdkconfig.<board> has the line to change.
+
+    config NB_BLUETOOTH_KEYS
+        bool "Read encrypted Xiaomi sensors, with keys from a Xiaomi account"
+        depends on !NB_BOARD_ZBGW03
+        default n
+        help
+            USE_BLUETOOTH_KEYS. It takes some 17 KB of a Bridge Pro's image,
+            more than its one slot leaves, and memory while it is used, so it
+            is off unless somebody has such sensors. boards/sdkconfig.<board> has the line to change.
+
+endmenu

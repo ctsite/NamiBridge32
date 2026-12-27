@@ -1,0 +1,51 @@
+# SMLIGHT SLZB-MR5U: ESP32-S3 with 16 MB flash and 2 MB PSRAM, a cable (W5500)
+# and USB. It never ran Tasmota: the bootloader and the table are ours. None of
+# this ran on a board yet (docs/hardware.md).
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_NB_BOARD_MR5U=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16mb.csv"
+
+# Signed as the others are, but these chips have only the RSA scheme.
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="keys/signing_key_rsa3072.pem"
+
+# The cable: the driver is espressif/w5500 (nb_net).
+CONFIG_ETH_USE_SPI_ETHERNET=y
+
+# The PSRAM is in the chip. The start gives it its addresses, before anything of
+# the flash is mapped: they share one table here, and later the flash would be
+# mapped over it. As on the Bridge Pro it joins the heap in app_main (hence
+# MEMMAP), and only when it passes a test.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_BOOT_INIT=y
+CONFIG_SPIRAM_MEMTEST=n
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_MEMMAP=y
+CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y
+
+# The USB port is the chip's own: for the log and the web installer.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_NB_IMPROV=y
+
+# Bluetooth: NimBLE, only to hear and send advertisements, as on the Bridge Pro.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=n
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+CONFIG_BT_NIMBLE_PRINT_ERR_NAME=n
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=4096
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_DEFAULT=y
+
+# There is room for both, and both are off like on the Bridge Pro until somebody
+# asks for them: encrypted Xiaomi sensors, new firmware for Zigbee devices.
+CONFIG_NB_BLUETOOTH_KEYS=n
+CONFIG_NB_DEVICE_UPDATES=n

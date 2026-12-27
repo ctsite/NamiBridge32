@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Firmware
+
+# Builds the firmware for every board. Called by ci.yml, whose images are
+# unsigned, and by release.yml, which signs with the project's keys from the
+# repository's secrets.
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Sign with the project's keys; fail if one is missing
+        type: boolean
+        default: false
+    secrets:
+      NB_SIGNING_KEY_ECDSA:
+        required: false
+      NB_SIGNING_KEY_RSA3072:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.board }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: espressif/idf:v6.1.1
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [zbgw03, zbbpro, mr5u]
+    env:
+      BOARD: ${{ matrix.board }}
+      NB_SMALL_PAGE: required
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Bridges take updates signed with the key whose public half is in
+      # certs/ and no other, so a release signed with a different one would
+      # leave them all without updates.
+      - name: The project's signing key
+        if: inputs.release
+        env:
+          KEY_ECDSA: ${{ secrets.NB_SIGNING_KEY_ECDSA }}
+          KEY_RSA3072: ${{ secrets.NB_SIGNING_KEY_RSA3072 }}
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          if [ "$BOARD" = mr5u ]; then name=rsa3072 key="$KEY_RSA3072"; else name=ecdsa key="$KEY_ECDSA"; fi
+          [ -n "$key" ] || { echo "::error::The secret NB_SIGNING_KEY_${name^^} isn't set. A release is never published unsigned."; exit 1; }
+          file=keys/signing_key_$name.pem
+          mkdir -p keys
+          (umask 077 && printf '%s\n' "$key" > "$file")
+          if [ $name = ecdsa ]; then
+            espsecure extract-public-key --version 1 --keyfile "$file" "$RUNNER_TEMP/public.bin"
+            want=certs/signing_key_public.bin
+          else
+            espsecure digest-sbv2-public-key --keyfile "$file" --output "$RUNNER_TEMP/public.bin"
+            want=certs/signing_key_rsa_digest.bin
+          fi
+          cmp "$RUNNER_TEMP/public.bin" "$want" || { echo "::error::The secret isn't the key of $want, which every bridge checks releases with."; exit 1; }
+
+      - name: Build
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          export NB_BUILD_ROOT="$GITHUB_WORKSPACE/out"
+          tools/build.sh "$BOARD"
+
+      - name: Check the signature
+        if: inputs.release
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          if [ "$BOARD" = mr5u ]; then version=2 key=keys/signing_key_rsa3072.pem; else version=1 key=keys/signing_key_ecdsa.pem; fi
+          espsecure verify-signature --version $version --keyfile $key "out/$BOARD/namibridge32.bin"
+          rm -rf keys
+
+      # What tools/release.py makes a release of. The symbols turn the addresses
+      # of a crash into source lines; no later build gives the same file.
+      - name: Keep what a release needs
+        run: |
+          mkdir -p "kept/$BOARD"
+          (cd "out/$BOARD" && cp --parents namibridge32.bin sdkconfig flasher_args.json bootloader/bootloader.bin \
+            partition_table/partition-table.bin ota_data_initial.bin "$GITHUB_WORKSPACE/kept/$BOARD")
+          gzip -9 -n -c "out/$BOARD/namibridge32.elf" > "kept/$BOARD/symbols.elf.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.board }}
+          path: kept/
+          if-no-files-found: error
+          retention-days: 7
