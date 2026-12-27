@@ -60,7 +60,6 @@ def languages():
 LANGS = languages()
 NOT_DEPLOYED = {"chars.txt", ".DS_Store"}
 STAND_IN = "<!-- In the place of the installer: tools/build_site.py -->"
-SAMPLE = ('tele/zigbee/Attic_sensor/SENSOR', '{"ZbReceived":{"Attic sensor":{"Device":"0x1A2B","Name":"Attic sensor","Temperature":21.35,"Humidity":61.1,"BatteryPercentage":50,"Endpoint":1,"LinkQuality":90}}}')
 
 
 class Failed(Exception):
@@ -215,9 +214,7 @@ class Page:
         h2 = lambda k, i: f'<h2 id="{i}-h">{T(k)}</h2>'
         dl = lambda k, tag="h3": "\n".join(f"<div><{tag}>{self.mark(a)}</{tag}><p>{self.mark(b)}</p></div>" for a, b in t[k])
         board = lambda b: (f'<tr><th scope="row"><b>{words(b[0])}</b>' + (f"<span>{words(b[1])}</span>" if b[1] else "") +
-                           f'</th><td data-h="{esc(t["boards_head"][1])}">{words(b[2])}</td><td data-h="{esc(t["boards_head"][2])}">{words(b[3])}</td>'
-                           f'<td data-h="{esc(t["boards_head"][3])}"><strong class="so {b[4]}">{esc(b[5])}</strong> {words(b[6])}</td></tr>')
-        topic, says = SAMPLE
+                           f'</th><td data-h="{esc(t["boards_head"][1])}">{words(b[2])}</td><td data-h="{esc(t["boards_head"][2])}">{words(b[3])}</td></tr>')
         doc = f"{REPO}/blob/main/docs/"
         demo = f"{self.up}demo/?l={self.code}"
         return f'''<!doctype html>
@@ -252,22 +249,6 @@ class Page:
     </tbody>
   </table>
   <p class="note">{T('boards_note')}</p>
-</section>
-
-<section class="wrap two move" id="move" aria-labelledby="move-h">
-  <div>
-    {h2('move_h2', 'move')}
-    <p>{T('move_p')}</p>
-    <p class="note">{T('move_gw')}</p>
-  </div>
-  <div class="over">
-    {dl('move_list')}
-  </div>
-  <figure>
-    <figcaption>{T('move_mqtt')}</figcaption>
-    <pre tabindex="0"><b>{esc(topic)}</b>
-{esc(says).replace(",", ",<wbr>")}</pre>
-  </figure>
 </section>
 
 <section class="wrap two pic" id="keys" aria-labelledby="keys-h">
@@ -326,11 +307,9 @@ class Page:
 <section class="wrap" id="installing" aria-labelledby="installing-h">
   {h2('inst_h2', 'installing')}
   <p>{T('inst_p')}</p>
-  <ol class="steps">
-{chr(10).join(f"    <li><h3>{self.mark(a)}</h3><p>{self.mark(b)}</p></li>" for a, b in t['steps'])}
-  </ol>
-  <p class="warn">{T('inst_warn')}</p>
-  <p class="note">{T('inst_open')}</p>
+  <div class="grid">
+  {dl('ways')}
+  </div>
   <p class="act"><a class="btn" href="{self.install_at}">{esc(t['cta_page'])}</a><a class="btn quiet" href="{doc}import.md">{esc(t['cta_guide'])}</a></p>
 </section>
 
@@ -340,14 +319,6 @@ class Page:
   <div class="grid three">
   {dl('safe')}
   </div>
-</section>
-
-<section class="wrap" id="status" aria-labelledby="status-h">
-  {h2('tried_h2', 'status')}
-  <dl class="tried">
-{chr(10).join(f'    <div class="k{i}"><dt>{esc(a)}</dt><dd>{words(b)}</dd></div>' for i, (a, b) in enumerate(t['tried']))}
-  </dl>
-  <p>{T('tried_p')}</p>
 </section>
 
 <section class="wrap" id="docs" aria-labelledby="docs-h">

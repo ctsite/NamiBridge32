@@ -6,7 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體</title>
-<meta name="description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑，可以直接從 Tasmota 換過來。">
+<meta name="description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑。">
 <link rel="canonical" href="https://namibridge32.ctsite.cc/zh-TW/">
 <link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/">
 <link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="NamiBridge32">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體">
-<meta property="og:description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑，可以直接從 Tasmota 換過來。">
+<meta property="og:description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑。">
 <meta property="og:url" content="https://namibridge32.ctsite.cc/zh-TW/">
 <meta property="og:locale" content="zh_TW">
 <meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-zh-TW.jpg?v=b4a725d1f5">
@@ -27,7 +27,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="../assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
 <link rel="preload" href="../assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=cd5c27d838">
+<link rel="stylesheet" href="../assets/site.css?v=39dc17eea3">
 <script src="../assets/site.js?v=3eb9c853dc" defer></script>
 </head>
 <body>
@@ -81,33 +81,14 @@
 <section class="wrap boards" id="boards" aria-labelledby="boards-h">
   <h2 id="boards-h">三款硬體可以裝</h2>
   <table>
-    <thead><tr><th scope="col">硬體</th><th scope="col">連線方式</th><th scope="col">怎麼裝</th><th scope="col">目前狀況</th></tr></thead>
+    <thead><tr><th scope="col">硬體</th><th scope="col">連線方式</th><th scope="col">怎麼裝</th></tr></thead>
     <tbody>
-<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="連線方式">Zigbee、藍牙、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">從 Tasmota 的升級頁面走網路安裝，不用拆外殼。</td><td data-h="目前狀況"><strong class="so yes">已經在家裡使用</strong> 2026 年 12 月起有三台實際在用，最多的一台接了約 55 個 Zigbee 裝置。</td></tr>
-<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee 閘道器</span></th><td data-h="連線方式">Zigbee、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">從 Tasmota 的升級頁面走網路安裝，不用拆外殼。</td><td data-h="目前狀況"><strong class="so part">實機跑得起來</strong> 還沒有拿 Zigbee 裝置和它配對過，有線網路也還沒試過。</td></tr>
-<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="連線方式">Zigbee、藍牙、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">接上 <span class="nb">USB-C</span>，用電腦的瀏覽器安裝。</td><td data-h="目前狀況"><strong class="so no">還沒在實機上試過</strong> 只在模擬器裡跑過，還沒有人裝到這塊板子上。</td></tr>
+<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="連線方式">Zigbee、藍牙、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
+<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee 閘道器</span></th><td data-h="連線方式">Zigbee、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="連線方式">Zigbee、藍牙、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">接上 <span class="nb">USB-C</span>，用網頁燒錄。</td></tr>
     </tbody>
   </table>
-  <p class="note">Sonoff 或 <span class="nb">ZB-GW03</span> 如果還是原廠韌體，要拆開外殼一次，接 USB 轉序列埠的線。</p>
-</section>
-
-<section class="wrap two move" id="move" aria-labelledby="move-h">
-  <div>
-    <h2 id="move-h">從 Tasmota 搬來<br>不必重新配對</h2>
-    <p>在 Sonoff Zigbee Bridge Pro 上，NamiBridge32 會接著用 Tasmota 原本的 Zigbee 網路。插電的燈和開關馬上回來，用電池的裝置等下次醒來就會出現。</p>
-    <p class="note"><span class="nb">ZB-GW03</span> 的無線晶片沒辦法接手別台的網路，裝置要重新配對。</p>
-  </div>
-  <div class="over">
-    <div><h3>裝置</h3><p>名稱照舊，多鍵開關每個按鍵的名稱也在。</p></div>
-<div><h3>規則和 Berry 腳本</h3><p>能轉換的會變成觸發，轉不了的列在報告裡，由你手動設定。</p></div>
-<div><h3>驅動檔</h3><p>Tasmota 的 <code>.zb</code> 檔可以直接用。</p></div>
-<div><h3>MQTT</h3><p>伺服器、主題和 JSON 格式都不變。</p></div>
-  </div>
-  <figure>
-    <figcaption>感應器送到 MQTT 的訊息，換過來之後一模一樣：</figcaption>
-    <pre tabindex="0"><b>tele/zigbee/Attic_sensor/SENSOR</b>
-{&quot;ZbReceived&quot;:{&quot;Attic sensor&quot;:{&quot;Device&quot;:&quot;0x1A2B&quot;,<wbr>&quot;Name&quot;:&quot;Attic sensor&quot;,<wbr>&quot;Temperature&quot;:21.35,<wbr>&quot;Humidity&quot;:61.1,<wbr>&quot;BatteryPercentage&quot;:50,<wbr>&quot;Endpoint&quot;:1,<wbr>&quot;LinkQuality&quot;:90}}}</pre>
-  </figure>
+  <p class="note">用網頁燒錄 Sonoff 或 <span class="nb">ZB-GW03</span> 時，要拆開外殼一次，接 USB 轉序列埠的線。</p>
 </section>
 
 <section class="wrap two pic" id="keys" aria-labelledby="keys-h">
@@ -168,20 +149,17 @@
   <div><h3>藍牙感應器</h3><p>小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。</p></div>
 <div><h3>不是 Zigbee 的燈</h3><p><span class="nb">Wi-Fi</span> 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。<span class="nb">ZB-GW03</span> 不支援。</p></div>
 <div><h3>塗鴉</h3><p>TS0601 系列也可以，依照 <span class="nb">zigbee-herdsman-converters</span> 的定義（<span class="nb">ZB-GW03</span> 除外）。缺少的裝置可以自己上傳驅動檔。</p></div>
-<div><h3>MQTT</h3><p>主題和 JSON 都和 Tasmota 相同，原本接在 Tasmota 橋接器上的程式可以照用。不支援 Home Assistant 自動探索。</p></div>
+<div><h3>MQTT</h3><p>每個讀數都以 JSON 送出，每個裝置都能用指令控制。不支援 Home Assistant 自動探索。</p></div>
   </div>
 </section>
 
 <section class="wrap" id="installing" aria-labelledby="installing-h">
-  <h2 id="installing-h">先存下原本的<br>再裝新的</h2>
-  <p>以下是正在跑 Tasmota 的橋接器的裝法。安裝頁會給你一包檔案，裡面有韌體和備份工具，要執行的指令也會幫你填好。</p>
-  <ol class="steps">
-    <li><h3>備份原本的內容</h3><p>電腦上的工具會存下 Tasmota 韌體、設定、規則和 Zigbee 網路的金鑰。日後要換回去也靠這份備份，請收好，不要交給別人。</p></li>
-    <li><h3>走網路安裝</h3><p>Tasmota 會從你的電腦抓新的韌體，大約一到兩分鐘。<span class="nb">Wi-Fi</span> 設定會保留。</p></li>
-    <li><h3>接手</h3><p>在新橋接器的網頁上選擇剛才的備份，裝置、名稱和觸發就都回來了。</p></li>
-  </ol>
-  <p class="warn">同一個 Zigbee 網路裡不能有兩台橋接器同時運作。如果是換到另一台硬體，舊的那台要一直拔掉電源。</p>
-  <p class="note">安裝頁還沒有在實機上試過。請保留備份，先拿一台暫時不用的橋接器試。</p>
+  <h2 id="installing-h">兩種安裝方式</h2>
+  <p>在安裝頁選好硬體，照著畫面一步一步做就行。</p>
+  <div class="grid">
+  <div><h3>正在跑 Tasmota 韌體</h3><p>直接線上更新，不用拆外殼，<span class="nb">Wi-Fi</span> 設定也會保留。</p></div>
+<div><h3>其他韌體</h3><p>接上電腦，在安裝頁用 Chrome 或 Edge 燒錄。燒錄前會先存下原本的韌體，日後可以裝回去。</p></div>
+  </div>
   <p class="act"><a class="btn" href="../zh-TW/install/">打開安裝頁</a><a class="btn quiet" href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">看完整步驟（英文）</a></p>
 </section>
 
@@ -190,27 +168,16 @@
   <p>新版本從這個網站下載。橋接器每天會來查一次，有新版時網頁上會出現綠點。查詢時不會附上橋接器或裝置的資料。在「韌體」頁可以選穩定版或測試版，要不要裝由你決定。</p>
   <div class="grid three">
   <div><h3>有簽章才裝</h3><p>橋接器只安裝本專案簽署過的版本。想裝自己建置的，在網頁上關掉這個限制就行，之後還是能裝回官方版本。</p></div>
-<div><h3>先試跑</h3><p>新版本如果每次開機都當機，會自動換回前一版，或進入 Tasmota 的救援系統。連續斷電六次也有同樣的效果。</p></div>
-<div><h3>回到 Tasmota</h3><p>一行指令就能用備份裝回 Tasmota，設定、檔案和 Zigbee 網路都在。</p></div>
+<div><h3>先試跑</h3><p>新版本如果每次開機都當機，會自動換回前一版，或進入救援系統。連續斷電六次也有同樣的效果。</p></div>
+<div><h3>換得回去</h3><p>安裝的第一步是備份原本的韌體。備份留著，隨時可以裝回去。</p></div>
   </div>
-</section>
-
-<section class="wrap" id="status" aria-labelledby="status-h">
-  <h2 id="status-h">試過的<br>和還沒試過的</h2>
-  <dl class="tried">
-    <div class="k0"><dt>已經在家裡使用</dt><dd>三台 Sonoff Zigbee Bridge Pro，都是用備份接手 Tasmota 橋接器的網路。</dd></div>
-    <div class="k1"><dt>在實機上試過</dt><dd>從 Tasmota 安裝與換回、上傳檔案更新、更新兩種 Zigbee 無線晶片、觸發與呼叫網址、群組、網路圖、MQTT、一盞智光 PRO 燈和一盞 Yeelight 燈。</dd></div>
-    <div class="k2"><dt>只在電腦上測過</dt><dd>開關連動、當成路由器延伸別的 Zigbee 網路、塗鴉 TS0601 裝置、從這個網站更新。</dd></div>
-    <div class="k3"><dt>還沒試過</dt><dd>用安裝頁裝實機、<span class="nb">ZB-GW03</span> 接 Zigbee 裝置、有線網路、<span class="nb">SLZB-MR5U</span>。</dd></div>
-  </dl>
-  <p>如果你試了還沒有人試過的，請<a href="https://github.com/ctsite/NamiBridge32/issues">告訴我們結果</a>。</p>
 </section>
 
 <section class="wrap" id="docs" aria-labelledby="docs-h">
   <h2 id="docs-h">看更多文件</h2>
   <p class="note">文件是英文的。</p>
   <ul class="docs">
-    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">從 Tasmota 搬過來</a> <span>以及怎麼換回去</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">安裝</a> <span>備份、接手和換回去</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/hardware.md">支援的硬體</a> <span>腳位和無線晶片韌體</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/mqtt.md">MQTT</a> <span>主題、訊息和指令</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/triggers.md">觸發與連動</a> <span>能設定的全部內容</span></li>

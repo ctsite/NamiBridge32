@@ -5,13 +5,11 @@
 :root{
   --paper:#EEF3F6;--card:#F9FBFC;--ink:#0F2F57;--text:#24384E;--soft:#526579;--rule:#C3D2DE;
   --sea:#17548A;--foam:#DCE9F3;--swell:#2A6498;--lit:#FFC247;--litbg:#FFE9BF;--litink:#5A3A00;
-  --ok:#1C6B4A;--part:#7A4E00;--no:#8E2F2F;
   --night:#0B2443;--title:"Nami Title",Georgia,"Songti TC","Noto Serif CJK TC","PMingLiU",serif;
   color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{
   --paper:#0A1A2E;--card:#10253F;--ink:#E3EEF7;--text:#C6D5E2;--soft:#93A9BD;--rule:#27415F;
-  --sea:#8DBCE3;--foam:#14304F;--swell:#1D4E7E;--litbg:#4A3714;--litink:#FFD27A;
-  --ok:#7CCBA5;--part:#E5B567;--no:#EB9C95}}
+  --sea:#8DBCE3;--foam:#14304F;--swell:#1D4E7E;--litbg:#4A3714;--litink:#FFD27A;}}
 
 *{box-sizing:border-box}
 [hidden]{display:none}
@@ -110,25 +108,16 @@ main>section:not(.hero){padding-block:clamp(38px,5.4vw,66px)}
 table{width:100%;border-collapse:collapse;margin:0 0 1.2em;font-size:16px;line-height:1.55}
 th,td{text-align:left;vertical-align:top;padding:18px 26px 18px 0;border-bottom:1px solid var(--rule);font-weight:400}
 thead th{padding-block:0 10px;color:var(--soft);font-size:15px}
-tbody th{width:24%}
+tbody th{width:30%}
 tbody th b{display:block;font-size:18px;font-weight:650;color:var(--ink)}
 tbody th>span{color:var(--soft)}
-td:nth-child(2){width:18%}td:nth-child(3){width:27%}
+td:nth-child(2){width:30%}
 td:last-child{padding-right:0}
-.so{display:block;font-weight:650}
-.so::before{content:"";display:inline-block;width:.68em;height:.68em;margin-right:.5em;border-radius:50%;border:2px solid currentColor}
-.so.yes{color:var(--ok)}.so.yes::before{background:currentColor}
-.so.part{color:var(--part)}.so.part::before{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
-.so.no{color:var(--no)}
 
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px clamp(36px,7vw,96px);align-items:start}
-.over>div,.facts>div{padding:15px 0;border-top:1px solid var(--rule)}
-.over>div:last-child{border-bottom:1px solid var(--rule)}
-.over p,.facts p{margin:0}
+.facts>div{padding:15px 0;border-top:1px solid var(--rule)}
+.facts p{margin:0}
 .facts{margin:1.6em 0}
-.move figure{grid-column:1/-1;margin:0;min-width:0}
-figcaption{margin-bottom:.6em}
-pre{margin:0;padding:18px 20px;overflow-x:auto;background:var(--foam);border-radius:12px;font:15px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 
 .pic{grid-template-columns:minmax(0,1fr) 390px;align-items:center}
 .pic.left{grid-template-columns:390px minmax(0,1fr)}
@@ -148,16 +137,6 @@ pre{margin:0;padding:18px 20px;overflow-x:auto;background:var(--foam);border-rad
 .grid p{margin:0}
 p+.grid{margin-top:1.8em}
 
-.steps{list-style:none;counter-reset:s;padding:0;margin:1.8em 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 44px}
-.steps li{counter-increment:s}
-.steps li::before{content:counter(s);display:block;font:400 54px/1 var(--title);color:var(--sea);margin-bottom:10px}
-.steps p{margin:0}
-.warn{border-left:4px solid var(--no);padding:2px 0 2px 16px;color:var(--ink);font-weight:600}
-
-.tried{margin:0 0 1.6em}
-.tried>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.6fr);gap:4px 32px;padding:18px 0;border-top:1px solid var(--rule)}
-.tried>div:last-child{border-bottom:1px solid var(--rule)}
-.tried dd{margin:0;max-width:62ch}
 .docs{list-style:none;margin:0;padding:0;columns:2;column-gap:clamp(36px,7vw,96px)}
 .docs li{padding:7px 0;break-inside:avoid;display:grid;grid-template-columns:minmax(0,12.5em) minmax(0,1fr);gap:0 16px}
 .docs a{font-weight:600}
@@ -183,7 +162,7 @@ p+.grid{margin-top:1.8em}
   .hero{padding-top:76px}
   .say{padding:28px 0 0}
   .art{width:160%;margin:8px 0 0 -48%}
-  .two,.pic,.pic.left,.deep .pic,.grid,.grid.three,.steps{grid-template-columns:minmax(0,1fr)}
+  .two,.pic,.pic.left,.deep .pic,.grid,.grid.three{grid-template-columns:minmax(0,1fr)}
   .pic.left .shot{order:0}
   .shot{width:min(390px,100%);margin-inline:auto}
   .deep .shot{width:min(560px,100%)}
@@ -191,9 +170,6 @@ p+.grid{margin-top:1.8em}
   .docs li{display:block}
   .demo.pic{grid-template-columns:minmax(0,1fr)}
   .phone,.demo [data-reset]{display:none}
-  .steps li{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:8px}
-  .steps li::before{grid-row:1/3;font-size:44px}
-  .tried>div{grid-template-columns:minmax(0,1fr)}
   table,tbody,tr,td,tbody th{display:block;width:auto!important}
   thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   tr{padding:18px 0;border-top:1px solid var(--rule)}

@@ -113,7 +113,7 @@
 
   "wi.titleU": "Connect It by USB",
   "wi.leadU": "The SLZB-MR5U takes it over its own USB-C socket. You need no adapter and no screwdriver.",
-  "wi.new": "NamiBridge32 is new on this bridge and hasn't been tried on a real one yet. Keep the copy that is saved first.",
+  "wi.new": "Keep the copy that is saved first: with it you can put back what was there.",
   "wi.altU": "The button on the bridge is held down while a USB-C cable goes from the bridge to the computer.",
   "wi.altOffU": "The button on the bridge is let go. The USB-C cable still goes to the computer.",
   "wi.press": "Hold the button",

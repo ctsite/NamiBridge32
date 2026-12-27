@@ -19,7 +19,6 @@ After any of these run `python3 tools/build_site.py` and commit what it wrote. C
 - **The installer isn't here.** `tools/pages.py` puts the one of the latest release into the deployed copy (`docs/installer.md`). As long as there is no release, `install/` says so.
 - **The demo isn't here either.** `tools/build_demo.py` makes it for the deployed copy: the bridge's own page, as `web/src/` has it, with `assets/demo.js` in the place of a bridge. Its home is the one of `tools/mock_home.py`. Every request goes to that script and none to a server. When the page asks a bridge for something new, `demo.js` has to answer it; the test looks for that.
 - **The pages say which release there is**, but only when deployed: `--version` and `--beta` go with `--out`.
-- **What the page says was tried** has to agree with the README. Change both.
 - The pages load nothing from elsewhere, count nothing and set no cookie. Cloudflare, through which the domain goes, puts scripts of its own into them on the way, one that checks for bots and one that counts visits. The browser remembers which language was picked.
 - Amber is only where a light is on.
 

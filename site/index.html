@@ -7,7 +7,7 @@
 <script>try{if(!localStorage.lang&&!document.referrer.startsWith(location.origin)){const to=[["en",""],["zh-hant","zh-TW/"],["zh-hk","zh-TW/"],["zh-mo","zh-TW/"],["zh-tw","zh-TW/"]];for(const l of navigator.languages){const m=to.find(x=>l.toLowerCase().startsWith(x[0]));if(m){if(m[1])location.replace(''+m[1]+''+location.search+location.hash);break}}}}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NamiBridge32 | Zigbee bridge firmware that runs by itself</title>
-<meta name="description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself. Installs over Tasmota.">
+<meta name="description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself.">
 <link rel="canonical" href="https://namibridge32.ctsite.cc/">
 <link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/">
 <link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/">
@@ -15,7 +15,7 @@
 <meta property="og:site_name" content="NamiBridge32">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NamiBridge32 | Zigbee bridge firmware that runs by itself">
-<meta property="og:description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself. Installs over Tasmota.">
+<meta property="og:description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself.">
 <meta property="og:url" content="https://namibridge32.ctsite.cc/">
 <meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-en.jpg?v=12b7a60115">
 <meta property="og:image:type" content="image/jpeg">
@@ -27,7 +27,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
 <link rel="preload" href="assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/site.css?v=cd5c27d838">
+<link rel="stylesheet" href="assets/site.css?v=39dc17eea3">
 <script src="assets/site.js?v=3eb9c853dc" defer></script>
 </head>
 <body>
@@ -81,33 +81,14 @@
 <section class="wrap boards" id="boards" aria-labelledby="boards-h">
   <h2 id="boards-h">Three boards can run it</h2>
   <table>
-    <thead><tr><th scope="col">Board</th><th scope="col">Speaks</th><th scope="col">How it gets on</th><th scope="col">So far</th></tr></thead>
+    <thead><tr><th scope="col">Board</th><th scope="col">Speaks</th><th scope="col">How it gets on</th></tr></thead>
     <tbody>
-<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="Speaks">Zigbee, Bluetooth, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Over your network, from Tasmota’s own upgrade page. The case stays closed.</td><td data-h="So far"><strong class="so yes">Runs in homes</strong> Three have run homes since December 2026, the largest with some 55 Zigbee devices.</td></tr>
-<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee gateway</span></th><td data-h="Speaks">Zigbee, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Over your network, from Tasmota’s own upgrade page. The case stays closed.</td><td data-h="So far"><strong class="so part">Runs on the board</strong> No Zigbee device has been paired with one yet, and nobody has tried its Ethernet.</td></tr>
-<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="Speaks">Zigbee, Bluetooth, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">By <span class="nb">USB-C</span>, from a browser on a computer.</td><td data-h="So far"><strong class="so no">Not tried on a board</strong> It starts in an emulator. Nobody has run it on the hardware yet.</td></tr>
+<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="Speaks">Zigbee, Bluetooth, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
+<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee gateway</span></th><td data-h="Speaks">Zigbee, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="Speaks">Zigbee, Bluetooth, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Flashed from the browser, by <span class="nb">USB-C</span>.</td></tr>
     </tbody>
   </table>
-  <p class="note">Does your Sonoff or <span class="nb">ZB-GW03</span> still run what its maker put on it? Then it has to be opened once, to connect a USB serial adapter.</p>
-</section>
-
-<section class="wrap two move" id="move" aria-labelledby="move-h">
-  <div>
-    <h2 id="move-h">Coming from Tasmota, nothing is paired again</h2>
-    <p>On the Sonoff Zigbee Bridge Pro, NamiBridge32 goes on with the Zigbee network that Tasmota had. Lamps and switches with mains power are back at once, battery devices as they wake.</p>
-    <p class="note">The radio in the <span class="nb">ZB-GW03</span> can’t be given another bridge’s network, so its devices are paired anew.</p>
-  </div>
-  <div class="over">
-    <div><h3>Devices</h3><p>Their names come along, and so does the name of each key of a switch.</p></div>
-<div><h3>Rules and Berry scripts</h3><p>They become triggers where they can be converted. A report lists the ones left for you.</p></div>
-<div><h3>Drivers</h3><p>Tasmota’s <code>.zb</code> files work as they are.</p></div>
-<div><h3>MQTT</h3><p>The same server, the same topics, the same JSON.</p></div>
-  </div>
-  <figure>
-    <figcaption>What a sensor says over MQTT, before and after:</figcaption>
-    <pre tabindex="0"><b>tele/zigbee/Attic_sensor/SENSOR</b>
-{&quot;ZbReceived&quot;:{&quot;Attic sensor&quot;:{&quot;Device&quot;:&quot;0x1A2B&quot;,<wbr>&quot;Name&quot;:&quot;Attic sensor&quot;,<wbr>&quot;Temperature&quot;:21.35,<wbr>&quot;Humidity&quot;:61.1,<wbr>&quot;BatteryPercentage&quot;:50,<wbr>&quot;Endpoint&quot;:1,<wbr>&quot;LinkQuality&quot;:90}}}</pre>
-  </figure>
+  <p class="note">To flash a Sonoff or a <span class="nb">ZB-GW03</span> from the browser, its case has to be opened once, to connect a USB serial adapter.</p>
 </section>
 
 <section class="wrap two pic" id="keys" aria-labelledby="keys-h">
@@ -168,21 +149,18 @@
   <div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth.</p></div>
 <div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. Not on the <span class="nb">ZB-GW03</span>.</p></div>
 <div><h3>Tuya</h3><p>The TS0601 family too, by the definitions of <span class="nb">zigbee-herdsman-converters</span>, except on the <span class="nb">ZB-GW03</span>. For anything missing, upload a driver file.</p></div>
-<div><h3>MQTT</h3><p>With Tasmota’s topics and JSON, so what listens to a Tasmota bridge goes on working. There is no Home Assistant discovery.</p></div>
+<div><h3>MQTT</h3><p>Every reading goes out as JSON, and every device takes commands. There is no Home Assistant discovery.</p></div>
   </div>
 </section>
 
 <section class="wrap" id="installing" aria-labelledby="installing-h">
-  <h2 id="installing-h">Installing starts with a backup</h2>
-  <p>For a bridge that runs Tasmota. The install page gives you a kit with the firmware and the backup tool, and fills in the commands.</p>
-  <ol class="steps">
-    <li><h3>Save what is there</h3><p>A tool on your computer saves Tasmota, its settings, its rules and the keys of the Zigbee network. That copy is also your way back, so keep it, and keep it to yourself.</p></li>
-    <li><h3>Install over the network</h3><p>Tasmota fetches the new firmware from your computer. It takes one to two minutes, and the bridge stays on your <span class="nb">Wi-Fi</span>.</p></li>
-    <li><h3>Take over</h3><p>On the new bridge’s page, choose the backup. The devices, their names and your triggers are there again.</p></li>
-  </ol>
-  <p class="warn">Two bridges must never run in one Zigbee network. If you move to another board, the old one stays unplugged.</p>
-  <p class="note">The install page hasn’t been tried with a real board yet. Keep the backup, and try it on a bridge you can do without.</p>
-  <p class="act"><a class="btn" href="install/">Open the install page</a><a class="btn quiet" href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">Read the whole way</a></p>
+  <h2 id="installing-h">Two ways to install it</h2>
+  <p>Choose your board on the install page, and it leads you through step by step.</p>
+  <div class="grid">
+  <div><h3>The bridge runs Tasmota</h3><p>Update it over your network. The case stays closed, and the bridge stays on your <span class="nb">Wi-Fi</span>.</p></div>
+<div><h3>It runs anything else</h3><p>Connect it to a computer and flash it on the install page, in Chrome or Edge. The page saves the firmware that was there first, so that it can go back on later.</p></div>
+  </div>
+  <p class="act"><a class="btn" href="install/">Open the install page</a><a class="btn quiet" href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">Read all the steps</a></p>
 </section>
 
 <section class="wrap" id="safety" aria-labelledby="safety-h">
@@ -190,26 +168,15 @@
   <p>New versions come from this site. Once a day the bridge looks for one, and a green dot on its page tells you. It says nothing about itself or your devices. On the Firmware page you choose the channel, Stable or Beta, and when to install.</p>
   <div class="grid three">
   <div><h3>Signed</h3><p>The bridge installs only versions signed by this project. Turn that off on its page for a build of your own. Official versions still go in afterwards.</p></div>
-<div><h3>On trial</h3><p>A version that crashes at every start gives way to the one before, or to Tasmota’s rescue system. Cutting the power six times in a row does the same by hand.</p></div>
-<div><h3>Back to Tasmota</h3><p>One command puts Tasmota back from your backup, with its settings, its files and the Zigbee network.</p></div>
+<div><h3>On trial</h3><p>A version that crashes at every start gives way to the one before, or to a rescue system. Cutting the power six times in a row does the same by hand.</p></div>
+<div><h3>The way back</h3><p>Installing begins with a backup of the firmware that was there. Keep it, and you can put that back whenever you like.</p></div>
   </div>
-</section>
-
-<section class="wrap" id="status" aria-labelledby="status-h">
-  <h2 id="status-h">What has been tried, and what hasn’t</h2>
-  <dl class="tried">
-    <div class="k0"><dt>Runs in homes</dt><dd>Three Sonoff Zigbee Bridge Pros. All three took over the network of a Tasmota bridge from its backup.</dd></div>
-    <div class="k1"><dt>Works on a board</dt><dd>Installing over Tasmota and going back, updates from a file, updating both kinds of Zigbee radio, triggers and web addresses, groups, the map, MQTT, one LampSmart Pro lamp and one Yeelight lamp.</dd></div>
-    <div class="k2"><dt>Tested on a computer only</dt><dd>Links between switches, extending another Zigbee network as a router, Tuya’s TS0601 devices, updates from this site.</dd></div>
-    <div class="k3"><dt>Never tried</dt><dd>The install page with a board, a Zigbee device on a <span class="nb">ZB-GW03</span>, Ethernet, the <span class="nb">SLZB-MR5U</span>.</dd></div>
-  </dl>
-  <p>If you try something that nobody has, <a href="https://github.com/ctsite/NamiBridge32/issues">tell us how it went</a>.</p>
 </section>
 
 <section class="wrap" id="docs" aria-labelledby="docs-h">
   <h2 id="docs-h">Read on</h2>
   <ul class="docs">
-    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">Moving in from Tasmota</a> <span>and the way back</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">Installing</a> <span>backup, taking over, going back</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/hardware.md">The boards</a> <span>pins and radio firmware</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/mqtt.md">MQTT</a> <span>topics, messages, commands</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/triggers.md">Triggers and links</a> <span>everything they can do</span></li>
