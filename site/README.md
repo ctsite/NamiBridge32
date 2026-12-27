@@ -20,7 +20,7 @@ After any of these run `python3 tools/build_site.py` and commit what it wrote. C
 - **The demo isn't here either.** `tools/build_demo.py` makes it for the deployed copy: the bridge's own page, as `web/src/` has it, with `assets/demo.js` in the place of a bridge. Its home is the one of `tools/mock_home.py`. Every request goes to that script and none to a server. When the page asks a bridge for something new, `demo.js` has to answer it; the test looks for that.
 - **The pages say which release there is**, but only when deployed: `--version` and `--beta` go with `--out`.
 - **What the page says was tried** has to agree with the README. Change both.
-- Nothing is loaded from elsewhere, nothing is counted, and no cookie is set. The browser remembers which language was picked.
+- The pages load nothing from elsewhere, count nothing and set no cookie. Cloudflare, through which the domain goes, puts scripts of its own into them on the way, one that checks for bots and one that counts visits. The browser remembers which language was picked.
 - Amber is only where a light is on.
 
 To look at it:

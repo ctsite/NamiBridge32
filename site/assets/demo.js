@@ -442,18 +442,23 @@
     const [status, data] = answer(o.method || 'GET', url, body);
     return new Response(JSON.stringify(data), {status, headers: {'Content-Type': 'application/json', 'X-Nami-Version': info.version, 'X-Nami-Update': ''}});
   };
-  // Files go up with this one, and the demo takes none.
-  window.XMLHttpRequest = class {
-    constructor() { this.upload = {}; }
-    open(method, url) { this.to = [method, new URL(url, location.href)]; }
-    setRequestHeader() { /* nobody reads them */ }
-    abort() { this.gone = true; }
-    send() {
+  // Files go up with this one, and the demo takes none. What isn't for the
+  // bridge isn't the demo's either.
+  window.XMLHttpRequest = class extends window.XMLHttpRequest {
+    open(method, to, ...more) {
+      const url = new URL(to, location.href);
+      this.asks = url.pathname.startsWith('/api/') && [method, url];
+      if (!this.asks) super.open(method, to, ...more);
+    }
+    setRequestHeader(...a) { if (!this.asks) super.setRequestHeader(...a); }
+    abort() { this.gone = true; if (!this.asks) super.abort(); }
+    send(body) {
+      if (!this.asks) return super.send(body);
       setTimeout(() => {
         if (this.gone) return;
-        const [status, data] = answer(...this.to);
-        Object.assign(this, {status, responseText: JSON.stringify(data), readyState: 4});
-        if (this.onload) this.onload();
+        const [status, data] = answer(...this.asks);
+        for (const [k, value] of Object.entries({status, responseText: JSON.stringify(data), readyState: 4})) Object.defineProperty(this, k, {value});
+        this.dispatchEvent(new Event('load'));
       }, 500);
     }
   };

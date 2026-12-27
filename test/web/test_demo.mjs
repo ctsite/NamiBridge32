@@ -110,6 +110,8 @@ try {
     await p.run(`document.querySelector('#demo-bar button').click()`); await sleep(300); await p.until(`!!document.querySelector('.tabs')`, 'again from the start');
     ok((await api('devices')).devices.length === all.length && (await now(lamp)).power === lamps.find(l => l.ieee === lamp).power, 'everything is as it was');
     }
+    // Only what is for a bridge is caught.
+    ok(await p.run(`(async()=>{const x=new XMLHttpRequest();x.open('GET','/robots.txt');const a=await new Promise(r=>{x.onload=()=>r(x.status+x.responseText);x.send()});return a+(await fetch('/robots.txt')).status})()`) === '200' + readFileSync(join(tmp, 'robots.txt'), 'utf8') + '200', 'other requests go their own way');
     ok(!p.errors.length, `${code}: ${p.errors}`);
     ok(await p.run(`performance.getEntriesByType('resource').every(e=>e.name.startsWith(location.origin))`) && !asked.some(a => a.startsWith('/api')), 'nothing leaves the browser: ' + asked.filter(a => a.startsWith('/api')));
     await p.close(); return;
