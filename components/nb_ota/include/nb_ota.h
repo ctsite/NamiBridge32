@@ -102,6 +102,10 @@ bool nb_ota_busy(void);
 // Restarts into Tasmota's safeboot app, where the flash has one. NULL, or why not.
 const char *nb_ota_rescue(void);
 
+// Restarts and changes a board with one slot to two, which takes the place of
+// Tasmota's safeboot app. NULL, or why not.
+const char *nb_ota_split(void);
+
 typedef void (*nb_ota_listener_t)(void *ctx);
 void nb_ota_set_listener(nb_ota_listener_t cb, void *ctx);
 

@@ -496,7 +496,10 @@ V.fw = function () {
   if (o.phase === 'download') return h + progress(t('ph.download', {v: o.version || ''}), o.pct == null ? null : o.pct, keep);
   if (o.phase === 'verify' || o.phase === 'restart') return h + progress(t('ph.verify'), 100, keep);
   // What the last update came to: rejected here, or after the restart.
-  if (S.fwAfter && S.fwAfter.from) {
+  if (S.fwAfter && S.fwAfter.drop) {
+    h += f.can_split ? '<div class="alert" role="alert"><span class="bad">' + ic('bang', 22) + '</span><span>' + T('bh.dropNot') + '</span></div>' :
+      '<div class="alert g">' + ic('tick', 20) + '<span>' + T('bh.dropDone') + '</span></div>';
+  } else if (S.fwAfter && S.fwAfter.from) {
     if (o.phase === 'rejected' || S.fwAfter.from === f.version) h += '<div class="alert" role="alert"><span class="bad">' + ic('bang', 22) + '</span><span><b>' + T('fwBackTitle') + '</b>' + T('fwBack', {v: f.version}) + '</span></div>';
     else h += '<div class="alert g">' + ic('tick', 20) + '<span>' + T('fwDone', {v: f.version}) + '</span></div>';
   }
@@ -604,10 +607,10 @@ A.fwInstall = function () {
   R();
 };
 // The way back to Tasmota: its own file, or, where it left its rescue
-// system in the flash, that one.
+// system in the flash, that one. Nobody who never had Tasmota is asked back.
 function fwBackHome(f, busy) {
-  if (!can('tasmota')) return '';
-  return hd(t('bh.hd')) + card(link(t('bh.file'), 'bhAsk') + (f.rescue ? link(t('bh.rescue'), 'bhRescue') : ''), 't0' + (busy ? ' vh' : '')) + '<p class="note">' + T('bh.note') + '</p>';
+  if (!can('tasmota') || !f.tasmota) return '';
+  return hd(t('bh.hd')) + card(link(t('bh.file'), 'bhAsk') + (f.rescue ? link(t('bh.rescue'), 'bhRescue') : '') + (f.can_split ? link(t('bh.drop'), 'bhDrop', null, 'bd') : ''), 't0' + (busy ? ' vh' : '')) + '<p class="note">' + T('bh.note') + '</p>';
 }
 A.bhAsk = function () { ask(t('bh.title'), t('bh.lead', {n: Math.floor((S.fw.room || 0) / 1024)}), t('bh.pick'), 'bhPick', true); };
 A.bhPick = function () { S.sheet = null; S.fwOther = true; document.getElementById('f-bin').click(); };
@@ -615,6 +618,17 @@ A.bhRescue = function () { ask(t('bh.resTitle'), t('bh.resLead'), t('bh.resGo'),
 A.bhRescueGo = function () {
   S.busy.ask = true;
   api('POST', '/api/firmware/rescue').then(function (r) { S.busy.ask = false; S.sheet = null; if (r.ok) go('left'); else fail(r); R(); });
+};
+// Two slots, as a new installation has them, in the place of the rescue system.
+A.bhDrop = function () { ask(t('bh.dropTitle'), t('bh.dropLead') + (S.fw.build === 'zbgw03' ? t('bh.dropBig') : ''), t('bh.dropGo'), 'bhDropGo', true); S.sheet.warn = [t('bh.dropWarnT'), t('bh.dropWarn')]; };
+A.bhDropGo = function () {
+  S.busy.ask = true;
+  api('POST', '/api/firmware/split').then(function (r) {
+    S.busy.ask = false;
+    S.sheet = null;
+    if (r.ok) { S.fwAfter = {drop: 1}; waitRestart(t('bh.dropWait'), '#fw'); } else { fail(r); R(); }
+  });
+  R();
 };
 // The bridge now runs something else: this page has nobody to talk to.
 V.left = function () {

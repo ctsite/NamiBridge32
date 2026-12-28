@@ -43,6 +43,12 @@ int slot_official(void);
 // return when there was one.
 void slot_apply(void);
 
+// Whether a board with one slot can have two, as a new installation has, in the
+// place of Tasmota's rescue system. slot_split() has it done at the next start,
+// by slot_apply().
+bool slot_can_split(void);
+esp_err_t slot_split(void);
+
 // The other of two slots at the next start: a version of ours, or the
 // Tasmota this was installed from, which has no signature.
 esp_err_t slot_select_other(void);

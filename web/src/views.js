@@ -286,9 +286,10 @@ SHEETS.text = function (sh) {
     '<div class="row2">' + btn(t('closeBtn'), 'close', {cls: 'b2'}) + '</div>';
 };
 
-// A yes/no question: sh = {k: 'ask', title, lead, label, act, red}
+// A yes/no question: sh = {k: 'ask', title, lead, label, act, red}, and with
+// warn: [heading, text] what has to be read before the answer.
 SHEETS.ask = function (sh) {
-  return sheetHead(sh.title, sh.lead) + errLine(sh.err) + (sh.wait && S.busy.ask ? wait(sh.wait) : '') +
+  return sheetHead(sh.title, sh.lead) + (sh.warn ? '<div class="alert"><span class="bad">' + ic('bang', 22) + '</span><span><b>' + esc(sh.warn[0]) + '</b>' + esc(sh.warn[1]) + '</span></div>' : '') + errLine(sh.err) + (sh.wait && S.busy.ask ? wait(sh.wait) : '') +
     '<div class="row2">' + btn(t('cancel'), 'close', {cls: 'b2', off: S.busy.ask}) + btn(sh.label, sh.act, {cls: sh.red ? 'bred' : '', off: S.busy.ask}) + '</div>';
 };
 function ask(title, lead, label, act, red) {

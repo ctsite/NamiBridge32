@@ -185,9 +185,10 @@ What it is about is in [usage-statistics.md](usage-statistics.md). `GET info` ha
 
 | Request | |
 |---|---|
-| `GET firmware` | version, `build`, `layout` (`two`, `single`), `room`, `rescue`, `previous`, `source_url` where it looks for updates, `source_default` the build's own address, empty in one without, `channel` (`stable`, `beta`) and the `channels` there are, `signed_only` and the progress in `ota` |
+| `GET firmware` | version, `build`, `layout` (`two`, `single`), `room`, `rescue`, `can_split` (one slot can become two), `tasmota` (it has run here), `previous`, `source_url` where it looks for updates, `source_default` the build's own address, empty in one without, `channel` (`stable`, `beta`) and the `channels` there are, `signed_only` and the progress in `ota` |
 | `POST firmware/check`, `POST firmware/install` | the newest release of the source |
 | `PUT firmware/source` | `{"url"}`, empty for the build's own, or `{"signed_only"}`: `false` lets versions in that don't have the project's signature, by file and from the source ([firmware-update.md](firmware-update.md)) |
 | `PUT firmware/channel` | `{"channel"}`, one of `channels`: which list of the build's own source counts. Answers like `GET`. `bad_channel`, `busy` |
 | `POST firmware/upload` | the image as the body. `?other=1` takes another firmware such as Tasmota's. `not_firmware`, `wrong_chip`, `wrong_build`, `unsigned`, `bad_signature`, `damaged` (while `signed_only` is off), `too_large`, `no_slot` |
 | `POST firmware/rescue` | restarts into Tasmota's safeboot, where there is one |
+| `POST firmware/split` | restarts and gives the board two slots in the place of Tasmota's safeboot, where `can_split` says so ([firmware-update.md](firmware-update.md), "From one slot to two"). `busy`, `not_supported` |

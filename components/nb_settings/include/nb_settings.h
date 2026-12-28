@@ -64,6 +64,8 @@ esp_err_t nb_settings_set_str(const char *key, const char *field, const char *va
 // server (nb_tasmota.c).
 // True at the first start after Tasmota ran.
 bool nb_settings_from_tasmota(void);
+// Whether Tasmota's own settings are in the flash. Known after the call above.
+bool nb_settings_had_tasmota(void);
 
 uint32_t nb_sys_boot_count(void);
 

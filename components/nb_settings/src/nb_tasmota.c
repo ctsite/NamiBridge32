@@ -21,10 +21,11 @@ static const char *TAG = "boot";
 // The mark is the checksum of Tasmota's settings, which it writes at each of
 // its starts; "1" stands for what they are now.
 #define MARK "tasmota"
+#define NONE "-"
 
 bool nb_settings_from_tasmota(void)
 {
-    char seen[12] = "", now[12] = "-";
+    char seen[12] = "", now[12] = NONE;
     nvs_handle_t h;
     const bool known = nb_sys_get_str(MARK, seen, sizeof(seen));
     bool ran = !known;
@@ -73,4 +74,10 @@ bool nb_settings_from_tasmota(void)
         nb_sys_set_str(MARK, now);
     }
     return ran;
+}
+
+bool nb_settings_had_tasmota(void)
+{
+    char seen[12];
+    return nb_sys_get_str(MARK, seen, sizeof(seen)) && strcmp(seen, NONE);
 }

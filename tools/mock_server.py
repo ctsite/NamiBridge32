@@ -88,6 +88,7 @@ SCENARIOS = {
     "usage": (["off", "ask", "unanswered", "on", "checking", "none"],
               "usage statistics: turned off, never asked, asked but not answered, on, the bridge still finding out "
               "whose version it runs (15 s), or a build without them"),
+    "flash": (["tasmota", "stuck", "new"], "what is in the flash: one slot beside Tasmota's rescue system; one that can't be changed to two after all; or two, and never Tasmota"),
     "usage_save": (["ok", "fail"], "saving the choice about usage statistics"),
     "groups": (["named", "old", "many"], "one group with a name; those of a bridge before as well: 20 found on its devices, 10 only in a trigger; or more, with devices in several of them"),
 }
@@ -157,6 +158,7 @@ class Bridge:
         self.started = now()
         self.reset_reason = "power_on"
         self.version, self.slot = VERSION, "ota_0"
+        self.slots = 2 if sc["flash"] == "new" else 1
         self.ota = {"phase": "idle", "pct": None, "error": None, "version": None}
         self.signed_only = True
         self.source_url = ""            # typed in, else the build's own
@@ -569,6 +571,7 @@ class Handler(BaseHTTPRequestHandler):
         ("PUT", r"/api/firmware/source", "put_firmware_source", "session"),
         ("PUT", r"/api/firmware/channel", "put_firmware_channel", "session"),
         ("POST", r"/api/firmware/rescue", "post_firmware_rescue", "session"),
+        ("POST", r"/api/firmware/split", "post_firmware_split", "session"),
         ("POST", r"/api/firmware/check", "post_firmware_check", "session"),
         ("POST", r"/api/firmware/install", "post_firmware_install", "session"),
         ("POST", r"/api/firmware/upload", "post_firmware_upload", "session"),
@@ -1047,7 +1050,8 @@ class Handler(BaseHTTPRequestHandler):
                         "source_url": source, "source_default": self._own_source(),
                         "channel": b.channel, "channels": ["stable", "beta"] if self._own_source() else [],
                         **({"chip": "ESP32-S3", "build": "mr5u", "layout": "two", "room": 4194304, "rescue": False} if b.sc["board"] == "mr5u" else
-                           {"chip": "ESP32", "build": "zbgw03", "layout": "single", "room": 1900544, "rescue": True}),
+                           {"chip": "ESP32", "build": "zbbpro" if b.sc["board"] == "zbbpro" else "zbgw03", "layout": "two" if b.slots == 2 else "single", "room": 1900544, "rescue": b.slots == 1}),
+                        "can_split": b.slots == 1 and b.sc["board"] != "mr5u", "tasmota": b.sc["flash"] != "new" and b.sc["board"] != "mr5u",
                         "signed_only": b.signed_only, "ota": dict(b.ota)})
 
     def _own_source(self):
@@ -1081,6 +1085,14 @@ class Handler(BaseHTTPRequestHandler):
         self.b.log("W", "ota", "Starting Tasmota's rescue system")
         self.b.restart("restart", down_s=20)
         self.send(202, {})
+
+    def post_firmware_split(self, query):
+        b = self.b
+        if b.slots == 2:
+            return self.err(409, "not_supported")
+        b.log("W", "ota", "Restarting to change to two slots")
+        b.restart("update", then=lambda: b.sc["flash"] == "stuck" or setattr(b, "slots", 2), down_s=6)
+        self.send(200, {})
 
     def _ota_busy(self):
         return self.b.ota["phase"] in ("download", "upload", "verify", "restart")

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Tasmota's own two-slot layout for 4 MB flash
-# (esp32_partition_app1856k_fs320k.csv), used only when the board is flashed
-# over its serial pads. A bridge updated from Tasmota keeps the table it
-# has, this one or the safeboot layout; the firmware never rewrites it.
+# (esp32_partition_app1856k_fs320k.csv), used when the board is flashed over
+# its serial pads. A bridge updated from Tasmota keeps the table it has, this
+# one or the safeboot layout, until somebody has it changed to this one on the
+# page: nb_ota_slot.c has these rows as well (TWO).
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x5000
 otadata,  data, ota,     0xe000,   0x2000

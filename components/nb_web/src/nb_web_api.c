@@ -675,6 +675,12 @@ static esp_err_t post_firmware_rescue(web_ctx_t *ctx)
     return why ? web_error(ctx->req, 409, why) : ok(ctx, 200);
 }
 
+static esp_err_t post_firmware_split(web_ctx_t *ctx)
+{
+    const char *why = nb_ota_split();
+    return why ? web_error(ctx->req, 409, why) : ok(ctx, 200);
+}
+
 // ---- Logs ---------------------------------------------------------------------------
 // Lines newer than ?since=, oldest first, one after the other: nobody who logs
 // waits for the network. ?of=mqtt gives the messages of MQTT instead.
@@ -803,6 +809,7 @@ static const route_t ROUTES[] = {
     {HTTP_PUT, "firmware/source", ACC_SESSION, put_firmware_source},
     {HTTP_PUT, "firmware/channel", ACC_SESSION, put_firmware_channel},
     {HTTP_POST, "firmware/rescue", ACC_SESSION, post_firmware_rescue},
+    {HTTP_POST, "firmware/split", ACC_SESSION, post_firmware_split},
     {HTTP_POST, "factory-reset", ACC_SESSION, post_factory_reset},
     {HTTP_GET, "network", ACC_SESSION, get_network},
     {HTTP_PUT, "network", ACC_SESSION, put_network},

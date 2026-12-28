@@ -69,7 +69,7 @@ def home(t, version):
     out["map"]["routes"] = [x for x in out["map"]["routes"] if x[0] in there]
     out["settings"] = {i: own_settings(x) for i, x in h.devices.items() if settable(x)}
 
-    b = mock_server.Bridge(mock_server.parse_scenario("mode=normal,admin=declined,board=zbbpro"), 80)
+    b = mock_server.Bridge(mock_server.parse_scenario("mode=normal,admin=declined,board=zbbpro,flash=new"), 80)
     b.version = version
     out.update(views(b))
     net = out["bridge"]["network"]

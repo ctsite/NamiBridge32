@@ -1,6 +1,6 @@
 # Firmware updates
 
-The ZB-GW03 and the Bridge Pro have no USB, so every way in and out goes through a web page. The bootloader and the partition table on them are Tasmota's and stay as they are. The one exception is a board that doesn't run Tasmota or doesn't start: with its case open and a serial adapter, [the web installer](installer.md) writes everything anew. The SLZB-MR5U never ran Tasmota: [below](#the-slzb-mr5u).
+The ZB-GW03 and the Bridge Pro have no USB, so every way in and out goes through a web page. The bootloader and the partition table on them are Tasmota's and stay as they are, but for one change of the table that somebody has to ask for: [from one slot to two](#from-one-slot-to-two). The other exception is a board that doesn't run Tasmota or doesn't start: with its case open and a serial adapter, [the web installer](installer.md) writes everything anew. The SLZB-MR5U never ran Tasmota: [below](#the-slzb-mr5u).
 
 ## From Tasmota
 
@@ -52,7 +52,24 @@ The bridge asks its source by itself, so that every page can say that there is a
 | Two slots, 1856 KB each | Into the other slot; the bootloader switches over. |
 | One slot beside Tasmota's `safeboot`: 2880 KB, or 1856 KB with a file system of 1344 KB behind it (Tasmota's build for the Bridge Pro), or 2048 KB with one of 1152 KB (found on a ZB-GW03 with Tasmota 13.2) | Behind the running image in the same slot. After a restart, code in RAM copies it over the old one. Tasmota's safeboot is selected first and our slot again only when every byte was read back, so a power cut in between ends in Tasmota's safeboot, which takes an upload. The new image must fit beside the old one, see below. With the smaller slot the new image waits in the front of that file system, which this firmware doesn't use: ours is its last 320 KB. |
 
-**The one-slot limit:** two images must fit in the 2880 KB before our file system, so an image can be 1,441,792 bytes at most, in steps of 64 KB. `tools/build.sh` fails above that and says how much is left (at 0.10.0-beta.1 223 KB for `zbgw03` and 27 KB for `zbbpro`). A larger one still goes in through Tasmota's rescue system. The limit is why `sdkconfig.defaults` leaves out assert texts, enterprise Wi-Fi, TLS for servers and the like.
+**The one-slot limit:** two images must fit in the 2880 KB before our file system, so an image can be 1,441,792 bytes at most, in steps of 64 KB. `tools/build.sh` fails above that and says how much is left (at 0.10.0-beta.1 223 KB for `zbgw03` and 27 KB for `zbbpro`). A larger one still goes in through Tasmota's rescue system, or after the change below. The limit is why `sdkconfig.defaults` leaves out assert texts, enterprise Wi-Fi, TLS for servers and the like.
+
+## From one slot to two
+
+Firmware › Remove Tasmota's Rescue System gives a board with one slot the partition table of a new installation (`partitions.csv`): two slots of 1856 KB. A version that fails then gives way to the one before it instead of Tasmota's rescue system, and an image may be larger than the one-slot limit. It is never done by itself, since it has a moment that nothing leads back from.
+
+Settings, the bootloader's choice and our files are at the same places in all of these tables, so only the running image moves. After a restart, before anything else runs, `slot_apply()` in `nb_ota_slot.c` checks that image, takes the bootloader's choice away, copies the image to where the second slot begins, from its end to its beginning since the two overlap, writes the table, and then the choice. Each sector is read back. The bootloader is never written.
+
+| The power fails | What starts |
+|---|---|
+| while the image is copied | Tasmota's rescue system, which takes an upload |
+| **while the table is written: one sector, a tenth of a second or so** | **Nothing. The board has to be opened and written by its serial pads.** Settings and files are still there |
+| after that, before the choice | Tasmota's rescue system, which is still in the first slot |
+
+- The rescue system stays in the first slot until the next update is written over it, so a version that crashes before that still leads back to it.
+- **Only on a board that this was tried with**: the bootloader and the table are compared with a list by their checksums (`BOOTLOADERS`, `TABLES`), and `can_split` in `GET /api/firmware` says whether they are on it. A bootloader that takes such a table in another way would leave a board that can't start. Whoever adds one has to run `split_large`, `split_middle` and `split_small` of `test/emulator/test_update.py` with it first.
+- **A Tasmota file then has to fit into 1856 KB.** Tasmota's build for the Bridge Pro does (`tasmota32-zbbrdgpro.bin`, 1578 KB in 16.1.0), its `tasmota32.bin` for the ZB-GW03 doesn't any more (2190 KB).
+- Boards that haven't changed keep the one-slot limit, so official versions stay within it.
 
 ## The SLZB-MR5U
 
@@ -74,7 +91,7 @@ An ESP32-S3 with 16 MB, on which the web installer writes a bootloader and a tab
 
 ## Back to Tasmota
 
-With two slots: Firmware › Install Tasmota from a File, and Tasmota's `tasmota32.bin` (not the `factory` file). With one slot there is no room beside ours: Start Tasmota's Rescue System and upload it there. **That system takes a firmware only after its Upgrade page (`/up`) was opened**, which a browser does by itself and a script has to. `tools/tasmota_backup.py back` does all of it, files included.
+With two slots: Firmware › Install Tasmota from a File, and a `.bin` of Tasmota's of 1856 KB at most, not a `factory` file: `tasmota32-zbbrdgpro.bin` for the Bridge Pro; the `tasmota32.bin` of today is larger. With one slot there is no room beside ours: Start Tasmota's Rescue System and upload it there. **That system takes a firmware only after its Upgrade page (`/up`) was opened**, which a browser does by itself and a script has to. `tools/tasmota_backup.py back` does all of it, files included. A board that never had Tasmota doesn't show these on its page.
 
 ## The Zigbee radio of the ZB-GW03 (EFR32)
 
@@ -100,7 +117,7 @@ On a Sonoff Zigbee Bridge Pro with one slot: the way in from Tasmota 13 with its
 
 **The project's own source:** a ZB-GW03 installed 0.10.0 from there, over https by the button on its page, and passed its self-test 10 seconds after the start. No Bridge Pro has done that yet; theirs were uploaded. 0.9.8 and before looked at another address, which one of them asked over https and got an answer from.
 
-In QEMU, with Tasmota's own bootloader, table and safeboot from `tasmota32.factory.bin` (`test/emulator/test_update.py`): both layouts, with one slot at the size of a board's image, a release from a server, damaged, unsigned and foreign images, one for the other board, the power cut during the copy, a version that crashes at every start, one that stands still, erasing everything, and the way back. With two and with one slot, and with the small slot of the Bridge Pro: unsigned and foreign versions refused, taken once the switch is off, and from such a version back to an official one with the switch on. The same with the bootloader, table and safeboot read from a real ZB-GW03 (Tasmota 13, ESP-IDF 4.4.6), on which a board's image was also started, and 6 short times of power led to its safeboot. The radio's bootloader is a fake one there. On QEMU's ESP32-S3 with the SLZB-MR5U's table and key: two slots, a release from a server, the refusals, versions of one's own and back, one that crashes, one that stands still, and erasing everything. On a ZB-GW03 with one slot: the way in from Tasmota 15.3, updates by upload over Wi-Fi, an image with a bad signature, and Tasmota's rescue system and back. The EFR32's own bootloader took 9.1.2.0 there as well. **Not tested:** the 5 minutes without a network, and how a board tells a crash: QEMU can't, so there every start that nobody asked for counts as one.
+In QEMU, with Tasmota's own bootloader, table and safeboot from `tasmota32.factory.bin` (`test/emulator/test_update.py`): both layouts, with one slot at the size of a board's image, a release from a server, damaged, unsigned and foreign images, one for the other board, the power cut during the copy, a version that crashes at every start, one that stands still, erasing everything, and the way back. With two and with one slot, and with the small slot of the Bridge Pro: unsigned and foreign versions refused, taken once the switch is off, and from such a version back to an official one with the switch on. The same with the bootloader, table and safeboot read from a real ZB-GW03 (Tasmota 13, ESP-IDF 4.4.6), on which a board's image was also started, and 6 short times of power led to its safeboot. **From one slot to two**, with that ZB-GW03's bootloader and safeboot and each of the three tables, once with an image of the largest size: the power cut during the copy and after the table, a version that crashes there, settings and files kept, updates afterwards, and Tasmota by its file. It ran on no board yet. The radio's bootloader is a fake one there. On QEMU's ESP32-S3 with the SLZB-MR5U's table and key: two slots, a release from a server, the refusals, versions of one's own and back, one that crashes, one that stands still, and erasing everything. On a ZB-GW03 with one slot: the way in from Tasmota 15.3, updates by upload over Wi-Fi, an image with a bad signature, and Tasmota's rescue system and back. The EFR32's own bootloader took 9.1.2.0 there as well. **Not tested:** the 5 minutes without a network, and how a board tells a crash: QEMU can't, so there every start that nobody asked for counts as one.
 
 ## Release files
 

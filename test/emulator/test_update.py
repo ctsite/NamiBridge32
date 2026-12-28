@@ -581,6 +581,129 @@ def single_slot(work, tasmota, layout="safeboot", port=8082):
         b.stop()
 
 
+def split(work, tasmota, layout, port, large):
+    """From one slot to two, with Tasmota's own bootloader and rescue system,
+    and a power cut in each place where one may come."""
+    flash = Path(work) / f"flash-{port}.bin"
+    b = Bench(work, port=port, radio=port + 1, control=port + 2, args=["--layout", layout], log="split.log")
+
+    def change(**parts):
+        """Writes into the flash while the bridge is off."""
+        image = bytearray(flash.read_bytes())
+        for at, data in parts.values():
+            image[at:at + len(data)] = data
+        flash.write_bytes(image)
+
+    def refused(what):
+        try:
+            b.api("POST", "firmware/split", {})
+            check(False, what)
+        except ApiError as e:
+            check("not_supported" in str(e), what, repr(e))
+    try:
+        b.start()
+        b.set_up()
+        # The emulator's own bootloader is none that this was tried with.
+        fw = b.api("GET", "firmware")
+        check(fw["layout"] == "single" and not fw["can_split"], f"{layout}: not with any bootloader", fw)
+        refused(f"{layout}: nor when asked for")
+        if not tasmota:
+            return
+        rescue = Path(tasmota).read_bytes()
+        b.stop_qemu()
+        change(loader=(0x1000, rescue[0x1000:0x8000]), rescue=(0x10000, rescue[0x10000:0xE0000]))
+        b.start()
+        fw = b.api("GET", "firmware")
+        check(fw["can_split"] and fw["rescue"], f"{layout}: offered with Tasmota's", fw)
+        new = make_image(work, "9.0.1", pages=PAGES if large else 0).read_bytes()
+        status, body = upload(b, new)
+        check(status == 200, f"{layout}: an update before", status, body)
+        came_back(b, "9.0.1", f"{layout}: the version to move")
+        b.api("PUT", "firmware/channel", {"channel": "beta"})
+        starts = len(b.api("GET", "restarts"))
+        table = flash.read_bytes()[0x8000:0x9000]
+
+        # The power goes while the image is copied.
+        last = 0x1E0000 + len(new) - 0x8000
+        was = flash.read_bytes()[last:last + 0x8000]
+        b.api("POST", "firmware/split", {})
+        b.until(lambda: flash.read_bytes()[last:last + 0x8000] != was, 30, "the copy to begin", 0.002)
+        b.stop_qemu()
+        now = flash.read_bytes()
+        check(now[0xE000:0x10000] == b"\xff" * 0x2000 and now[0x8000:0x9000] == table, f"{layout}: cut off, the old table stands")
+        check(now[0x1E0000:0x1E0000 + len(new)] != new, f"{layout}: in the middle of the copy")
+        subprocess_start(b)
+        runs_tasmota(b, f"{layout}: Tasmota's rescue system starts instead")
+        b.stop_qemu()
+        # Its upload page would write this.
+        change(app=(0xE0000, new), choice=(0xE000, before_otadata(1)))
+        subprocess_start(b)
+        came_back(b, "9.0.1", f"{layout}: and an upload there brings ours back")
+
+        b.api("POST", "firmware/split", {})
+        b.until(lambda: "Changing to two slots" in b.console().split("Restarting to change")[-1], 30, "the change")
+        b.until(lambda: slot(b) == "app1", 60, f"{layout}: the second slot", 0.4)
+        now = flash.read_bytes()
+        want = (BUILD / "partition_table/partition-table-unsigned.bin").read_bytes().ljust(0x1000, b"\xff")
+        check(now[0x8000:0x9000] == want, f"{layout}: the table of a new installation")
+        check(now[0x1E0000:0x1E0000 + len(new)] == new, f"{layout}: moved whole")
+        check(now[0x1000:0x8000] == rescue[0x1000:0x8000], f"{layout}: the bootloader is as it was")
+        check(now[0x10000:0xE0000] == rescue[0x10000:0xE0000], f"{layout}: and so is the rescue system")
+        fw = b.api("GET", "firmware")
+        check((fw["layout"], fw["room"], fw["rescue"], fw["can_split"], fw["channel"]) == ("two", ROOM, False, False, "beta"),
+              f"{layout}: two slots, the settings kept", fw)
+        r = b.api("GET", "restarts")
+        check(len(r) > starts and r[-1]["why"] == "update", f"{layout}: the files kept", r)
+        refused(f"{layout}: and only once")
+        b.stop_qemu()
+        moved = flash.read_bytes()
+
+        # The power goes after the table and before the bootloader's choice.
+        change(choice=(0xE000, b"\xff" * 0x2000))
+        subprocess_start(b)
+        runs_tasmota(b, f"{layout}: without a choice the rescue system starts from the first slot")
+        b.stop_qemu()
+
+        if large:
+            # What crashes there leads back to the rescue system as well.
+            flash.write_bytes(moved)
+            change(app=(0x1E0000, make_image(work, "9.0.3", fault=CRASH).read_bytes()))
+            seen = b.console().count("times in a row")
+            subprocess_start(b)
+            b.until(lambda: b.console().count("times in a row") > seen, 60, "the guard")
+            runs_tasmota(b, f"{layout}: the rescue system after crashes")
+            b.stop_qemu()
+
+        # The next update takes the rescue system's place.
+        flash.write_bytes(moved)
+        b.start()
+        status, body = upload(b, make_image(work, "9.0.2").read_bytes())
+        check(status == 200, f"{layout}: an update after", status, body)
+        if came_back(b, "9.0.2", f"{layout}: it runs"):
+            fw = b.api("GET", "firmware")
+            check((fw["slot"], fw["previous"]) == ("app0", "9.0.1"), f"{layout}: from the first slot, with the one before it kept", fw)
+        status, body = upload(b, tasmota_app(tasmota), other=True)
+        check(status == 200, f"{layout}: Tasmota by its file", status, body)
+        runs_tasmota(b, f"{layout}: which runs")
+    except (TimeoutError, ApiError, OSError) as e:
+        check(False, f"{layout}: to the end", repr(e), b.console()[-1500:])
+    finally:
+        b.stop()
+
+
+def split_large(work, tasmota):
+    split(work, tasmota, "safeboot", 8212, False)
+
+
+def split_middle(work, tasmota):
+    split(work, tasmota, "middle-slot", 8222, False)
+
+
+def split_small(work, tasmota):
+    """As on the Bridge Pro, with an image as large as one can be there."""
+    split(work, tasmota, "small-slot", 8242, True)
+
+
 def crashes(work, tasmota):
     """A version that crashes at every start must not lock anyone out."""
     b = Bench(work, port=8092, radio=8093, control=8094, args=["--layout", "two-slot"], log="crash.log")
@@ -809,7 +932,8 @@ if __name__ == "__main__":
 
     with tempfile.TemporaryDirectory() as w:
         jobs = []
-        for f in (two_slots, daily, single_slot, small_slot, middle_slot, own_two, own_one, own_small, crashes, hangs, no_network, nothing_known, once_more, first_install, erased):
+        for f in (two_slots, daily, single_slot, small_slot, middle_slot, own_two, own_one, own_small, crashes, hangs, no_network, nothing_known, once_more, first_install, erased,
+                  split_large, split_middle, split_small):
             if a.only and f.__name__ not in a.only or S3 and f not in (two_slots, daily, own_two, crashes, hangs, erased):
                 continue
             d = Path(w, f.__name__)

@@ -27,7 +27,7 @@ The bridge's page updates the radio (Zigbee network › radio firmware). How, an
 
 ## Tasmota's layouts
 
-The first two boards keep Tasmota's bootloader and partition table. Four layouts exist, and all of them work: two slots of 1856 KB; one of 2880 KB beside a rescue system (*safeboot*); and that one with a larger file system, which leaves 1856 or 2048 KB. The image has to stay within 1,896,448 bytes, which is what Tasmota offers an upload, and within 1,441,792 to update itself where there is one slot. `tools/build.sh` checks both.
+The first two boards keep Tasmota's bootloader and partition table, unless somebody has the table changed to two slots ([firmware-update.md](firmware-update.md#from-one-slot-to-two)). Four layouts exist, and all of them work: two slots of 1856 KB; one of 2880 KB beside a rescue system (*safeboot*); and that one with a larger file system, which leaves 1856 or 2048 KB. The image has to stay within 1,896,448 bytes, which is what Tasmota offers an upload, and within 1,441,792 to update itself where there is one slot. `tools/build.sh` checks both.
 
 ## The SLZB-MR5U hasn't been tried
 

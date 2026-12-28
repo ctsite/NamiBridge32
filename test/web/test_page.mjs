@@ -319,6 +319,54 @@ const lampTools = p => {
   const shot = async (lang, name) => { await sleep(400); ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), 'lamp ' + lang + ' ' + name + ' fits'); if (SHOTS) await p.shot(join(SHOTS, 'lamp-' + lang + '-' + name + '.png')); };
   return {text, act, blink, has, shot};
 };
+// Tasmota's rescue system gives way to a second slot, once and only when asked.
+const rescueGone = async (p, m, lang) => {
+  const {shot} = lampTools(p), zh = lang !== 'en', row = `document.querySelector('[data-a=bhDrop]')`;
+  const text = (en, zhs) => `document.body.innerText.includes(${JSON.stringify(zh ? zhs : en)})`;
+  const go = async () => {
+    await p.until(`!!${row}`);
+    await p.run(`${row}.click()`);
+    await p.until(`!!document.querySelector('.sheet .alert')`, 'it asks');
+  }, yes = () => p.run(`[...document.querySelectorAll('.sheet button')].pop().click()`);
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#fw');
+  await p.until(`!!${row}`);
+  ok(await p.run(`${row}.classList.contains('bd')&&!${row}.nextElementSibling`), 'the last row, in red');
+  await p.run(`${row}.scrollIntoView({block:'center'})`);
+  await shot(lang, 'rescue-row');
+  await go();
+  ok(await p.run(text('can’t be undone', '無法復原') + '&&' + text('Keep the power on', '不能斷電') + '&&' + text('flashed by wire', '接線修復') + '&&' + text('1856 KB', '1856 KB')), 'and says what is gone and what may go wrong');
+  await shot(lang, 'rescue-ask');
+  await p.run(`document.querySelector('.sheet [data-a=close]').click()`);
+  await p.until(`!document.querySelector('.sheet')`);
+  ok((await m.get('firmware')).can_split, 'nothing done until then');
+  // Tasmota's own file for the Bridge Pro still fits.
+  ok(await p.run(`(${row}.click(),1)`) && await p.until(`!!document.querySelector('.sheet')`).then(() => p.run(text('tasmota32.bin for this board', '這個機型目前的 tasmota32.bin'))), 'its file no longer fits');
+  await m.api('POST', '/api/mock', {board: 'zbbpro'});
+  await p.open(m.base + '/?' + lang + '&pro#fw');
+  await go();
+  ok(await p.run(text('1856 KB', '1856 KB') + `&&!document.querySelector('.sheet').innerText.includes('tasmota32.bin')`), 'on the Bridge Pro nothing of that');
+  await m.api('POST', '/api/mock', {board: 'zbgw03'});
+  await p.open(m.base + '/?' + lang + '#fw');
+  // The bridge has looked again and left all as it was.
+  await m.api('POST', '/api/mock', {flash: 'stuck'});
+  await go(); await yes();
+  await p.until(text('nothing was changed', '沒有做任何變更'), 'it says when nothing came of it', 40000);
+  await shot(lang, 'rescue-not');
+  await m.api('POST', '/api/mock', {flash: 'tasmota'});
+  await go(); await yes();
+  await p.until(text('Removing Tasmota’s rescue system', '正在移除 Tasmota 救援系統'), 'the wait');
+  await shot(lang, 'rescue-wait');
+  await p.until(text('has two slots now', '現在有兩個韌體分區'), 'and then what came of it', 40000);
+  await p.until(`!${row}&&!document.querySelector('[data-a=bhRescue]')&&!!document.querySelector('[data-a=bhAsk]')`, 'only the file is left as a way back');
+  ok(await p.run(text('goes back to this one', '自動換回目前的版本')), 'and a version that fails gives way');
+  await shot(lang, 'rescue-done');
+  // Whoever never had Tasmota reads nothing of it.
+  await m.api('POST', '/api/mock', {flash: 'new'});
+  await p.open(m.base + '/?new' + lang + '#fw');
+  await p.until(text('Official Versions Only', '只安裝官方版本'));
+  ok(!await p.run(`document.body.innerText.includes('Tasmota')`), 'no word of Tasmota on a new board', await p.run(`document.body.innerText`));
+};
 const addLamp = async (p, m, lang) => {
   const {text, act, blink, shot} = lampTools(p), ID = '0001C0FFEE005A1E';
   await m.api('PUT', '/api/lang', {lang});
@@ -3083,6 +3131,8 @@ const FLOWS = {
     await p.tap('Start Rescue System');
     await p.until(`document.body.innerText.includes('Over to Tasmota')`);
   },
+  rescueGoneEn: (p, m) => rescueGone(p, m, 'en'),
+  rescueGoneZh: (p, m) => rescueGone(p, m, 'zh-Hant'),
   // Drivers that come with the firmware, on the board that has them.
   async driversOwn(p, m) {
     const {shot} = lampTools(p);
@@ -3418,7 +3468,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh'});
+    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

@@ -262,6 +262,8 @@ cJSON *nb_ota_firmware_json(void)
     cJSON_AddStringToObject(o, "layout", slot_layout());
     cJSON_AddNumberToObject(o, "room", (double)slot_room());
     cJSON_AddBoolToObject(o, "rescue", slot_has_rescue());
+    cJSON_AddBoolToObject(o, "can_split", slot_can_split());
+    cJSON_AddBoolToObject(o, "tasmota", slot_has_rescue() || nb_settings_had_tasmota());
     cJSON_AddStringToObject(o, "source_url", url);
     cJSON_AddStringToObject(o, "source_default", own_source());
     cJSON_AddStringToObject(o, "channel", channel());
@@ -292,6 +294,24 @@ const char *nb_ota_rescue(void)
     }
     nb_ota_after_tasmota(); // whenever this version starts again
     ESP_LOGW(TAG, "Restarting into Tasmota's rescue system");
+    restart_soon();
+    return NULL;
+}
+
+const char *nb_ota_split(void)
+{
+    if (s.busy) {
+        return "busy";
+    }
+    if (!slot_can_split()) {
+        return "not_supported";
+    }
+    if (slot_split() != ESP_OK) {
+        return "flash";
+    }
+    ESP_LOGW(TAG, "Restarting to change to two slots");
+    nb_sys_set_restart_reason("update");
+    s.busy = true;
     restart_soon();
     return NULL;
 }

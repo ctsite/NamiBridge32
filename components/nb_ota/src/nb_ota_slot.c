@@ -23,6 +23,7 @@
 #ifdef USE_TASMOTA
 #include "esp_private/cache_utils.h"
 #include "esp_private/esp_flash_internal.h"
+#include "esp_rom_md5.h"
 #include "rom/spi_flash.h"
 #include "soc/rtc_cntl_reg.h"
 #include "soc/timer_group_reg.h"
@@ -420,12 +421,23 @@ void slot_apply(void)
 {
 }
 
+bool slot_can_split(void)
+{
+    return false;
+}
+
+esp_err_t slot_split(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 #else
 
 typedef struct {
     uint32_t from, to, size;    // the copy
     uint32_t select;            // where the bootloader's choice is kept, two sectors
     uint32_t *record;           // the choice to write at the end, a sector
+    uint32_t *table;            // another partition table to write before it, or NULL
     uint32_t *buf, *back;       // a sector each
 } job_t;
 
@@ -467,9 +479,17 @@ static void IRAM_ATTR __attribute__((noinline, noreturn)) copy_and_reset(const j
     esp_rom_spiflash_erase_sector(j.select / SECTOR);
     esp_rom_spiflash_erase_sector(j.select / SECTOR + 1);
     bool good = true;
-    for (uint32_t at = 0; at < j.size && good; at += SECTOR) {
+    for (uint32_t done = 0; done < j.size && good; done += SECTOR) {
+        // Towards the front of the flash from the first sector on, towards its
+        // end from the last: the two may overlap.
+        const uint32_t at = j.to < j.from ? done : j.size - SECTOR - done;
         esp_rom_spiflash_read(j.from + at, j.buf, SECTOR);
         good = put_sector(j.to + at, j.buf, j.back);
+    }
+    if (good && j.table) {
+        // Nothing at all starts without a table, so this never gives up.
+        while (!put_sector(ESP_PARTITION_TABLE_OFFSET, j.table, j.back)) {
+        }
     }
     if (good) {
         put_sector(j.select, j.record, j.back);
@@ -479,24 +499,124 @@ static void IRAM_ATTR __attribute__((noinline, noreturn)) copy_and_reset(const j
     }
 }
 
+// ---- From one slot to two ---------------------------------------------------------
+//
+// The table of a new installation (partitions.csv) in the place of one of
+// Tasmota's with its rescue system and one slot. Settings, the bootloader's
+// choice and the files are at the same places in both, so only the running
+// image moves, to where the second slot begins. The rescue system stays as it
+// is, in the first slot, until an update is written over it.
+//
+// A power cut meets one of these:
+//  - while the image is copied: no choice, so the rescue system starts;
+//  - while the table is written: nothing starts any more. That is one sector,
+//    a tenth of a second or so, and the only moment there is no way back from;
+//  - after that and before the choice: the first slot starts, which still has
+//    the rescue system.
+
+#define SPLIT "two"
+#define BOOTLOADER_SIZE 15920
+
+static const esp_partition_info_t TWO[] = {
+    {ESP_PARTITION_MAGIC, PART_TYPE_DATA, PART_SUBTYPE_DATA_WIFI, {0x9000, 0x5000}, "nvs", 0},
+    {ESP_PARTITION_MAGIC, PART_TYPE_DATA, PART_SUBTYPE_DATA_OTA, {0xE000, 0x2000}, "otadata", 0},
+    {ESP_PARTITION_MAGIC, PART_TYPE_APP, PART_SUBTYPE_OTA_FLAG, {0x10000, 0x1D0000}, "app0", 0},
+    {ESP_PARTITION_MAGIC, PART_TYPE_APP, PART_SUBTYPE_OTA_FLAG + 1, {0x1E0000, 0x1D0000}, "app1", 0},
+    {ESP_PARTITION_MAGIC, PART_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, {0x3B0000, 0x50000}, "spiffs", 0},
+};
+#define TWO_SECOND 3    // the slot the image moves to
+#define TWO_ROWS (sizeof(TWO) / sizeof(TWO[0]))
+
+// The checksums of the tables this was tried with, and of the bootloader: one
+// that reads a table in another way would leave a board that can't start.
+static const uint8_t TABLES[][8] = {
+    {0x8a, 0xde, 0xfa, 0x12, 0x18, 0xe9, 0x5b, 0x2c}, // a slot of 2880 KB
+    {0x8e, 0x73, 0xa1, 0x16, 0xa4, 0xe8, 0xa5, 0x97}, // of 2048 KB
+    {0x50, 0x88, 0xda, 0xd4, 0xf4, 0x2d, 0x90, 0x3d}, // of 1856 KB
+};
+static const uint8_t BOOTLOADERS[][8] = {
+    {0x0c, 0x81, 0xe7, 0xb6, 0x50, 0xbe, 0x25, 0xb8},
+};
+
+static bool one_of(const uint8_t (*list)[8], size_t n, const uint8_t *what)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (!memcmp(list[i], what, 8)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool known_board(void)
+{
+    uint8_t sum[32];
+    // ESP-IDF has compared the table with its checksum, the row after the last.
+    if (esp_flash_read(NULL, sum, ESP_PARTITION_TABLE_OFFSET + TWO_ROWS * sizeof(TWO[0]) + ESP_PARTITION_MD5_OFFSET, 16) != ESP_OK ||
+        !one_of(TABLES, sizeof(TABLES) / sizeof(TABLES[0]), sum)) {
+        return false;
+    }
+    size_t len = 0;
+    uint8_t *buf = heap_caps_malloc(BOOTLOADER_SIZE, MALLOC_CAP_8BIT);
+    const bool ok = buf && esp_flash_read(NULL, buf, ESP_BOOTLOADER_OFFSET, BOOTLOADER_SIZE) == ESP_OK &&
+                    psa_crypto_init() == PSA_SUCCESS &&
+                    psa_hash_compute(PSA_ALG_SHA_256, buf, BOOTLOADER_SIZE, sum, sizeof(sum), &len) == PSA_SUCCESS;
+    heap_caps_free(buf);
+    return ok && one_of(BOOTLOADERS, sizeof(BOOTLOADERS) / sizeof(BOOTLOADERS[0]), sum);
+}
+
+bool slot_can_split(void)
+{
+    static int8_t known = -1;
+    if (known < 0) {
+        known = only() && slot_has_rescue() && known_board();
+    }
+    return known;
+}
+
+esp_err_t slot_split(void)
+{
+    return slot_can_split() ? nb_sys_set_str(APPLY_KEY, SPLIT) : ESP_ERR_NOT_SUPPORTED;
+}
+
+// The table as it lies in the flash, a sector.
+static void table_of_two(uint32_t *sector)
+{
+    uint8_t *at = (uint8_t *)sector, *sum = at + sizeof(TWO);
+    memset(at, 0xFF, SECTOR);
+    memcpy(at, TWO, sizeof(TWO));
+    sum[0] = sum[1] = ESP_PARTITION_MAGIC_MD5 & 0xFF;
+    md5_context_t md5;
+    esp_rom_md5_init(&md5);
+    esp_rom_md5_update(&md5, at, sizeof(TWO));
+    esp_rom_md5_final(sum + ESP_PARTITION_MD5_OFFSET, &md5);
+}
+
 void slot_apply(void)
 {
     char note[40];
-    unsigned base, size, any = 0;
+    unsigned base = 0, size = 0, any = 0;
     if (!nb_sys_get_str(APPLY_KEY, note, sizeof(note)) || !note[0]) {
         return;
     }
     // Once only, whatever comes of it.
     nb_sys_set_str(APPLY_KEY, NULL);
     const esp_partition_t *run = only();
-    if (!run || sscanf(note, "%u %u %u", &base, &size, &any) < 2 || base % MMU_PAGE || base < running_end(run) ||
+    const bool split = !strcmp(note, SPLIT);
+    if (split) {
+        size = run ? running_end(run) : 0;
+        if (!slot_can_split() || size > TWO[TWO_SECOND].pos.size || !intact(run, 0, size)) {
+            ESP_LOGE(TAG, "This board can't have two slots; leaving it as it is");
+            return;
+        }
+    } else if (!run || sscanf(note, "%u %u %u", &base, &size, &any) < 2 || base % MMU_PAGE || base < running_end(run) ||
         size > run->size - base || !(any ? intact(run, base, size) : verified(run, base, size))) {
         ESP_LOGE(TAG, "The waiting update can't be used; staying with this version");
         return;
     }
     const esp_partition_t *data = otadata();
-    uint32_t *mem[3];
-    for (int i = 0; i < 3; i++) {
+    uint32_t *mem[4];
+    for (int i = 0; i < 3 + split; i++) {
         mem[i] = heap_caps_malloc(SECTOR, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (!mem[i]) {
             return;
@@ -508,14 +628,18 @@ void slot_apply(void)
         return;
     }
     memset(mem[0], 0xFF, SECTOR);
-    const esp_ota_select_entry_t e = select_entry(1, ESP_OTA_IMG_UNDEFINED);
+    const esp_ota_select_entry_t e = select_entry(split ? 2 : 1, ESP_OTA_IMG_UNDEFINED);
     memcpy(mem[0], &e, sizeof(e));
-    ESP_LOGI(TAG, "Installing the update (%u bytes); the bridge restarts by itself", size);
+    if (split) {
+        table_of_two(mem[3]);
+    }
+    ESP_LOGI(TAG, "%s (%u bytes); the bridge restarts by itself", split ? "Changing to two slots" : "Installing the update", size);
     // This start has used up why it happened, and the next one is the same update's.
     nb_sys_set_restart_reason(nb_sys_recorded_restart_reason());
     esp_rom_delay_us(20000); // let that line out
-    const job_t j = {.from = run->address + base, .to = run->address, .size = (uint32_t)up(size, SECTOR),
-                     .select = data->address, .record = mem[0], .buf = mem[1], .back = mem[2]};
+    const job_t j = {.from = run->address + base, .to = split ? TWO[TWO_SECOND].pos.offset : run->address,
+                     .size = (uint32_t)up(size, SECTOR), .select = data->address, .record = mem[0],
+                     .table = split ? mem[3] : NULL, .buf = mem[1], .back = mem[2]};
     copy_and_reset(&j);
 }
 

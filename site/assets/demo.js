@@ -296,7 +296,7 @@
       else G.firmware.source_url = d.url || G.firmware.source_default;
     }],
     ['POST', 'firmware/check', () => ({latest: info.version, available: false, notes: []})],
-    ['POST', 'firmware/(install|upload|rescue)', LEFT_OUT],
+    ['POST', 'firmware/(install|upload|rescue|split)', LEFT_OUT],
 
     ['GET', 'zigbee', () => { const all = [...dev.values()].filter(own).length; return zb.on ? {...G.zigbee, devices: all, permit: Math.max(0, permit - sec())} : {on: false, state: 'disabled', firmware: '', firmware_file: 'hex', devices: all, permit: 0}; }],
     ['PUT', 'zigbee', d => {
