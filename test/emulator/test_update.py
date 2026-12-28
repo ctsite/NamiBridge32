@@ -44,6 +44,7 @@ BASE = (ROOT / "version.txt").read_text().strip()
 OWN = "https://namibridge32.ctsite.cc/firmware/release.json"
 BETA = OWN.replace("release.json", "beta.json")
 PAGES = 22              # tools/build.sh, "twice"
+MOST = 28               # what a slot of 1856 KB takes from Tasmota
 AT_ONCE = 3             # emulators; each keeps more than one core busy, and a slow one runs into time limits
 lock = threading.Lock()
 done = failed = 0
@@ -638,7 +639,9 @@ def split(work, tasmota, layout, port, large):
         subprocess_start(b)
         runs_tasmota(b, f"{layout}: Tasmota's rescue system starts instead")
         b.stop_qemu()
-        # Its upload page would write this.
+        # Its upload page would write this, which may be larger than what we take.
+        if large:
+            new = make_image(work, "9.0.1", pages=MOST).read_bytes()
         change(app=(0xE0000, new), choice=(0xE000, before_otadata(1)))
         subprocess_start(b)
         came_back(b, "9.0.1", f"{layout}: and an upload there brings ours back")

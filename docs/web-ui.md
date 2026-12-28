@@ -101,7 +101,7 @@ Groups, by group              Groups, by device
 - **Earlier starts** (`restarts.js`, Bridge Pro), under *Information*: why the bridge started, the latest first, with those that went wrong in red.
 - **The bridge's name keeps its capitals**: it is an address too, but no lookup of one minds them, so nothing is made small behind somebody's back. The page moves to the new address only when more than the capitals has changed. The browser's tab says the product and that name, *NamiBridge32 - Hall*, and the ID in its place while nobody has given one. A bridge named like the product, in whatever capitals, is only *NamiBridge32* there. The sign-in asks for the password by that name.
 - **Gas and vibration** are readings like smoke and leaks since 0.8.0 (`CO`, `Movement`): in words, and offered to triggers before the sensor has ever told one.
-- **Built-in drivers** (Bridge Pro) are listed under the uploaded files by what the devices are, with model and maker below, since that is what a person looks for. They can't be removed; a file that says the same says that it can, and one that says something else that it counts.
+- **Built-in drivers** are listed under the uploaded files by what the devices are, with model and maker below, since that is what a person looks for. They can't be removed; a file that says the same says that it can, and one that says something else that it counts.
 - **Home Assistant's discovery is the last switch of the MQTT form** (`ha.js`; off from the start on a Bridge Pro) and waits for Save like the fields above it.
 - **Bridge** holds what is set once: name and network, MQTT, time, Zigbee and Bluetooth, drivers, firmware, logs, information.
 - **Name & Network is a page of its own, and Information only tells**: the bridge's name, its Wi-Fi and the password were at the top of a page more than two screens long. *Restart* is on the Bridge page now, *Erase All Settings* last on Information. The language has no row there, since its button is on every page.
@@ -235,7 +235,7 @@ Xiaomi's desk lamp and its kin are on Wi-Fi, not on the air (`yeelight.js`). The
 
 ## What can be set on a device
 
-One row on the device's page, *Settings* (`tuya.js`, Bridge Pro): the light behind the keys, the indicator, what happens after a power cut, what a key is for, a lock, a motor's direction, and the turbo mode of SONOFF's Micro Zigbee adapter.
+One row on the device's page, *Settings* (`tuya.js`): the light behind the keys, the indicator, what happens after a power cut, what a key is for, a lock, a motor's direction, and the turbo mode of SONOFF's Micro Zigbee adapter.
 
 - **Only the device knows what it has.** So the page asks when it opens, and shows what the device answered; what it doesn't know isn't there, not even greyed out. A device without any of them says that in a sentence.
 - **The bridge keeps what a model has**, so the next time, and for the next device like it, every control stands there at once. What each is set to is still read from the device: until it comes the control is dimmed, with *Reading how it is set…* below. One the device doesn't tell stays without a mark and can be set all the same. *Read Again What It Can Set* asks for everything anew. Models are told apart by maker, model and version, since two that call themselves the same may differ; a device that lacks something its model has is asked for everything.

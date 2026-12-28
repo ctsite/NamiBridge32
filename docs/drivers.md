@@ -36,7 +36,7 @@ The firmware brings some itself (`USE_BUILTIN_DRIVERS`, `components/nb_zigbee/sr
 | `TS0201`, `_TZ3000_ywagc4rj`: thermometer KCTW1Z | humidity times ten |
 | `TS0207`, `_TZ3000_k4ej3ww2`: leak sensor | nothing that isn't so without it: a leak is called `Water` by the zone's kind |
 | `SNZB-06P`, `SONOFF`: presence sensor | its light as `Illuminance`, 0 or 255 |
-| `ZBMicro`, `SONOFF`: USB adapter | `RFTurboValue`, 9 or 20 (turbo), read and written; on the Bridge Pro also a switch on the device's page |
+| `ZBMicro`, `SONOFF`: USB adapter | `RFTurboValue`, 9 or 20 (turbo), read and written; also a switch on the device's page |
 
 An uploaded file is asked first, attribute by attribute, as Tasmota goes through its files: whatever it says about an attribute, the built-in one says nothing about that one, and still tells the rest. So a file for every device (`:`) doesn't put the built-in ones out. The page lists them under the files, and says of a file whose every rule is built in that it isn't needed.
 

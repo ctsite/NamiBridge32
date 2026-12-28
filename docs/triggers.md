@@ -53,7 +53,7 @@ Times are of the bridge's time zone, and daylight saving is kept by itself. In t
 | `group` | `group`, `cmd`, `v`. `"alt"` is 1 and 0 in turn: toggling a group drifts apart when a lamp misses one. The group needn't be listed in `groups`: one that only a trigger knows is shown on the page all the same |
 | `web` | `url` with `{value}` and `{name}`, `any_cert` for a self-signed certificate. Without it the server's root must be in ESP-IDF's list of common ones or in `certs/more_roots.pem`, which adds SSL.com's: a part of what is behind Cloudflare is signed with those |
 | `mqtt` | `topic`, `payload` with `{value}` and `{name}`, `retain` |
-| `yeelight` | `host`, `v`: `on`, `off`, `toggle` or `$`, `bright` 1 to 100 when it goes on. A lamp by its address; one that was added as a device takes `set` like every lamp, and gets this command as well when the address is its own. Bridge Pro only: elsewhere the action is kept and does nothing |
+| `yeelight` | `host`, `v`: `on`, `off`, `toggle` or `$`, `bright` 1 to 100 when it goes on. A lamp by its address; one that was added as a device takes `set` like every lamp, and gets this command as well when the address is its own. On the ZB-GW03 since 0.12.0: before that the action is kept and does nothing |
 | `event` | `name`, `v`: a number, or a text with `{value}` and `{name}` |
 | `wait` | `s`, seconds. A rule that is set off again while it waits starts over |
 
