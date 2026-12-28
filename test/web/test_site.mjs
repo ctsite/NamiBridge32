@@ -63,10 +63,13 @@ const TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript
 const lost = [];
 const server = createServer((q, r) => {
   const path = decodeURIComponent(new URL(q.url, 'http://x').pathname), m = /^\/(\w+)(\/.*)$/.exec(path);
-  let f = m && m[1] in STATES && join(tmp, m[1], normalize(m[2]));
+  // "ask" is the site at its own address, where analytics.js does its work.
+  const ask = m?.[1] === 'ask';
+  let f = m && (ask || m[1] in STATES) && join(tmp, ask ? 'none' : m[1], normalize(m[2]));
   if (f && existsSync(f) && statSync(f).isDirectory()) f = join(f, 'index.html');
   if (!f || !existsSync(f)) { if (path !== '/favicon.ico') lost.push(path); r.writeHead(404); return r.end(); }
-  r.writeHead(200, {'Content-Type': TYPES[extname(f)] || 'application/octet-stream'}); r.end(readFileSync(f));
+  r.writeHead(200, {'Content-Type': TYPES[extname(f)] || 'application/octet-stream'});
+  r.end(ask && f.endsWith('.html') ? readFileSync(f, 'utf8').replace('data-host="namibridge32.ctsite.cc"', 'data-host="127.0.0.1"') : readFileSync(f));
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const HOST = `http://127.0.0.1:${server.address().port}`;
@@ -91,7 +94,7 @@ try {
   for (const [dir, [code, lang]] of Object.entries(LANGS)) {
     const t = T[code];
     for (const state of Object.keys(STATES)) {
-      for (const page of ['', 'install/']) {
+      for (const page of ['', 'install/', 'privacy/']) {
         const f = join(tmp, state, dir, page, 'index.html');
         if (existsSync(f)) balanced(readFileSync(f, 'utf8'), `${state}/${dir}${page}`);
       }
@@ -139,6 +142,68 @@ try {
       await p.close();
     }
 
+    // The privacy page, to which the bridge's page and the question lead.
+    const ui = JSON.parse(readFileSync(join(ROOT, `i18n/ui/${code}.json`), 'utf8'));
+    ok(ui['us.url'] === `https://namibridge32.ctsite.cc/${dir}privacy/`, `the bridge's page leads to ${ui['us.url']}`);
+    for (const [width, dark] of [[320, true], [390, false], [1280, false], [1280, true]]) {
+      const p = await b.page({width, dark, lang}), name = `${dir}privacy/ ${width}`; await go(p, `/none/${dir}privacy/`);
+      const r = await p.run(`(()=>{const W=document.documentElement.clientWidth;return {title:document.title,wide:document.documentElement.scrollWidth-W,heads:[...document.querySelectorAll('h1,h2,h3')].map(h=>+h.tagName[1]).join(''),
+        ids:['bridge','statistics','website'].filter(i=>!document.getElementById(i)),raw:/[{}]|\\*|\0/.exec(document.querySelector('main').innerText)?.[0],other:document.querySelector('a[data-lang]').href,links:[...document.querySelectorAll('a')].map(a=>a.href),
+        says:[${JSON.stringify(ui['us.what'])},${JSON.stringify(ui['us.sw'])},${JSON.stringify(ui['us.yes'])},'14','Cloudflare','_ga'].filter(x=>!document.querySelector('main').innerText.includes(x)),foreign:performance.getEntriesByType('resource').map(e=>e.name).filter(u=>!u.startsWith(location.origin))}})()`);
+      ok(r.title === t.pv_title && r.wide <= 0 && r.heads === '12322' && !r.ids.length && !r.raw && !r.says.length && !r.foreign.length, `${name}: ${JSON.stringify({...r, links: 0})}`);
+      ok(r.other === `${HOST}/none/${dir ? '' : 'zh-TW/'}privacy/`, `${name}: the other language is ${r.other}`);
+      if (width === 320) await leads(r.links, name);
+      if (shots) await p.shot(join(shots, `site-${lang}-privacy-${width}-${dark ? 'dark' : 'light'}.png`), true);
+      ok(!p.errors.length, `${name}: ${p.errors}`); await p.close();
+    }
+
+    // The question about Google Analytics. Google is played here.
+    for (const [width, dark] of [[320, true], [390, false], [1280, false]]) {
+      const p = await b.page({width, dark, lang, height: 700}), name = `${dir || 'en/'} the question ${width}`, asked = [];
+      await p.serve('https://www.googletagmanager.com', u => { asked.push(u); return {body: ''}; });
+      const seen = () => p.run(`({bar:!!document.querySelector('.consent'),track:typeof window.nbTrack,said:[...(window.dataLayer||[])].map(a=>[...a]).filter(a=>a[0]!=='js'),kept:localStorage.getItem('nb-analytics'),cookie:document.cookie,off:window['ga-disable-G-4CPXP3PELD'],focus:document.activeElement?.textContent})`);
+      const answer = v => p.run(`document.querySelector('[data-consent=${v}]').click()`);
+      await go(p, `/ask/${dir}`);
+      let r = await seen();
+      ok(r.bar && !r.said.length && r.track === 'undefined' && !r.kept && !r.cookie && !asked.length, `${name}: nothing before the answer ${JSON.stringify(r)}`);
+      const bar = await p.run(`(async()=>{const c=document.querySelector('.consent'),r=c.getBoundingClientRect(),bs=[...c.querySelectorAll('button')].map(b=>b.getBoundingClientRect());document.documentElement.style.scrollBehavior='auto';scrollTo(0,1e6);await new Promise(f=>setTimeout(f,150));
+        const end=document.querySelector('.foot').lastElementChild.getBoundingClientRect().bottom;const at=c.getBoundingClientRect().top;scrollTo(0,0);
+        return {in:r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,same:Math.abs(bs[0].width-bs[1].width)<1,h:Math.min(...bs.map(b=>b.height)),clear:end<=at,share:r.height/innerHeight,first:document.querySelector('.skip').nextElementSibling===c,href:c.querySelector('a').href}})()`);
+      ok(bar.in && bar.same && bar.h >= 44 && bar.clear && bar.first && bar.share < .42 && bar.href === `${HOST}/ask/${dir}privacy/#website`, `${name}: ${JSON.stringify(bar)}`);
+      if (shots) await p.shot(join(shots, `site-${lang}-question-${width}.png`));
+      await answer('denied'); r = await seen();
+      ok(!r.bar && r.kept === 'denied' && r.track === 'undefined' && !asked.length, `${name}: a no ${JSON.stringify(r)}`);
+      await go(p, `/ask/${dir}privacy/`); r = await seen(); ok(!r.bar && !asked.length, `${name}: a no is kept`);
+      // Asked again from the page's foot, and allowed.
+      await p.run(`document.querySelector('.foot [data-consent-reset]').click()`); r = await seen(); ok(r.bar && !r.kept && r.focus === t.ga_no, `${name}: asked again ${JSON.stringify(r)}`);
+      await answer('granted'); r = await seen();
+      ok(!r.bar && r.kept === 'granted' && r.focus === t.foot_analytics && asked.length === 1 && asked[0].endsWith('?id=G-4CPXP3PELD'), `${name}: a yes ${JSON.stringify(r)} ${asked}`);
+      ok(JSON.stringify(r.said) === JSON.stringify([['consent', 'default', {analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied'}],
+        ['set', {cookie_domain: '127.0.0.1', allow_google_signals: false, allow_ad_personalization_signals: false, send_page_view: false}], ['config', 'G-4CPXP3PELD'], ['event', 'page_view', {site_lang: LANGS[dir][1] === 'en-US' ? 'en' : lang, page_type: 'privacy'}]]),
+        `${name}: what Google is told ${JSON.stringify(r.said)}`);
+      // On the next page at once, and there what is clicked, never an address.
+      await go(p, `/ask/${dir}`); ok(!(await seen()).bar && asked.length === 2, `${name}: a yes is kept`);
+      const said = await p.run(`(()=>{addEventListener('click',e=>e.preventDefault());const n=dataLayer.length;
+        for (const q of ['a[href$="install/"]','a.btn[href*="demo/?"]','.mast .gh','.docs a','a[href*="bobaboba"]','a[href*="paypal"]','#family .grid a','.foot a[href$="/issues"]','.foot a[href$="/releases"]','.foot a[href$="privacy/"]','a[data-lang]']) document.querySelector(q).click();
+        return dataLayer.slice(n).map(a=>[...a]).map(([,name,{site_lang,page_type,...x}])=>[name,page_type,...Object.values(x)].join(' '))})()`);
+      ok(said.join() === ['install', 'demo', 'github', 'docs', 'boba', 'paypal', 'family kazebridge32', 'issues', 'releases'].map(x => 'link_click home ' + x).concat(`lang_switch home ${dir ? 'en' : 'zh-TW'}`).join(), `${name}: ${said}`);
+      // A changed mind: Google's cookies go, and nothing more is said.
+      await p.run(`document.cookie='_ga=GA1.1.1;path=/;domain=127.0.0.1';document.cookie='_ga_4CPXP3PELD=x;path=/;domain=127.0.0.1';document.cookie='other=1;path=/';document.querySelector('.foot [data-consent-reset]').click()`);
+      r = await seen(); ok(r.bar && r.track === 'undefined' && r.off === true && !r.kept && r.cookie === 'other=1' && r.said.at(-1).join().startsWith('consent,update'), `${name}: taken back ${JSON.stringify(r)}`);
+      // Answered in another tab.
+      await p.run(`localStorage.setItem('nb-analytics','granted');dispatchEvent(new StorageEvent('storage',{key:'nb-analytics'}))`); r = await seen(); ok(!r.bar && r.track === 'function' && r.off === false, `${name}: a yes elsewhere`);
+      await p.run(`localStorage.setItem('nb-analytics','denied');dispatchEvent(new StorageEvent('storage',{key:'nb-analytics'}))`); r = await seen(); ok(!r.bar && r.track === 'undefined' && r.off === true, `${name}: a no elsewhere`);
+      ok(!p.errors.length, `${name}: ${p.errors}`); await p.close();
+    }
+    { // The demo, which counts once however often it begins anew.
+      const p = await b.page({width: 1280, lang}); await p.serve('https://www.googletagmanager.com', () => ({body: ''}));
+      await go(p, `/ask/${dir}`); await p.run(`document.querySelector('[data-consent=granted]').click();document.querySelector('.phone').scrollIntoView()`);
+      const poke = `(()=>{const w=document.querySelector('.phone iframe').contentWindow;if(!w.document.querySelector('#app .scr'))return false;w.document.body.dispatchEvent(new w.PointerEvent('pointerdown',{bubbles:true}));return true})()`;
+      const used = `dataLayer.filter(a=>a[1]==='demo_use').length`;
+      await p.until(poke, 'the demo'); await p.run(`document.querySelector('[data-reset]').click()`); await sleep(200); await p.until(poke, 'the demo again');
+      ok(await p.run(used) === 1, `the demo counts ${await p.run(used)} times`); await p.close();
+    }
+
     // What it says of releases, and where "Install" leads.
     for (const [state, args] of Object.entries(STATES)) {
       const p = await b.page({width: 390, lang}); await go(p, `/${state}/${dir}`);
@@ -180,13 +245,17 @@ try {
   // The language of the browser counts once; what somebody picks stays.
   const p = await b.page({lang: 'zh-TW'}); await go(p, '/none/'); await sleep(300);
   ok(await p.run('location.pathname') === '/none/zh-TW/', 'the first visit goes to Chinese');
-  await p.run('document.querySelector("[data-lang]").click()'); await sleep(500);
+  await p.run('document.querySelector("a[data-lang]").click()'); await sleep(500);
   ok(await p.run('location.pathname') === '/none/', 'English stays when it is picked');
   await go(p, '/none/'); await sleep(300);
   ok(await p.run('location.pathname') === '/none/', 'also the next time'); await p.close();
 
   ok(!lost.length, 'not there: ' + lost);
   const map = readFileSync(join(tmp, 'none/sitemap.xml'), 'utf8');
+  ok((map.match(/<loc>/g) || []).length === 4 && map.includes('<loc>https://namibridge32.ctsite.cc/zh-TW/privacy/</loc>'), 'the privacy pages are in the site map');
+  // Without an ID the site asks nothing.
+  const none = execFileSync('python3', ['-B', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(join(ROOT, 'tools'))}); import build_site as b; b.GA_ID = ""; print("".join(b.pages({}).values()))`], {encoding: 'utf8'});
+  ok(!/analytics\.js|consent|G-[A-Z0-9]{8}/.test(none) && none.includes('id="statistics"'), 'a site without analytics');
   for (const dir of Object.keys(LANGS)) {
     const s = readFileSync(join(tmp, 'none', dir, 'index.html'), 'utf8'), base = 'https://namibridge32.ctsite.cc/';
     ok(s.includes(`<link rel="canonical" href="${base}${dir}">`) && map.includes(`<loc>${base}${dir}</loc>`), 'its own address');

@@ -154,6 +154,34 @@ p+.grid{margin-top:1.8em}
 .foot .links{display:flex;flex-wrap:wrap;gap:0 24px}
 .foot .links a{display:inline-flex;align-items:center;min-height:40px}
 
+.foot .link-btn{min-height:40px}
+.link-btn{padding:0;border:0;background:none;color:var(--sea);font:inherit;text-decoration:underline;text-decoration-thickness:.07em;text-underline-offset:.18em;cursor:pointer}
+.link-btn:hover{text-decoration-thickness:.14em}
+
+/* the question about analytics: over the page, so that nothing moves when it
+   comes or goes. analytics.js says in --consent how much it covers */
+.consent{position:fixed;z-index:5;inset:auto 0 0;padding:16px 20px calc(16px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--rule);box-shadow:0 -6px 30px rgb(8 27 53/.16);font-size:16px;line-height:1.55}
+.consent p{margin:0}
+.consent div{display:flex;gap:10px;margin-top:12px}
+.consent .btn{flex:1;padding-inline:12px}
+.asks body{padding-bottom:var(--consent,0)}
+.asks{scroll-padding-bottom:var(--consent,0)}
+@media (min-width:720px){.consent{inset:auto auto 20px 20px;width:440px;padding:18px 20px;border:1px solid var(--rule);border-radius:16px}}
+@media print{.consent{display:none}}
+
+/* the privacy page: something to read, under a low strip of the sky */
+.hero.low .say{padding:26px 0 44px;max-width:760px}
+.hero.low .rel{color:#A9CDE3}
+.doc{max-width:760px;padding-top:44px;padding-bottom:clamp(38px,5vw,60px)}
+.doc>*{max-width:none}
+.doc h2{font-size:clamp(27px,3vw,34px);margin:1.5em 0 .6em}
+.doc h2:first-child{margin-top:0}
+.doc h3{font-size:20px;margin:1.7em 0 .5em}
+.doc p{max-width:none}
+.doc ul{margin:0 0 1em;padding-left:1.25em}
+.doc li{margin-bottom:.4em}
+.doc strong{color:var(--ink)}
+
 .hero.small{min-height:62vh}
 .hero.small .say{padding:40px 0 72px;max-width:640px}
 

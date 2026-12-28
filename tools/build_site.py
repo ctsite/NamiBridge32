@@ -3,8 +3,8 @@
 """Build the project's website from i18n/site.json (standard library only).
 
   python3 tools/build_site.py
-      Write the committed pages in site/ again: index.html, zh-TW/index.html,
-      sitemap.xml and robots.txt.
+      Write the committed pages in site/ again: index.html and
+      privacy/index.html, the same in zh-TW/, sitemap.xml and robots.txt.
   python3 tools/build_site.py --check
       Fail if they are out of date.
   python3 tools/build_site.py --out _site [--version 1.2.3] [--beta 1.3.0-beta.1]
@@ -42,6 +42,9 @@ GH_MARK = ('<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><
            '5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 '
            '1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943'
            '.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>')
+# Google Analytics for this site alone, asked about first (assets/analytics.js).
+# Every page shows it, so it is no secret; "" builds the site without it.
+GA_ID = "G-4CPXP3PELD"
 BOBA, PAYPAL = "https://tasict.bobaboba.me", "https://paypal.me/tasict"
 
 
@@ -128,7 +131,7 @@ class Page:
         # What the bridge's page calls something, and the names in the demo's home.
         s = re.sub(r"\{ui:([^}]+)\}", lambda m: self.ui()[m.group(1)], s)
         s = re.sub(r"\{home:([^}]+)\}", lambda m: self.t["pic_names"][m.group(1)], s)
-        v = {"build": f"{REPO}#building", "issues": f"{REPO}/issues", "license": f"{REPO}/blob/main/LICENSE", **self.release, **more}
+        v = {"build": f"{REPO}#building", "google": "https://policies.google.com/technologies/partner-sites", "source": f"{REPO}/blob/main/relay/usage/worker.mjs", "issues": f"{REPO}/issues", "license": f"{REPO}/blob/main/LICENSE", **self.release, **more}
         s = re.sub(r"\{(\w+)\}", lambda m: v[m.group(1)], s)
         s = words(s).replace("\n", "<br>")
         s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
@@ -159,7 +162,7 @@ class Page:
         o += ['<meta name="theme-color" content="#0B2443">', '<meta name="color-scheme" content="light dark">',
               f'<link rel="icon" href="{self.asset("icon.svg")}" type="image/svg+xml">',
               f'<link rel="preload" href="{self.up}assets/font/title.woff2" as="font" type="font/woff2" crossorigin>',
-              f'<link rel="stylesheet" href="{self.asset("site.css")}">', f'<script src="{self.asset("site.js")}" defer></script>', "</head>"]
+              f'<link rel="stylesheet" href="{self.asset("site.css")}">', f'<script src="{self.asset("site.js")}" defer></script>', *self.analytics(), "</head>"]
         # A first visit from elsewhere gets the browser's language; a link on
         # the site, or a language that was picked before, is followed.
         if not self.dir:
@@ -167,6 +170,26 @@ class Page:
             o.insert(3, f"<script>try{{if(!localStorage.lang&&!document.referrer.startsWith(location.origin)){{const to={to};for(const l of navigator.languages){{"
                         f"const m=to.find(x=>l.toLowerCase().startsWith(x[0]));if(m){{if(m[1])location.replace('{self.up}'+m[1]+'{self.path}'+location.search+location.hash);break}}}}}}}}catch(e){{}}</script>")
         return "\n".join(o)
+
+    def analytics(self):
+        if not GA_ID:
+            return []
+        return [f'<script src="{self.asset("analytics.js")}" data-id="{GA_ID}" data-host="{BASE.split("/")[2]}" data-lang="{self.hreflang}" data-page="{self.path.strip("/") or "home"}" defer></script>']
+
+    def question(self):
+        """In a template, from which analytics.js takes it: whoever runs no
+        scripts isn't asked, and search results don't show it."""
+        t = self.t
+        if not GA_ID:
+            return ""
+        return f'''<template id="consent-bar"><section class="consent" aria-label="{esc(t['ga_label'])}" data-nosnippet>
+  <p>{esc(t['ga_text'])} <a href="{self.up + self.dir}privacy/#website">{esc(t['foot_privacy'])}</a></p>
+  <div><button type="button" class="btn quiet" data-consent="denied">{esc(t['ga_no'])}</button><button type="button" class="btn quiet" data-consent="granted">{esc(t['ga_yes'])}</button></div>
+</section></template>
+'''
+
+    def ask_again(self, hidden=" hidden"):
+        return f'<button type="button" class="link-btn" data-consent-reset{hidden}>{esc(self.t["foot_analytics"])}</button>' if GA_ID else ""
 
     def masthead(self):
         t = self.t
@@ -186,9 +209,10 @@ class Page:
         t = self.t
         return f'''<footer class="wrap foot">
   <p>{self.text('foot')}</p>
-  <p class="links"><a href="{REPO}">GitHub</a><a href="{REPO}/releases">{esc(t['foot_releases'])}</a><a href="{REPO}/issues">{esc(t['foot_issues'])}</a><a href="{REPO}/blob/main/THIRD_PARTY_NOTICES.md">{esc(t['foot_notices'])}</a></p>
+  <p class="links"><a href="{REPO}">GitHub</a><a href="{REPO}/releases">{esc(t['foot_releases'])}</a><a href="{REPO}/issues">{esc(t['foot_issues'])}</a><a href="{REPO}/blob/main/THIRD_PARTY_NOTICES.md">{esc(t['foot_notices'])}</a><a href="{self.up + self.dir}privacy/">{esc(t['foot_privacy'])}</a>{self.ask_again()}</p>
   <p>{self.text('tm')}</p>
-</footer>'''
+</footer>
+{self.question()}'''.rstrip()
 
     def picture(self, name, w, h, alt, cls="", dark_only=False):
         n = f"img/{name}-{self.hreflang}"
@@ -359,6 +383,48 @@ class Page:
 </html>
 '''
 
+    def privacy(self):
+        """What the bridge and this site send. The bridge's page links to
+        #statistics, the question about analytics to #website."""
+        t, T = self.t, self.text
+        # The button is no text: a mark holds its place through the markup.
+        ps = lambda k: "\n".join("<p>" + self.mark(s, choice="\0", allow=t["ga_yes"]).replace("\0", self.ask_again("")) + "</p>" for s in t[k])
+        ul = lambda k: "<ul>\n" + "\n".join(f"  <li>{self.mark(s)}</li>" for s in t[k]) + "\n</ul>"
+        return f'''<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Made by tools/build_site.py from i18n/site.json. Don't edit it here. -->
+{self.head(t['pv_title'], t['pv_desc'])}
+<body>
+<a class="skip" href="#main">{esc(t['skip'])}</a>
+<div class="hero low">
+{self.masthead()}
+<div class="wrap say">
+  <h1>{T('pv_h1')}</h1>
+  <p class="lede">{T('pv_lead')}</p>
+  <p class="rel">{T('pv_date')}</p>
+</div>
+</div>
+<main id="main" class="wrap doc">
+<h2 id="bridge">{T('pv_bridge_h2')}</h2>
+{ps('pv_bridge')}
+<h3 id="statistics">{T('pv_stats_h')}</h3>
+{ps('pv_stats')}
+{ul('pv_stats_list')}
+{ps('pv_stats_more')}
+<h2 id="website">{T('pv_site_h2')}</h2>
+{ps('pv_site')}
+{ul('pv_site_list')}
+{ps('pv_site_ga') if GA_ID else ''}
+{ps('pv_site_more')}
+<h2 id="questions">{T('pv_end_h2')}</h2>
+{ps('pv_end')}
+</main>
+
+{self.foot()}
+</body>
+</html>
+'''
+
     def install(self):
         """In the place of the web installer, as long as there is no release."""
         t, T = self.t, self.text
@@ -367,6 +433,7 @@ class Page:
 {STAND_IN}
 {self.head(t['in_title'], t['desc'], False)}
 <body>
+<a class="skip" href="#main">{esc(t['skip'])}</a>
 {self.masthead()}
 <main id="main" class="hero small">
   <div class="wrap say">
@@ -384,9 +451,10 @@ class Page:
 def pages(release, installer=False):
     t = texts()
     out = {f"{l[1]}index.html": Page(t[l[0]], l, release, installer).landing() for l in LANGS}
-    alt = "".join(f'<xhtml:link rel="alternate" hreflang="{l[3]}" href="{BASE}{l[1]}"/>' for l in LANGS)
+    out.update({f"{l[1]}privacy/index.html": Page(t[l[0]], l, release, installer, "privacy/").privacy() for l in LANGS})
+    alt = lambda path: "".join(f'<xhtml:link rel="alternate" hreflang="{l[3]}" href="{BASE}{l[1]}{path}"/>' for l in LANGS)
     out["sitemap.xml"] = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
-                          + "".join(f"<url><loc>{BASE}{l[1]}</loc>{alt}</url>\n" for l in LANGS) + "</urlset>\n")
+                          + "".join(f"<url><loc>{BASE}{l[1]}{path}</loc>{alt(path)}</url>\n" for path in ("", "privacy/") for l in LANGS) + "</urlset>\n")
     out["robots.txt"] = f"User-agent: *\nAllow: /\n\nSitemap: {BASE}sitemap.xml\n"
     return out
 

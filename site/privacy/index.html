@@ -1,0 +1,101 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Made by tools/build_site.py from i18n/site.json. Don't edit it here. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{if(!localStorage.lang&&!document.referrer.startsWith(location.origin)){const to=[["en",""],["zh-hant","zh-TW/"],["zh-hk","zh-TW/"],["zh-mo","zh-TW/"],["zh-tw","zh-TW/"]];for(const l of navigator.languages){const m=to.find(x=>l.toLowerCase().startsWith(x[0]));if(m){if(m[1])location.replace('../'+m[1]+'privacy/'+location.search+location.hash);break}}}}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: what the bridge and this site send | NamiBridge32</title>
+<meta name="description" content="What a NamiBridge32 bridge and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you agree.">
+<link rel="canonical" href="https://namibridge32.ctsite.cc/privacy/">
+<link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/privacy/">
+<link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/privacy/">
+<link rel="alternate" hreflang="x-default" href="https://namibridge32.ctsite.cc/privacy/">
+<meta property="og:site_name" content="NamiBridge32">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Privacy: what the bridge and this site send | NamiBridge32">
+<meta property="og:description" content="What a NamiBridge32 bridge and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you agree.">
+<meta property="og:url" content="https://namibridge32.ctsite.cc/privacy/">
+<meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-en.jpg?v=12b7a60115">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A breaking wave in Prussian blue with a wall switch under it. One key is lit, and so is one lamp in the spray.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0B2443">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
+<link rel="preload" href="../assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css?v=c34f4ccbf5">
+<script src="../assets/site.js?v=e7fe563dba" defer></script>
+<script src="../assets/analytics.js?v=e37b8994a3" data-id="G-4CPXP3PELD" data-host="namibridge32.ctsite.cc" data-lang="en" data-page="privacy" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hero low">
+<header class="wrap mast">
+  <a class="mark" href="../"><img src="../assets/icon.svg?v=177c66dfd5" alt="" width="30" height="30">NamiBridge32</a>
+  <nav>
+    <a class="some" href="../install/">Install</a>
+    <a class="wide" href="https://github.com/ctsite/NamiBridge32/tree/main/docs">Documentation</a>
+    <a href="../zh-TW/privacy/" hreflang="zh-TW" lang="zh-Hant-TW" data-lang="zh-TW">繁體中文</a>
+    <a class="gh" href="https://github.com/ctsite/NamiBridge32" aria-label="ctsite/NamiBridge32 on GitHub"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg><span><b>ctsite/NamiBridge32</b></span></a>
+  </nav>
+</header>
+<div class="wrap say">
+  <h1>Privacy</h1>
+  <p class="lede">What the bridge in your home and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you say yes.</p>
+  <p class="rel">Last changed on 28 December 2026, for version 0.11.0.</p>
+</div>
+</div>
+<main id="main" class="wrap doc">
+<h2 id="bridge">The bridge</h2>
+<p><strong>What stays on it.</strong> Your <span class="nb">Wi-Fi</span> password, the sign-in for your MQTT server, the admin password, the keys of your Zigbee network and the names you gave are stored on the bridge. It talks to your MQTT server, and to addresses you entered in a trigger, because you told it to. A backup of the Zigbee network has its keys in it, so keep that file somewhere safe.</p>
+<p><strong>Updates.</strong> The bridge looks on namibridge32.ctsite.cc for a new version: shortly after each start, then once a day, and when you check or install one yourself. The request says nothing about you or your devices. Cloudflare delivers this site and sees the IP address of every request, as with any website. If you entered another update source, the bridge asks that one instead.</p>
+<p><strong>Time.</strong> It sets its clock from public time servers, pool.ntp.org and time.google.com.</p>
+<h3 id="statistics">Usage statistics, only if you agree</h3>
+<p>From version 0.11.0 on, its betas included, the bridge’s page asks once whether the bridge may share usage statistics. Until you choose <em>Share</em>, nothing is sent. The answer stays on the bridge, so an update doesn’t ask again. Your yes is for reports to this project only: a version that would send them elsewhere sends nothing until you say yes there.</p>
+<p>The numbers show which versions, boards and devices are in use and where bridges restart or crash, so that the project can get more stable. A report has in it:</p>
+<ul>
+  <li>the firmware’s version, whether it is an official one or one somebody built, and the update channel;</li>
+  <li>the board, how its flash is divided, whether it has PSRAM, and the firmware of its Zigbee radio;</li>
+  <li>whether it is on <span class="nb">Wi-Fi</span> or a cable, whether Zigbee is running, and whether Bluetooth and MQTT are on;</li>
+  <li>how many devices it has, by kind, such as lamps or door sensors, and by the way they are connected;</li>
+  <li><strong>for Zigbee devices also maker and model</strong>, as the device itself tells them, for example “TS0502B” by “_TZ3210_” and some letters, and how many of each there are. They are the same for every device of that kind;</li>
+  <li>how many triggers, links, groups and circuits there are, but nothing of what is in them;</li>
+  <li>how many hours the bridge has been running, how often it restarted since the last report and why, how long it had run before the last crash, and where in the firmware that was. That place is the same on every bridge with this version, and a version you built yourself leaves it out;</li>
+  <li>whether this is the first report, a daily one or the one after an update, and then the version before;</li>
+  <li>a random ID, made on the bridge when you agree and used for nothing else.</li>
+</ul>
+<p><strong>Never in it:</strong> the names of the bridge, your devices, triggers or groups; IP, MAC or Zigbee addresses; serial numbers; your <span class="nb">Wi-Fi</span>’s name; passwords or keys; what a device measured or when it was used; the log; anything you typed.</p>
+<p><strong>Where it goes.</strong> Shortly after you choose <em>Share</em>, then about once a day and once after an update, the bridge sends the report to a small relay on namibridge32.ctsite.cc, which runs at Cloudflare. Cloudflare sees the IP address it comes from. <a href="https://github.com/ctsite/NamiBridge32/blob/main/relay/usage/worker.mjs">The relay</a> keeps no log and stores nothing. It adds the country the report came from and passes it to Google Analytics, a service of Google. Your IP address isn’t passed on. There are no advertising features.</p>
+<p><strong>How long.</strong> Google Analytics keeps reports with an ID for 14 months. After that only totals remain.</p>
+<p><strong>Turning it off.</strong> Under <em>Bridge</em>, open <em>Information</em> and turn off <em>Share Usage Statistics</em>. The bridge deletes its ID and sends nothing more. <em>What Is Sent</em>, in the same place, shows the whole report.</p>
+<p><strong>Removing what was sent.</strong> Before you turn sharing off, copy the ID from <em>What Is Sent</em> and <a href="https://github.com/ctsite/NamiBridge32/issues">open an issue on GitHub</a> with it. The reports with that ID will be deleted. Issues are public: the ID will stand beside your GitHub name, and it tells readers nothing.</p>
+<h2 id="website">This website</h2>
+<p><strong>Unless you allow it,</strong> nothing is loaded from Google and no cookie of Google’s is set. The fonts come from this site.</p>
+<ul>
+  <li>Cloudflare delivers the site and sees the IP address of each request. It adds two scripts of its own to the pages: one tells people from bots and may set a cookie for that, the other counts visits without cookies.</li>
+  <li>The language you picked and your answer about analytics are kept in your browser.</li>
+</ul>
+<p><strong>If you choose Allow,</strong> the page loads Google Analytics from Google, which receives your IP address with each request and, by its own account, doesn’t store it. Analytics sets cookies (<code>_ga</code> and <code>_ga_…</code>, for up to two years) to recognise your browser on a later visit. It records which pages you view, in which language, for how long and from which page you came; your country and region, browser, operating system and kind of device; a change of language; that you followed a link to the installer, the demo, GitHub, the ways to support the project or the author’s other projects; and that you used the demo. Advertising features are off. The data is kept for 14 months. <a href="https://policies.google.com/technologies/partner-sites">How Google uses such data</a></p>
+<p>You can change your answer at any time: <button type="button" class="link-btn" data-consent-reset>Analytics settings</button>. The same button is at the foot of these pages.</p>
+<p><strong>The installer</strong> runs in your browser and loads nothing from Google. The copy it saves of a board has your passwords in it and goes only to your own computer. If you chose <em>Allow</em> on this site, the installer also tells the project’s relay that an installation began, worked or failed, for which board and version and with which error, and the relay passes that to Google Analytics, without an ID and without your IP address.</p>
+<p><strong>The demo</strong> is made up in your browser and sends nothing. If you chose <em>Allow</em>, this site counts that you used it, not what you did there.</p>
+<p><strong>Other sites.</strong> GitHub, the ways to support the project and the author’s other projects have privacy policies of their own.</p>
+<h2 id="questions">Changes and questions</h2>
+<p>This page changes with the firmware, and the date at the top says when. For questions, <a href="https://github.com/ctsite/NamiBridge32/issues">open an issue on GitHub</a>.</p>
+</main>
+
+<footer class="wrap foot">
+  <p>Free software under the <a href="https://github.com/ctsite/NamiBridge32/blob/main/LICENSE">GNU GPL, version 3 or later</a>.</p>
+  <p class="links"><a href="https://github.com/ctsite/NamiBridge32">GitHub</a><a href="https://github.com/ctsite/NamiBridge32/releases">Releases</a><a href="https://github.com/ctsite/NamiBridge32/issues">Report a problem</a><a href="https://github.com/ctsite/NamiBridge32/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a><a href="../privacy/">Privacy</a><button type="button" class="link-btn" data-consent-reset hidden>Analytics settings</button></p>
+  <p>NamiBridge32 isn’t connected with Sonoff, ITead, SMLIGHT, Xiaomi, Tuya, Tasmota or the other makers named here.</p>
+</footer>
+<template id="consent-bar"><section class="consent" aria-label="Analytics" data-nosnippet>
+  <p>May this site count your visit with Google Analytics, so that it and the installer can get better? It uses cookies. Nothing goes to Google unless you allow it. <a href="../privacy/#website">Privacy</a></p>
+  <div><button type="button" class="btn quiet" data-consent="denied">Decline</button><button type="button" class="btn quiet" data-consent="granted">Allow</button></div>
+</section></template>
+</body>
+</html>

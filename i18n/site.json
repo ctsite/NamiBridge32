@@ -120,7 +120,68 @@
     "foot_releases": "Releases",
     "foot_issues": "Report a problem",
     "foot_notices": "Third-party notices",
+    "foot_privacy": "Privacy",
+    "foot_analytics": "Analytics settings",
     "tm": "NamiBridge32 isn’t connected with Sonoff, ITead, SMLIGHT, Xiaomi, Tuya, Tasmota or the other makers named here.",
+    "ga_label": "Analytics",
+    "ga_text": "May this site count your visit with Google Analytics, so that it and the installer can get better? It uses cookies. Nothing goes to Google unless you allow it.",
+    "ga_no": "Decline",
+    "ga_yes": "Allow",
+    "pv_title": "Privacy: what the bridge and this site send | NamiBridge32",
+    "pv_desc": "What a NamiBridge32 bridge and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you agree.",
+    "pv_h1": "Privacy",
+    "pv_date": "Last changed on 28 December 2026, for version 0.11.0.",
+    "pv_lead": "What the bridge in your home and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you say yes.",
+    "pv_bridge_h2": "The bridge",
+    "pv_bridge": [
+      "**What stays on it.** Your Wi-Fi password, the sign-in for your MQTT server, the admin password, the keys of your Zigbee network and the names you gave are stored on the bridge. It talks to your MQTT server, and to addresses you entered in a trigger, because you told it to. A backup of the Zigbee network has its keys in it, so keep that file somewhere safe.",
+      "**Updates.** The bridge looks on namibridge32.ctsite.cc for a new version: shortly after each start, then once a day, and when you check or install one yourself. The request says nothing about you or your devices. Cloudflare delivers this site and sees the IP address of every request, as with any website. If you entered another update source, the bridge asks that one instead.",
+      "**Time.** It sets its clock from public time servers, pool.ntp.org and time.google.com."
+    ],
+    "pv_stats_h": "Usage statistics, only if you agree",
+    "pv_stats": [
+      "From version 0.11.0 on, its betas included, the bridge’s page asks once whether the bridge may share usage statistics. Until you choose *{ui:us.yes}*, nothing is sent. The answer stays on the bridge, so an update doesn’t ask again. Your yes is for reports to this project only: a version that would send them elsewhere sends nothing until you say yes there.",
+      "The numbers show which versions, boards and devices are in use and where bridges restart or crash, so that the project can get more stable. A report has in it:"
+    ],
+    "pv_stats_list": [
+      "the firmware’s version, whether it is an official one or one somebody built, and the update channel;",
+      "the board, how its flash is divided, whether it has PSRAM, and the firmware of its Zigbee radio;",
+      "whether it is on Wi-Fi or a cable, whether Zigbee is running, and whether Bluetooth and MQTT are on;",
+      "how many devices it has, by kind, such as lamps or door sensors, and by the way they are connected;",
+      "**for Zigbee devices also maker and model**, as the device itself tells them, for example “TS0502B” by “_TZ3210_” and some letters, and how many of each there are. They are the same for every device of that kind;",
+      "how many triggers, links, groups and circuits there are, but nothing of what is in them;",
+      "how many hours the bridge has been running, how often it restarted since the last report and why, how long it had run before the last crash, and where in the firmware that was. That place is the same on every bridge with this version, and a version you built yourself leaves it out;",
+      "whether this is the first report, a daily one or the one after an update, and then the version before;",
+      "a random ID, made on the bridge when you agree and used for nothing else."
+    ],
+    "pv_stats_more": [
+      "**Never in it:** the names of the bridge, your devices, triggers or groups; IP, MAC or Zigbee addresses; serial numbers; your Wi-Fi’s name; passwords or keys; what a device measured or when it was used; the log; anything you typed.",
+      "**Where it goes.** Shortly after you choose *{ui:us.yes}*, then about once a day and once after an update, the bridge sends the report to a small relay on namibridge32.ctsite.cc, which runs at Cloudflare. Cloudflare sees the IP address it comes from. [The relay]({source}) keeps no log and stores nothing. It adds the country the report came from and passes it to Google Analytics, a service of Google. Your IP address isn’t passed on. There are no advertising features.",
+      "**How long.** Google Analytics keeps reports with an ID for 14 months. After that only totals remain.",
+      "**Turning it off.** Under *{ui:tab.info}*, open *{ui:infoTitle}* and turn off *{ui:us.sw}*. The bridge deletes its ID and sends nothing more. *{ui:us.what}*, in the same place, shows the whole report.",
+      "**Removing what was sent.** Before you turn sharing off, copy the ID from *{ui:us.what}* and [open an issue on GitHub]({issues}) with it. The reports with that ID will be deleted. Issues are public: the ID will stand beside your GitHub name, and it tells readers nothing."
+    ],
+    "pv_site_h2": "This website",
+    "pv_site": [
+      "**Unless you allow it,** nothing is loaded from Google and no cookie of Google’s is set. The fonts come from this site."
+    ],
+    "pv_site_list": [
+      "Cloudflare delivers the site and sees the IP address of each request. It adds two scripts of its own to the pages: one tells people from bots and may set a cookie for that, the other counts visits without cookies.",
+      "The language you picked and your answer about analytics are kept in your browser."
+    ],
+    "pv_site_ga": [
+      "**If you choose {allow},** the page loads Google Analytics from Google, which receives your IP address with each request and, by its own account, doesn’t store it. Analytics sets cookies (`_ga` and `_ga_…`, for up to two years) to recognise your browser on a later visit. It records which pages you view, in which language, for how long and from which page you came; your country and region, browser, operating system and kind of device; a change of language; that you followed a link to the installer, the demo, GitHub, the ways to support the project or the author’s other projects; and that you used the demo. Advertising features are off. The data is kept for 14 months. [How Google uses such data]({google})",
+      "You can change your answer at any time: {choice}. The same button is at the foot of these pages."
+    ],
+    "pv_site_more": [
+      "**The installer** runs in your browser and loads nothing from Google. The copy it saves of a board has your passwords in it and goes only to your own computer. If you chose *{allow}* on this site, the installer also tells the project’s relay that an installation began, worked or failed, for which board and version and with which error, and the relay passes that to Google Analytics, without an ID and without your IP address.",
+      "**The demo** is made up in your browser and sends nothing. If you chose *{allow}*, this site counts that you used it, not what you did there.",
+      "**Other sites.** GitHub, the ways to support the project and the author’s other projects have privacy policies of their own."
+    ],
+    "pv_end_h2": "Changes and questions",
+    "pv_end": [
+      "This page changes with the firmware, and the date at the top says when. For questions, [open an issue on GitHub]({issues})."
+    ],
 
     "in_title": "Install NamiBridge32",
     "in_h1": "There is no release yet",
@@ -260,7 +321,68 @@
     "foot_releases": "版本列表",
     "foot_issues": "回報問題",
     "foot_notices": "第三方授權",
+    "foot_privacy": "隱私權",
+    "foot_analytics": "網站分析設定",
     "tm": "NamiBridge32 與 Sonoff、ITead、SMLIGHT、小米、塗鴉、Tasmota，以及這裡提到的其他廠商都沒有關係。",
+    "ga_label": "網站分析",
+    "ga_text": "可以用 Google Analytics 統計你的造訪嗎？這能幫助我們改善網站和安裝程式。它會使用 cookie。你同意之前，不會有任何資料送到 Google。",
+    "ga_no": "拒絕",
+    "ga_yes": "同意",
+    "pv_title": "隱私權：橋接器和網站會送出什麼｜NamiBridge32",
+    "pv_desc": "NamiBridge32 橋接器和這個網站各會送出什麼、送給誰，以及怎麼停止。沒有你的同意，兩者都不會把統計送給 Google。",
+    "pv_h1": "隱私權",
+    "pv_date": "2026 年 12 月 28 日修改，配合 0.11.0 版",
+    "pv_lead": "你家裡的橋接器和這個網站各會送出什麼、送給誰，以及怎麼停止。沒有你的同意，兩者都不會把統計送給 Google。",
+    "pv_bridge_h2": "橋接器",
+    "pv_bridge": [
+      "**留在橋接器上的資料。**Wi-Fi 密碼、MQTT 伺服器的登入資料、管理密碼、Zigbee 網路的金鑰，以及你取的名稱，都存在橋接器上。橋接器會連到你的 MQTT 伺服器，以及你在觸發裡填的網址，因為那是你設定的。Zigbee 網路的備份檔裡有金鑰，請妥善保管。",
+      "**更新。**橋接器會到 namibridge32.ctsite.cc 查有沒有新版：每次啟動後不久一次，之後每天一次，你自己檢查或安裝更新時也會。這個請求不含你或裝置的任何資訊。網站由 Cloudflare 傳送，它會看到每個請求的 IP 位址，和任何網站一樣。如果你填了別的更新來源，橋接器只會問那裡。",
+      "**時間。**橋接器向公開的時間伺服器 pool.ntp.org 和 time.google.com 對時。"
+    ],
+    "pv_stats_h": "使用統計：你同意才送",
+    "pv_stats": [
+      "從 0.11.0 版起（包含它的測試版），橋接器的網頁會問一次，要不要分享使用統計。在你選「{ui:us.yes}」之前，什麼都不會送。你的回答存在橋接器上，更新後不會再問。你同意的只有送到本專案：如果換上的版本會把報告送到別的地方，它什麼都不會送，除非你在那裡另外同意。",
+      "這些數字看得出大家使用哪些版本、板子和裝置，以及橋接器在什麼情況下重新啟動或當機，讓專案更穩定。一份報告的內容："
+    ],
+    "pv_stats_list": [
+      "韌體版本、是官方版本還是有人自己建置的，以及更新頻道；",
+      "板子的種類、快閃記憶體怎麼劃分、有沒有 PSRAM，以及 Zigbee 晶片的韌體版本；",
+      "用 Wi-Fi 還是網路線、Zigbee 有沒有在運作、藍牙和 MQTT 有沒有開；",
+      "有幾台裝置，依種類（例如燈、門窗感測器）和連線方式計數；",
+      "**Zigbee 裝置另外有廠牌和型號**，也就是裝置自己回報的字串，例如「_TZ3210_」加幾個字母的「TS0502B」，以及各有幾台。同一款裝置的字串都一樣；",
+      "有幾個觸發、連動、群組和迴路，但不含它們的內容；",
+      "橋接器已經運作幾小時、上次報告之後重新啟動了幾次和原因、最近一次當機之前運作了多久，以及當機發生在韌體的哪個位置。同一版韌體的位置都一樣；自己建置的版本不送這一項；",
+      "這是第一份、每天的，還是更新後的報告；更新後的報告會寫更新前是哪一版；",
+      "一組隨機編號，在你同意時由橋接器產生，不用在別的地方。"
+    ],
+    "pv_stats_more": [
+      "**報告裡絕對沒有：**橋接器、裝置、觸發或群組的名稱；IP、MAC 或 Zigbee 位址；序號；Wi-Fi 名稱；密碼或金鑰；裝置量到的數值或使用的時間；紀錄檔；任何你輸入的內容。",
+      "**送到哪裡。**選了「{ui:us.yes}」後不久送第一次，之後大約每天一次，更新後另外一次。橋接器把報告送到 namibridge32.ctsite.cc 上的一個小型轉送程式，它在 Cloudflare 上執行，Cloudflare 會看到請求來自哪個 IP 位址。[轉送程式]({source})不留紀錄，也不儲存任何東西；它加上報告來自哪個國家，再轉給 Google 的服務 Google Analytics。你的 IP 位址不會轉給 Google。沒有使用任何廣告功能。",
+      "**保留多久。**帶有編號的報告，Google Analytics 保留 14 個月，之後只剩彙總的數字。",
+      "**怎麼關閉。**在「{ui:tab.info}」打開「{ui:infoTitle}」，關掉「{ui:us.sw}」。橋接器會刪除它的編號，之後不再送出任何東西。同一個地方的「{ui:us.what}」會顯示完整的報告。",
+      "**刪除已送出的報告。**關閉分享之前，先從「{ui:us.what}」複製編號，再[到 GitHub 開一個 issue]({issues}) 附上它，帶有那組編號的報告就會被刪除。issue 是公開的：編號會和你的 GitHub 名稱一起出現，但別人無法從它得知任何事。"
+    ],
+    "pv_site_h2": "這個網站",
+    "pv_site": [
+      "**除非你同意，**網頁不會從 Google 載入任何東西，也不會有 Google 的 cookie。字型都放在這個網站上。"
+    ],
+    "pv_site_list": [
+      "網站由 Cloudflare 傳送，它會看到每個請求的 IP 位址。它會在網頁裡加上自己的兩支程式：一支用來分辨真人和機器人，可能會為此設定 cookie；另一支計算造訪次數，不使用 cookie。",
+      "你選的語言和你對網站分析的回答，記在你的瀏覽器裡。"
+    ],
+    "pv_site_ga": [
+      "**如果你選了「{allow}」，**網頁會從 Google 載入 Google Analytics。Google 會收到每個請求的 IP 位址，依它的說明不會儲存。Analytics 會設定 cookie（`_ga` 和 `_ga_…`，最長兩年），用來在你下次造訪時認出同一個瀏覽器。它記錄你看了哪些頁面、用哪種語言、停留多久、從哪個網頁來；你的國家和地區、瀏覽器、作業系統和裝置類型；你切換了語言；你點了前往安裝程式、示範、GitHub、贊助頁面或作者其他專案的連結；以及你用過示範。廣告功能是關閉的。資料保留 14 個月。[Google 如何使用這些資料]({google})",
+      "你隨時可以改變回答：{choice}。這些網頁的頁尾都有同一個按鈕。"
+    ],
+    "pv_site_more": [
+      "**安裝程式**在你的瀏覽器裡執行，不會從 Google 載入任何東西。它替板子存的備份裡有你的密碼，只會存到你自己的電腦上。如果你在這個網站選了「{allow}」，安裝程式也會告訴本專案的轉送程式：安裝已開始、成功或失敗，是哪種板子和版本，以及是哪一種錯誤；轉送程式再把它轉給 Google Analytics，不含編號，也不含你的 IP 位址。",
+      "**示範**是在你的瀏覽器裡模擬的，不會送出任何東西。如果你選了「{allow}」，網站會記錄你用過它，但不會記錄你做了什麼。",
+      "**其他網站。**GitHub、贊助頁面和作者的其他專案各有自己的隱私權政策。"
+    ],
+    "pv_end_h2": "修改和問題",
+    "pv_end": [
+      "這一頁會隨著韌體修改，最上面的日期是最後修改的時間。有問題請[到 GitHub 開 issue]({issues})。"
+    ],
 
     "in_title": "安裝 NamiBridge32",
     "in_h1": "還沒有正式版",

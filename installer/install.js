@@ -254,10 +254,23 @@ async function hangUp() {
   if (e) await e.close();
   if (l) await l.close(false);
 }
+// Whether installing works is counted for visitors who allowed that on the
+// site's pages (site/assets/analytics.js), at the site's own relay: nothing of
+// Google's is in a page that reads a board's copy.
+var counting = false;
+function count(did, reason) {
+  var may = false;
+  try { may = localStorage.getItem('nb-analytics') === 'granted'; } catch (e) { /* then not */ }
+  if (S.undo || did !== 'start' && !counting) return;
+  counting = did === 'start';
+  if (may) fetch('/usage/install', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({schema: 1, did: did, board: S.board, firmware: INSTALL.version, reason: reason || null})}).catch(function () { /* not counted then */ });
+}
 function trouble(e, half) {
   if (!e.known) console.error(e);
   S.busy.line = false;
   D.err = e.known ? e : fault('write', {why: String(e.message || e).slice(0, 120)});
+  count('fail', D.err.code);
   D.half = half;
   go('failed');
 }
@@ -266,6 +279,7 @@ async function look(port) {
   go('checking');
   await hangUp();
   D = {port: port};
+  count('start');
   var l = loader = new Loader(port, S.board);
   try {
     if (!S.undo) await firmware(S.board);
@@ -354,6 +368,7 @@ A.write = function () {
     await loader.write(await firmware(S.board), say);
     var l = loader;
     loader = null;
+    count('done');
     await l.close(true);
   }).then(listen, function () {});
 };

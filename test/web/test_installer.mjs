@@ -25,6 +25,7 @@ import {homedir, tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {browser, sleep} from './browser.mjs';
+import relay from '../../relay/usage/worker.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..'), TOOLS = join(ROOT, 'tools');
 const args = process.argv.slice(2), QEMU = args.includes('--qemu'), PACE = args.includes('--pace'), at = args.indexOf('--shots'), SHOTS = at >= 0 ? args.splice(at, 2)[1] : null;
@@ -41,8 +42,14 @@ const freePort = () => new Promise(r => { const s = createServer(); s.listen(0, 
 // The site, what a test puts in place of a file, and the emulated board's
 // serial line: POST /line sends to it, GET /line is what it says.
 async function serve(swap = {}, line = null) {
+  const told = [];
   const s = web((q, r) => {
     const path = new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html');
+    if (path.startsWith('/usage/')) {
+      const all = [];
+      q.on('data', d => all.push(d)).on('end', () => { told.push({path, method: q.method, headers: q.headers, body: Buffer.concat(all).toString()}); r.writeHead(204); r.end(); });
+      return;
+    }
     if (path === '/line' && line) {
       if (q.method === 'GET') { r.writeHead(200, {'Content-Type': 'application/octet-stream'}); r.flushHeaders(); return line.listen(r); }
       const all = [];
@@ -57,7 +64,7 @@ async function serve(swap = {}, line = null) {
     r.end(b || '');
   });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
-  return {base: 'http://localhost:' + s.address().port, swap, stop: () => { s.closeAllConnections(); s.close(); }};
+  return {base: 'http://localhost:' + s.address().port, swap, told, stop: () => { s.closeAllConnections(); s.close(); }};
 }
 
 // navigator.serial as Chrome has it: streams that lock, a new one after an
@@ -295,6 +302,39 @@ const FLOWS = {
       }
       await p.over();
     });
+    s.stop();
+  },
+  // What the site may count, once somebody allowed it there: the relay takes
+  // every word of it. Without that, and for a copy written back, nothing.
+  async counted(b) {
+    const s = await serve({'/esptool-js-0.7.1/bundle.js': TOOL}), said = () => s.told.map(x => { const v = JSON.parse(x.body); return [v.did, v.board, v.reason].join(); });
+    const through = async p => {
+      await p.run(`fake.chip.silent=true`); await p.act('pick'); await p.until(`!!document.querySelector('.hero.badc')`, 'no board', 20000);
+      await p.run(`fake.chip.silent=false`); await p.act('pick'); await p.act('writeAsk'); await p.until(`!!document.querySelector('.sheet')`); await p.act('write');
+      await p.until(`!!document.querySelector('.wires .off')`, 'written', 20000); await p.act('heard'); await sleep(100);
+    };
+    for (const [answer, want] of [[null, ''], ['denied', ''], ['granted', 'start,zbgw03, fail,zbgw03,noBoard start,zbgw03, done,zbgw03,']]) {
+      const p = await visit(b, s, '#zbgw03/wire', {lang: 'en-US'});
+      if (answer) await p.run(`localStorage.setItem('nb-analytics','${answer}')`);
+      await through(p);
+      ok(said().join(' ') === want, `what is told after ${answer}`, said());
+      if (answer === 'granted') {
+        await p.run(`location.hash='#zbgw03/rewire'`); await p.act('pick'); await p.until(`!!document.querySelector('[data-a=copyPick]')`);
+        await p.run(`fake.chip.silent=true`); await sleep(100);
+      }
+      await p.over();
+    }
+    ok(s.told.length === 4, 'a copy that goes back is nobody\'s business', said());
+    const events = [], real = globalThis.fetch;
+    globalThis.fetch = async (u, o) => { events.push(...JSON.parse(o.body).events); return new Response(null, {status: 204}); };
+    for (const x of s.told) {
+      ok(x.method === 'POST' && !x.headers.cookie && !x.headers.referer, 'nothing goes along', x.headers);
+      const r = await relay.fetch(new Request('https://x.invalid' + x.path, {method: 'POST', headers: {'Content-Type': x.headers['content-type'], 'Content-Length': x.headers['content-length']}, body: x.body}),
+        {GA_MEASUREMENT_ID: 'x', GA_API_SECRET: 'x'}, {waitUntil() {}});
+      ok(r.status === 204, 'the relay takes it', await r.text());
+    }
+    globalThis.fetch = real;
+    ok(events.map(e => e.name).join() === 'install_start,install_fail,install_start,install_done' && events.every(e => e.params.fw_version === VERSION && e.params.board === 'zbgw03'), 'and passes it on', events);
     s.stop();
   },
   // The board with USB: a copy first, whatever happens, and no wires.

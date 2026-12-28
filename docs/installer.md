@@ -35,7 +35,7 @@ How it goes: wire by the names on the pads, GPIO0 on GND, power on; the page che
 
 The file is looked at before anything is erased: it must be as large as the chip's memory and begin with a bootloader for this chip. That it is a copy of *this* bridge can't be seen in it, and another's would bring that one's address and keys along, so the question says so. Everything is as it was at the time of the copy then, Wi-Fi and passwords included. **The Zigbee radio has a memory of its own, which isn't in the copy**: devices paired since then have to be paired again.
 
-A copy holds the home's passwords and Zigbee keys, which the page says when it saves one. It stays on the user's computer; the page sends nothing anywhere.
+A copy holds the home's passwords and Zigbee keys, which the page says when it saves one. It stays on the user's computer. **The page sends nothing of what it reads or is told.** For visitors who allowed the site to count visits it tells the site's own relay that an installation began, worked or failed, for which board and version and with which error ([usage-statistics.md](usage-statistics.md#the-relay)). It doesn't ask about that itself, and on another host nobody has allowed it.
 
 ## Try it on this computer
 

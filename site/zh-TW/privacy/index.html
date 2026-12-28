@@ -1,0 +1,101 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Made by tools/build_site.py from i18n/site.json. Don't edit it here. -->
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隱私權：橋接器和網站會送出什麼｜NamiBridge32</title>
+<meta name="description" content="NamiBridge32 橋接器和這個網站各會送出什麼、送給誰，以及怎麼停止。沒有你的同意，兩者都不會把統計送給 Google。">
+<link rel="canonical" href="https://namibridge32.ctsite.cc/zh-TW/privacy/">
+<link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/privacy/">
+<link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/privacy/">
+<link rel="alternate" hreflang="x-default" href="https://namibridge32.ctsite.cc/privacy/">
+<meta property="og:site_name" content="NamiBridge32">
+<meta property="og:type" content="website">
+<meta property="og:title" content="隱私權：橋接器和網站會送出什麼｜NamiBridge32">
+<meta property="og:description" content="NamiBridge32 橋接器和這個網站各會送出什麼、送給誰，以及怎麼停止。沒有你的同意，兩者都不會把統計送給 Google。">
+<meta property="og:url" content="https://namibridge32.ctsite.cc/zh-TW/privacy/">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-zh-TW.jpg?v=b4a725d1f5">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="普魯士藍的大浪，底下是一塊牆面開關。一個按鍵亮著，浪花裡也有一盞燈亮著。">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0B2443">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../../assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
+<link rel="preload" href="../../assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css?v=c34f4ccbf5">
+<script src="../../assets/site.js?v=e7fe563dba" defer></script>
+<script src="../../assets/analytics.js?v=e37b8994a3" data-id="G-4CPXP3PELD" data-host="namibridge32.ctsite.cc" data-lang="zh-TW" data-page="privacy" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到內容</a>
+<div class="hero low">
+<header class="wrap mast">
+  <a class="mark" href="../../zh-TW/"><img src="../../assets/icon.svg?v=177c66dfd5" alt="" width="30" height="30">NamiBridge32</a>
+  <nav>
+    <a class="some" href="../../zh-TW/install/">安裝</a>
+    <a class="wide" href="https://github.com/ctsite/NamiBridge32/tree/main/docs">文件</a>
+    <a href="../../privacy/" hreflang="en" lang="en" data-lang="en">English</a>
+    <a class="gh" href="https://github.com/ctsite/NamiBridge32" aria-label="GitHub 上的 ctsite/NamiBridge32"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg><span><b>ctsite/NamiBridge32</b></span></a>
+  </nav>
+</header>
+<div class="wrap say">
+  <h1>隱私權</h1>
+  <p class="lede">你家裡的橋接器和這個網站各會送出什麼、送給誰，以及怎麼停止。沒有你的同意，兩者都不會把統計送給 Google。</p>
+  <p class="rel">2026 年 12 月 28 日修改，配合 0.11.0 版</p>
+</div>
+</div>
+<main id="main" class="wrap doc">
+<h2 id="bridge">橋接器</h2>
+<p><strong>留在橋接器上的資料。</strong><span class="nb">Wi-Fi</span> 密碼、MQTT 伺服器的登入資料、管理密碼、Zigbee 網路的金鑰，以及你取的名稱，都存在橋接器上。橋接器會連到你的 MQTT 伺服器，以及你在觸發裡填的網址，因為那是你設定的。Zigbee 網路的備份檔裡有金鑰，請妥善保管。</p>
+<p><strong>更新。</strong>橋接器會到 namibridge32.ctsite.cc 查有沒有新版：每次啟動後不久一次，之後每天一次，你自己檢查或安裝更新時也會。這個請求不含你或裝置的任何資訊。網站由 Cloudflare 傳送，它會看到每個請求的 IP 位址，和任何網站一樣。如果你填了別的更新來源，橋接器只會問那裡。</p>
+<p><strong>時間。</strong>橋接器向公開的時間伺服器 pool.ntp.org 和 time.google.com 對時。</p>
+<h3 id="statistics">使用統計：你同意才送</h3>
+<p>從 0.11.0 版起（包含它的測試版），橋接器的網頁會問一次，要不要分享使用統計。在你選「分享」之前，什麼都不會送。你的回答存在橋接器上，更新後不會再問。你同意的只有送到本專案：如果換上的版本會把報告送到別的地方，它什麼都不會送，除非你在那裡另外同意。</p>
+<p>這些數字看得出大家使用哪些版本、板子和裝置，以及橋接器在什麼情況下重新啟動或當機，讓專案更穩定。一份報告的內容：</p>
+<ul>
+  <li>韌體版本、是官方版本還是有人自己建置的，以及更新頻道；</li>
+  <li>板子的種類、快閃記憶體怎麼劃分、有沒有 PSRAM，以及 Zigbee 晶片的韌體版本；</li>
+  <li>用 <span class="nb">Wi-Fi</span> 還是網路線、Zigbee 有沒有在運作、藍牙和 MQTT 有沒有開；</li>
+  <li>有幾台裝置，依種類（例如燈、門窗感測器）和連線方式計數；</li>
+  <li><strong>Zigbee 裝置另外有廠牌和型號</strong>，也就是裝置自己回報的字串，例如「_TZ3210_」加幾個字母的「TS0502B」，以及各有幾台。同一款裝置的字串都一樣；</li>
+  <li>有幾個觸發、連動、群組和迴路，但不含它們的內容；</li>
+  <li>橋接器已經運作幾小時、上次報告之後重新啟動了幾次和原因、最近一次當機之前運作了多久，以及當機發生在韌體的哪個位置。同一版韌體的位置都一樣；自己建置的版本不送這一項；</li>
+  <li>這是第一份、每天的，還是更新後的報告；更新後的報告會寫更新前是哪一版；</li>
+  <li>一組隨機編號，在你同意時由橋接器產生，不用在別的地方。</li>
+</ul>
+<p><strong>報告裡絕對沒有：</strong>橋接器、裝置、觸發或群組的名稱；IP、MAC 或 Zigbee 位址；序號；<span class="nb">Wi-Fi</span> 名稱；密碼或金鑰；裝置量到的數值或使用的時間；紀錄檔；任何你輸入的內容。</p>
+<p><strong>送到哪裡。</strong>選了「分享」後不久送第一次，之後大約每天一次，更新後另外一次。橋接器把報告送到 namibridge32.ctsite.cc 上的一個小型轉送程式，它在 Cloudflare 上執行，Cloudflare 會看到請求來自哪個 IP 位址。<a href="https://github.com/ctsite/NamiBridge32/blob/main/relay/usage/worker.mjs">轉送程式</a>不留紀錄，也不儲存任何東西；它加上報告來自哪個國家，再轉給 Google 的服務 Google Analytics。你的 IP 位址不會轉給 Google。沒有使用任何廣告功能。</p>
+<p><strong>保留多久。</strong>帶有編號的報告，Google Analytics 保留 14 個月，之後只剩彙總的數字。</p>
+<p><strong>怎麼關閉。</strong>在「橋接器」打開「橋接器資訊」，關掉「分享使用統計」。橋接器會刪除它的編號，之後不再送出任何東西。同一個地方的「送出的內容」會顯示完整的報告。</p>
+<p><strong>刪除已送出的報告。</strong>關閉分享之前，先從「送出的內容」複製編號，再<a href="https://github.com/ctsite/NamiBridge32/issues">到 GitHub 開一個 issue</a> 附上它，帶有那組編號的報告就會被刪除。issue 是公開的：編號會和你的 GitHub 名稱一起出現，但別人無法從它得知任何事。</p>
+<h2 id="website">這個網站</h2>
+<p><strong>除非你同意，</strong>網頁不會從 Google 載入任何東西，也不會有 Google 的 cookie。字型都放在這個網站上。</p>
+<ul>
+  <li>網站由 Cloudflare 傳送，它會看到每個請求的 IP 位址。它會在網頁裡加上自己的兩支程式：一支用來分辨真人和機器人，可能會為此設定 cookie；另一支計算造訪次數，不使用 cookie。</li>
+  <li>你選的語言和你對網站分析的回答，記在你的瀏覽器裡。</li>
+</ul>
+<p><strong>如果你選了「同意」，</strong>網頁會從 Google 載入 Google Analytics。Google 會收到每個請求的 IP 位址，依它的說明不會儲存。Analytics 會設定 cookie（<code>_ga</code> 和 <code>_ga_…</code>，最長兩年），用來在你下次造訪時認出同一個瀏覽器。它記錄你看了哪些頁面、用哪種語言、停留多久、從哪個網頁來；你的國家和地區、瀏覽器、作業系統和裝置類型；你切換了語言；你點了前往安裝程式、示範、GitHub、贊助頁面或作者其他專案的連結；以及你用過示範。廣告功能是關閉的。資料保留 14 個月。<a href="https://policies.google.com/technologies/partner-sites">Google 如何使用這些資料</a></p>
+<p>你隨時可以改變回答：<button type="button" class="link-btn" data-consent-reset>網站分析設定</button>。這些網頁的頁尾都有同一個按鈕。</p>
+<p><strong>安裝程式</strong>在你的瀏覽器裡執行，不會從 Google 載入任何東西。它替板子存的備份裡有你的密碼，只會存到你自己的電腦上。如果你在這個網站選了「同意」，安裝程式也會告訴本專案的轉送程式：安裝已開始、成功或失敗，是哪種板子和版本，以及是哪一種錯誤；轉送程式再把它轉給 Google Analytics，不含編號，也不含你的 IP 位址。</p>
+<p><strong>示範</strong>是在你的瀏覽器裡模擬的，不會送出任何東西。如果你選了「同意」，網站會記錄你用過它，但不會記錄你做了什麼。</p>
+<p><strong>其他網站。</strong>GitHub、贊助頁面和作者的其他專案各有自己的隱私權政策。</p>
+<h2 id="questions">修改和問題</h2>
+<p>這一頁會隨著韌體修改，最上面的日期是最後修改的時間。有問題請<a href="https://github.com/ctsite/NamiBridge32/issues">到 GitHub 開 issue</a>。</p>
+</main>
+
+<footer class="wrap foot">
+  <p>自由軟體，採用 <a href="https://github.com/ctsite/NamiBridge32/blob/main/LICENSE">GNU GPL 第 3 版或更新版本</a>授權。</p>
+  <p class="links"><a href="https://github.com/ctsite/NamiBridge32">GitHub</a><a href="https://github.com/ctsite/NamiBridge32/releases">版本列表</a><a href="https://github.com/ctsite/NamiBridge32/issues">回報問題</a><a href="https://github.com/ctsite/NamiBridge32/blob/main/THIRD_PARTY_NOTICES.md">第三方授權</a><a href="../../zh-TW/privacy/">隱私權</a><button type="button" class="link-btn" data-consent-reset hidden>網站分析設定</button></p>
+  <p>NamiBridge32 與 Sonoff、ITead、SMLIGHT、小米、塗鴉、Tasmota，以及這裡提到的其他廠商都沒有關係。</p>
+</footer>
+<template id="consent-bar"><section class="consent" aria-label="網站分析" data-nosnippet>
+  <p>可以用 Google Analytics 統計你的造訪嗎？這能幫助我們改善網站和安裝程式。它會使用 cookie。你同意之前，不會有任何資料送到 Google。 <a href="../../zh-TW/privacy/#website">隱私權</a></p>
+  <div><button type="button" class="btn quiet" data-consent="denied">拒絕</button><button type="button" class="btn quiet" data-consent="granted">同意</button></div>
+</section></template>
+</body>
+</html>

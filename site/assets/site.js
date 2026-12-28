@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The keys on the drawing, the demo's way back, and which language was chosen.
-// Everything else on the page works without this.
+// The keys on the drawing, the demo's way back, which language was chosen, and
+// what is counted for a visitor who allowed it. Everything else on the page
+// works without this.
 (() => {
+  // Not there without a yes (analytics.js).
+  const track = (name, params) => window.nbTrack?.(name, params);
   // Someone who picks a language gets it the next time as well.
   document.querySelectorAll('a[data-lang]').forEach(a => a.addEventListener('click', () => {
     try { localStorage.setItem('lang', a.dataset.lang); } catch { /* private window */ }
+    track('lang_switch', {to_lang: a.dataset.lang});
     if (location.hash) a.hash = location.hash;
   }));
 
@@ -18,6 +22,29 @@
       one.removeAttribute('loading');
       old.replaceWith(one);
     });
+  }
+
+  // Which kind of place a link leads to, never the address.
+  const PROJECT = 'https://github.com/ctsite/NamiBridge32', OUT = {'tasict.bobaboba.me': 'boba', 'paypal.me': 'paypal'}, KIN = /^(kazebridge32|zigrouter)\.ctsite\.cc$/;
+  const target = a => {
+    const kin = KIN.exec(a.hostname);
+    if (kin) return {target: 'family', item: kin[1]};
+    if (OUT[a.hostname]) return {target: OUT[a.hostname]};
+    if (a.hostname === location.hostname) { const own = /\/(install|demo)\/$/.exec(a.pathname); return own && {target: own[1]}; }
+    if (!a.href.startsWith(PROJECT)) return null;
+    const m = /^\/(releases|issues)|^\/(?:blob|tree)\/[^/]+\/(docs)/.exec(a.href.slice(PROJECT.length));
+    return {target: m ? m[1] || m[2] : 'github'};
+  };
+  for (const type of ['click', 'auxclick']) document.addEventListener(type, e => {
+    const a = e.button < 2 && e.target.closest('a[href]'), to = a && target(a);
+    if (to) track('link_click', to);
+  });
+  // That somebody tried the demo, once, not what they did there. A frame that
+  // begins anew is another one, so the place it is in is watched.
+  const phone = document.querySelector('.phone');
+  if (phone) {
+    let used = false;
+    phone.addEventListener('load', e => e.target.contentWindow.addEventListener('pointerdown', () => { if (!used) track('demo_use'); used = true; }), true);
   }
 
   const art = document.querySelector('.art'), svg = art?.querySelector('svg');
