@@ -258,6 +258,7 @@ function start() {
       if (!el) return;
     }
     if (S.sheet && !S.sheet.opts && Date.now() - S.sheet.moved < 400 && /^pk(?!Go)/.test(a)) return; // the list moved under the finger
+    if (S.scr === 'add' && adHold(el)) return;
     tapped(el);
     A[a](el.getAttribute('data-v'), el);
     R();

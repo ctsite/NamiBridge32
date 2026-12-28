@@ -195,7 +195,7 @@ a.r { text-decoration: none; }
 .alert .sub { color: var(--sub); }
 .alert b { display: block; font-size: 15px; color: var(--bad); margin-bottom: 4px; }
 .tips { padding: 6px 16px; }
-.tips div { display: flex; gap: 10px; padding: 8px 0; font-size: 15px; line-height: 1.45; }
+.tips div { display: flex; gap: 10px; padding: 8px 0; font-size: 15px; line-height: 1.45; text-wrap: pretty; }
 .tips div::before, .card.tips div::before { content: "\2022"; color: var(--sub); flex: none; }
 .tips .h { font-size: 13px; color: var(--sub); padding: 8px 0 4px; }
 .tips .h::before, .card.tips .h::before { content: none; }
@@ -486,9 +486,52 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 .route { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; font-size: 14px; }
 .route li { display: flex; align-items: center; min-width: 0; } .route .me { font-weight: 600; }
 .route i { display: flex; align-items: center; gap: 3px; font-style: normal; font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 7px; color: var(--sea); } .route i.warn { color: var(--warn); } .route i.bad { color: var(--bad); }
+
+/* Adding devices: what was found, and the way through naming it. */
+/* The page's next step stays in reach while the list grows (the family's .dock). */
+.dock { position: sticky; bottom: 0; z-index: 4; margin: 16px -20px -28px; padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); }
+.dock .row2 { margin: 0; } .dock .row2 > :first-child { flex: none; width: auto; min-width: 76px; }
+.dock .row2 .b { min-width: 0; padding: 0 12px; } .dock .b > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 600px) { .dock { margin-left: -28px; margin-right: -28px; padding-left: 28px; padding-right: 28px; } }
+
+/* What was found, in the order it came. A row keeps its place for good. */
+.fnd .r { min-height: 66px; }
+.fnd .tile { position: relative; }
+.fnd .tile > svg, .fnd .tile > .bar { position: relative; }
+.fnd .t2.warn { color: var(--warn); }
+@media (max-width: 340px) { .fnd .r { gap: 10px; padding-left: 12px; padding-right: 12px; } }
+/* The water it came out of, under its mark (.wt), and the ring around it (.rg). */
+.wt, .rg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; }
+.wt { background: #2A6498; background: var(--glow); }
+.rg { border-radius: 50%; border: 2px solid var(--sea); }
+/* Heard, and not known yet: a drop of the water that looks for it. Still when the device sleeps. */
+.tile.drp { border-radius: 50%; background: none; }
+.drp .wt { opacity: 1; }
+.drp .rg { animation: drp 3s ease-out infinite; }
+.drp.zz .wt { background: var(--fill); } .drp.zz .rg { animation: none; }
+@keyframes drp { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(1.45); opacity: 0; } }
+/* Where the first one will stand. */
+.tile.slot { border-radius: 50%; background: none; border: 2px dashed var(--sep); }
+.slot + .tx { color: var(--sub); }
+.r.gone .tile, .r.gone .t1 { opacity: .45; }
+/* The answer that reaches the bridge, and the drop on its way to the list. */
+.hero.ripple > i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--sea); opacity: 0; pointer-events: none; }
+.adg { position: fixed; left: 0; top: 0; z-index: 4; width: 42px; height: 42px; border-radius: 50%; background: #2A6498; background: var(--glow); pointer-events: none; }
+
+/* The names sheet: its steps, who it is about, and the plate whose rockers answer. */
+.stp.shp { flex: none; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 14px 0 0; }
+.shp .bar { flex: none; width: 44px; }
+.shp + h2 { margin-top: 8px; }
+.idn { margin-top: 14px; } .idn .r { min-height: 64px; }
+.idn + .note { margin: 8px 4px 0; }
+.plate.nmp { margin-top: 14px; padding: 4px; border-radius: 14px; background: var(--bg); }
+.nmp .rk { min-height: 78px; padding: 12px 4px 9px; border-radius: 10px; } .nmp .rk + .rk::before { top: 12px; bottom: 12px; }
+.nmp .rk > i { width: 26px; height: 5px; } .nmp .nm { font-size: 14px; } .nmp .so { font-size: 12px; margin-top: 1px; }
+.nmp .rk.hit { box-shadow: inset 0 0 0 2px var(--accent); } .nmp .rk.still { min-height: 64px; }
 @media (prefers-reduced-motion: reduce) {
   .hero.ripple.on::before, .hero.ripple.on::after, .mpan, .listen .dot.on { animation: none; } .hero.ripple.on::before { opacity: .3; transform: scale(1.18); }
   .rk, .rk > i { transition: none; }
+  .drp .rg { animation: none; opacity: .3; transform: scale(1.18); } .drp.zz .rg { opacity: 0; }
   .scr, .sheet, .menu, .st .dot.on, .sk i { animation: none; }
   .pwr, .prog i, .chev, .sw, .sw i, .dz::after { transition: none; }
   .prog.ind i { animation: none; width: 100%; opacity: .45; }

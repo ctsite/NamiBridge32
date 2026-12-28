@@ -319,6 +319,129 @@ const lampTools = p => {
   const shot = async (lang, name) => { await sleep(400); ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), 'lamp ' + lang + ' ' + name + ' fits'); if (SHOTS) await p.shot(join(SHOTS, 'lamp-' + lang + '-' + name + '.png')); };
   return {text, act, blink, has, shot};
 };
+// Pairing is on, nobody has come yet, and only whom the test lets join will.
+const ROWS = `[...document.querySelectorAll('.fnd .r[data-k]')].map(r=>r.dataset.k.slice(-4))`;
+const lookOn = async (p, m, lang, tag) => {
+  await m.poke({found: []});
+  await p.open(m.base + '/?' + tag + '#add');
+  await p.until(`/[23]:\\d\\d/.test(document.body.innerText)&&!!document.querySelector('.fnd [data-k=slot]')`, 'it looks for them, and says that none has come');
+  // Every drop that is let fall, and whatever else is still moving.
+  await p.run(`window.drops=0;new MutationObserver(l=>l.forEach(x=>x.addedNodes.forEach(n=>{if(n.className==='adg')window.drops++}))).observe(document.body,{childList:true})`);
+};
+// Adding devices: each comes in by itself, and the page leads through naming
+// them and to what they still lack.
+const guide = async (p, m, lang) => {
+  const {text, act, has} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b, moving = `document.getAnimations().filter(a=>!(a instanceof CSSAnimation)).length`;
+  const pic = async n => {
+    for (const [tag, width, dark] of [['', 390, false], ['-dark', 390, true], ['-320', 320, false]]) {
+      await p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true});
+      await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]});
+      await sleep(250);
+      ok(await p.run(`document.documentElement.scrollWidth<=innerWidth`), `${lang} ${n} fits in ${width}`);
+      if (SHOTS) await p.shot(join(SHOTS, `guide-${lang}-${n}${tag}.png`));
+    }
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'light'}]});
+  };
+  const rows = () => p.run(ROWS), dock = () => p.run(`document.querySelector('.dock').innerText`), save = () => p.run(`document.querySelector('.sheet button[type=submit]').click()`);
+  const next = who => p.until(`document.querySelector('.dock [data-a=names]')?.innerText.includes(${JSON.stringify(who)})`, 'the next step is ' + who);
+  await m.api('PUT', '/api/lang', {lang});
+  await lookOn(p, m, lang, lang);
+  ok((await dock()).trim() === w('停止', 'Stop'), 'nothing to do yet but to stop');
+  await pic('looking');
+  // Two at the same moment: each has a drop of its own, once.
+  await m.poke({found: [['switch', 0x3D01], ['lamp', 0x3D02]]});
+  await p.until(ROWS + `.length===2&&window.drops===2`, 'each has a drop');
+  ok((await rows()).join() === '3D01,3D02', 'as they came');
+  await sleep(2600);
+  ok(await p.run(`window.drops===2&&!document.querySelector('.adg')&&!${moving}`), 'which falls once, however often the page is drawn');
+  ok(await p.run(`document.querySelectorAll('.fnd .drp:not(.zz)').length===2&&document.querySelector('.tips')!==null`), 'nobody knows yet what they are, and how to pair stays there');
+  await has(w('正在了解它的功能', 'Asking what it can do'));
+  await pic('asking');
+  await m.poke({known: 0x3D02});
+  await next(w('燈', 'Lamp'));
+  await m.poke({known: 0x3D01});
+  await p.until(`document.querySelectorAll('.fnd .pill').length===2`);
+  await sleep(1300);
+  ok((await rows()).join() === '3D01,3D02' && !await p.run(moving), 'a row keeps its place when it is known');
+  await next(w('燈', 'Lamp'));
+  await pic('ready');
+  // A lamp: its name, and a switch to see which one it is.
+  await act('names', 2);
+  await p.until(`document.activeElement.id==='nm'`, 'one field, and it is ready to type in');
+  ok(await p.run(`!document.querySelector('.sheet .stp')&&!!document.querySelector('.sheet [data-a=key]')`), 'no steps for a single name');
+  await pic('lamp');
+  await p.type('nm', 'Porch lamp');
+  // One that comes meanwhile lets nothing fall over the sheet.
+  await m.poke({found: [['remote', 0x3D03]]});
+  await p.until(ROWS + `.length===3`);
+  ok(await p.run(`window.drops===2&&document.activeElement.id==='nm'&&document.getElementById('nm').value==='Porch lamp'`), 'and neither the sheet nor what is typed is disturbed');
+  await save();
+  await p.until(`!document.querySelector('.sheet')&&${ROWS}.length===3`);
+  await sleep(900);
+  ok(await p.run(`window.drops`) === 2, 'nor afterwards');
+  // The switch: its name, then its keys.
+  await next(w('開關', 'Switch'));
+  await sleep(450);
+  await p.run(`document.querySelector('.dock [data-a=names]').click()`);
+  await has(w('第 1 步，共 2 步', 'Step 1 of 2'));
+  await pic('name');
+  await p.type('nm', 'Hall switch');
+  await save();
+  await p.until(`!!document.querySelector('.sheet .fe')&&document.activeElement.id==='nm'`, 'a name that is taken stays on this step');
+  await p.type('nm', 'Guest switch');
+  await save();
+  await p.until(`document.querySelectorAll('.sheet .nmp .rk').length===3`, 'its keys');
+  await save();
+  await sleep(150);
+  ok(await p.run(`!!document.querySelector('.sheet .nmp')`), 'a second tap that comes at once is not its answer');
+  ok((await m.get('devices')).devices.find(d => d.ieee.endsWith('3D01')).name === 'Guest switch', 'and the name is stored already');
+  await sleep(900);
+  await m.poke({node: 0x3D01, ep: 2, press: 'single'});
+  await p.until(`document.querySelector('.sheet .rk.hit .nm')?.innerText.includes(${JSON.stringify(w('第 2 鍵', 'Key 2'))})&&!!document.querySelector('label.hit[for=nk2]')`, 'pressed on the wall, it shows which one it is');
+  await p.type('nk1', 'Hallway');
+  await p.type('nk2', 'Table');
+  ok(await p.run(`document.querySelector('.sheet .nmp .rk .nm').innerText`) === 'Hallway', 'the plate shows the name as it is typed');
+  await pic('keys');
+  await save();
+  await p.until(`!document.querySelector('.sheet')&&document.querySelector('.fnd').innerText.includes('Table')`);
+  const eps = (await m.get('devices')).devices.find(d => d.ieee.endsWith('3D01')).eps;
+  ok(eps[0].name === 'Hallway' && eps[1].name === 'Table' && !eps[2].name, 'and all of it is stored', eps);
+  // One with a name has everything in one sheet.
+  await p.run(`document.querySelector('.fnd [data-k$="3D01"] .pill').click()`);
+  await p.until(`!!document.querySelector('.sheet #nm')&&!!document.querySelector('.sheet #nk3')&&!document.querySelector('.sheet .stp')`, 'changed later in one go');
+  await pic('rename');
+  await act('close');
+  await m.poke({known: 0x3D03});
+  await next(w('遙控器', 'Remote'));
+  await sleep(500);
+  await pic('named');
+  await act('adDone');
+  await has(w('加入了 3 個裝置', '3 Devices Added'));
+  ok((await m.get('zigbee')).permit === 0, 'pairing is over');
+  ok(await p.run(`document.querySelectorAll('[data-a=linkWith],[data-a=ciPick],[data-a=trigWith]').length`) === 3, 'and what each of them still lacks');
+  await pic('added');
+  await act('linkWith');
+  await p.until(`location.hash==='#link/new'&&!!document.querySelector('.sheet')`, 'which of its keys is asked there');
+  await p.run('history.back()');
+  await p.until(`!document.querySelector('.sheet')`);
+  await sleep(300);
+  await p.run('history.back()');
+  await p.until(`location.hash==='#add'&&${ROWS}.length===3`, 'back again they are still listed');
+  await sleep(1500);
+  ok((await m.get('zigbee')).permit === 0 && await p.run(`window.drops===2&&!${moving}`), 'nothing falls once more, and pairing stays closed');
+  // One that is taken out of the network keeps its row.
+  await m.api('DELETE', '/api/devices/' + (await m.get('devices')).devices.find(d => d.ieee.endsWith('3D02')).ieee);
+  await p.until(`!!document.querySelector('.fnd [data-k$="3D02"].gone')&&${ROWS}.length===3`, 'gone, and nothing else has moved');
+  await has(w('加入了 2 個裝置', '2 Devices Added'));
+  await pic('gone');
+  await act('permit');
+  await p.until(`/[23]:\\d\\d/.test(document.body.innerText)&&${ROWS}.length===3`, 'and it can go on looking');
+  ok((await m.get('zigbee')).permit > 100, 'for as long as before');
+  await p.run(`location.hash='#devices'`);
+  await sleep(600);
+  ok((await m.get('zigbee')).permit === 0, 'until one leaves');
+};
 // Tasmota's rescue system gives way to a second slot, once and only when asked.
 const rescueGone = async (p, m, lang) => {
   const {shot} = lampTools(p), zh = lang !== 'en', row = `document.querySelector('[data-a=bhDrop]')`;
@@ -2101,11 +2224,63 @@ const FLOWS = {
     await p.until(`!!document.getElementById('nm')`);
     await p.type('nm', 'Guest switch');
     await p.tap('Save');
-    await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('Guest switch')`);
+    await p.until(`!!document.querySelector('.sheet .nmp')`, 'then the names of its keys');
+    await p.tap('Not Now');
+    await p.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('Guest switch')`, 'which can be left out');
+    await sleep(500); // the button may just have become another
     await p.tap('Done');
+    await p.until(`/\\d Devices? Added/.test(document.body.innerText)`, 'what was added');
+    ok((await m.get('zigbee')).permit === 0, 'and the network is closed');
+    await sleep(500);
+    await p.tap('Back to Devices');
     await p.until(`location.hash==='#devices'`);
+    await p.open(m.base + '/?again#add');
+    await p.until(`/[23]:\\d\\d/.test(document.body.innerText)`);
+    await p.run(`location.hash='#devices'`);
+    await sleep(600);
+    ok((await m.get('zigbee')).permit === 0, 'leaving closes it as well');
+  },
+  guideEn: (p, m) => guide(p, m, 'en'),
+  guideZh: (p, m) => guide(p, m, 'zh-Hant'),
+  // Nothing moves for whoever asked for that, nor in a browser that can't.
+  async guideStill(p, m) {
+    await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    await lookOn(p, m, 'en', 'calm');
+    await m.poke({found: [['switch', 0x3D01], ['lamp', 0x3D02]]});
+    await p.until(ROWS + `.length===2`, 'they are listed');
+    await m.poke({known: 0x3D01});
+    await p.until(`!!document.querySelector('.fnd .pill')`, 'and say what they are');
+    ok(await p.run(`window.drops===0&&!document.getAnimations().length`), 'and nothing moves');
+    if (SHOTS) await p.shot(join(SHOTS, 'guide-calm.png'));
+    await m.poke({known: 0x3D02}); // or it would be in the list when the page is opened again
+    await p.call('Emulation.setEmulatedMedia', {features: []});
+    await p.call('Page.addScriptToEvaluateOnNewDocument', {source: 'delete Element.prototype.animate'});
+    await lookOn(p, m, 'en', 'bare');
+    await m.poke({found: [['one', 0x3D03]]});
+    await m.poke({known: 0x3D03});
+    await p.until(`!!document.querySelector('.fnd [data-k$="3D03"] .pill')`, 'without animations it is simply there');
+  },
+  // One sensor, which has nothing left to set: no page in between.
+  async guideOne(p, m) {
+    await lookOn(p, m, 'en', 'one');
+    await m.poke({found: [['sensor', 0x3D01]]});
+    await p.until(ROWS + `.length===1`);
+    await m.poke({asleep: 0x3D01});
+    await p.until(`document.querySelector('.fnd').innerText.includes('fell asleep')&&!!document.querySelector('.drp.zz')`, 'the sleeping one says what to do');
+    await m.poke({known: 0x3D01});
+    await p.until(`!!document.querySelector('.dock [data-a=names]')`);
+    await sleep(500);
+    await p.run(`document.querySelector('.dock [data-a=names]').click()`);
+    await p.until(`document.activeElement.id==='nm'`);
+    ok(await p.run(`!document.querySelector('.sheet .stp,.sheet [data-a=key]')`), 'one thing to say of it: no steps, and nothing to switch');
+    await p.type('nm', 'Attic');
+    await p.tap('Save');
+    await p.until(`!document.querySelector('.sheet')`);
+    await sleep(500);
+    await p.tap('Done');
+    await p.until(`location.hash==='#devices'`, 'then to the list at once');
     await sleep(400);
-    ok((await m.get('zigbee')).permit === 0, 'leaving closes the network');
+    ok((await m.get('zigbee')).permit === 0, 'and the network is closed');
   },
   async bluetooth(p, m) {
     await p.open(m.base + '/#add');
@@ -3594,7 +3769,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh' || name === 'rescueGoneZh'});
+    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

@@ -27,6 +27,14 @@ from urllib.parse import quote
 ON_OFF, DIM, COLOUR = [0, 4, 5, 6], [0, 4, 5, 6, 8], [0, 4, 5, 6, 8, 768]
 # name, model, keys (name or None), in, out, more; the node is 0x1A01 on for
 # what relays and 0x2B01 on for what sleeps.
+# What a test lets join.
+FOUND = {
+    "switch": ("TS0003", 3, ON_OFF, [], {"Power": 0}, None),
+    "one": ("TS0001", 1, ON_OFF, [], {"Power": 0}, None),
+    "lamp": ("TS0502B", 1, COLOUR, [], {"Power": 1, "Dimmer": 200, "CT": 300}, None),
+    "remote": ("TS0044", 4, [0, 1], [6, 8], {}, 80),
+    "sensor": ("SNZB-02D", 1, [0, 1, 1026, 1029], [], {"Temperature": 21.0, "Humidity": 50}, 90),
+}
 RELAYS = [
     ("Hall switch", "TS0002", ["Hall light", "Porch light"], ON_OFF, {"Power": 1}),
     ("Living room switch", "TS0003", ["Ceiling light", "Wall lights", "Corner lamp"], ON_OFF, {"Power": 0}),
@@ -424,6 +432,23 @@ class Home:
             if "fw_room" in d:  # what it can hold, and what it said beforehand
                 self.fw_room, self.fw_told = d["fw_room"], d.get("told")
                 return
+            if "found" in d:    # these join now, all at once, and none of join()'s: [["switch", 15617]]
+                self.joining = True
+                for kind, node in d["found"]:
+                    model, keys, ins, outs, values, battery = FOUND[kind]
+                    x = device(node, None, model, [None] * keys, ins, outs, values, battery)
+                    x.update(ready=False, step=2, asleep=False, full=x["eps"], eps=[])
+                    self.add(x)
+                return
+            if "known" in d:    # one of them has said what it is
+                x = self.at(d["known"])
+                x.update(ready=True, eps=x.pop("full"))
+                x.pop("step"), x.pop("asleep")
+                return self.touch(x)
+            if "asleep" in d:
+                x = self.at(d["asleep"])
+                x["asleep"] = True
+                return self.touch(x)
             if "quiet" in d:
                 self.nearby.clear()
                 return
@@ -636,7 +661,7 @@ class Home:
 
     def shown(self, x):
         on = self.board in ("zbbpro", "mr5u") and self.zb_on
-        return dict({k: v for k, v in x.items() if k != "broken"}, **({"settings": True} if on and settable(x) else {}), **({"firmware": True} if self.with_updates and x["ready"] and not x.get("ble") and not x.get("lan") else {}))
+        return dict({k: v for k, v in x.items() if k not in ("broken", "full")}, **({"settings": True} if on and settable(x) else {}), **({"firmware": True} if self.with_updates and x["ready"] and not x.get("ble") and not x.get("lan") else {}))
 
     # Lamps on the network, as nb_yeelight.c finds them: two answer everybody,
     # one only when it is asked by its address, which ends in .9.

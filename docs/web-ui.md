@@ -152,6 +152,26 @@ A page never explains what its board hasn't got: no greyed-out rows, no *not ava
 - **A MAC address has a button beside it that copies it alone** (the bridge's, a device's, those Bluetooth hears). It says *Copied* and keeps the focus. Where the browser refuses, a sheet shows the address, chosen, to be copied by hand.
 - **Copy Information** on the bridge's page is for a bug report, so it leaves out what says whose home it is: the network's name, addresses and the bridge's own name.
 
+## Adding devices
+
+Someone holds a key of a wall switch until it blinks, and looks at the phone. What they want to know is *was that heard?*, then *what is it?*, and then *what now?*. The page answers them in that order.
+
+- **Heard.** The water with the countdown hears an answer: a ring runs in to it, a drop leaves it and falls to an empty, dashed place in *Found*, and where it lands a ring spreads. That place is there from the beginning, so nobody takes the list below for something else. The drop is small on its way, since it passes the heading.
+- **What it is.** Until the device was read to the end it stays a drop, *New device*: its model alone, or its first keys, would make something else of it, and the row would change its mind. Then the water clears and the mark is drawn part by part, a wall plate with one key after the other, so that their number is seen.
+- **What now.** One button at the bottom, always in the same place, says the next step: *Stop* while nobody has come, *Name "…"* for the first that is ready and has no name, *Done* beside it. It keeps to one device until its name was asked for, even when another gets ready first.
+- **The name first, then the keys.** Two steps for a device with several keys, one for any other. The first is stored when it is left, so closing the second loses nothing. On the second a key pressed on the wall lights up its rocker and its field, which spares guessing which one is the second; the rockers switch as well. A lamp or a plug has a switch beside its name, to see which of two it is. A device that has a name already is changed in one sheet.
+- **At the end** the page says how many were added and what they still lack to be of use, three things at most, each for one device: a remote that does nothing yet, a lamp that a wall switch may cut off, a switch that another could join. When there is nothing of that kind *Done* goes straight to the list. Coming back from a trigger or a link finds the same list, with pairing off.
+
+What moves by itself has rules, since the page is drawn anew every second and somebody may be about to tap:
+
+- Each of the two moments is played once for each device, by what is remembered of it (`S.add.st`), never by a class. What was there when the page opened stands still.
+- Rows are in the order in which the devices came and never change places. One that leaves the network keeps its row, which says so.
+- Several that come at once take turns, a fifth of a second apart.
+- Behind an open sheet nothing falls. Afterwards the row only shows with a ring where it is.
+- What was pushed down takes no tap for 0.7 seconds, nor does the button at the bottom for 0.4 seconds after it became another.
+- With `prefers-reduced-motion`, or in a browser without `Element.animate`, the rows are simply there. A screen reader is told who came, what it is and who left.
+- A Bluetooth sensor or a Yeelight lamp is only heard, not paired, so it has no drop: its mark comes up, once.
+
 ## Bluetooth sensors
 
 They are not paired, only heard, and so are the neighbours'. An address or a signal strength tells nobody which one is which. The number on the sensor's own display does: *24.1 °C, 55%* is the one in your hand. So:

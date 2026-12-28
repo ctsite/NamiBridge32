@@ -33,6 +33,7 @@ A.ylFind = function () {
   YL.asked = host;
   YL.on = true;
   YL.found = [];
+  YL.seen = {};
   return api('POST', '/api/yeelight', host ? {host: host} : {}).then(function (r) {
     YL.on = r.ok; // also when something from before was heard meanwhile
     if (!r.ok) { YL.err = errText(r); S.focusId = 'yl-ip'; }
@@ -53,12 +54,14 @@ ENTER.yeelight = function () {
 };
 POLL.yeelight = [function () { return YL.on ? 700 : 60000; }, ylGet];
 
+AFTER.yeelight = function () { comesIn(document.getElementById('yl-f'), YL.seen); };
+
 V.yeelight = function () {
   var h = head(t('yl.t'), t('yl.lead')), l = YL.found.slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; });
   if (l.length) {
-    h += hd(t('yl.got')) + '<div class="card t0" aria-live="polite">' + l.map(function (x) {
+    h += hd(t('yl.got')) + '<div class="card t0" id="yl-f" aria-live="polite">' + l.map(function (x) {
       var d = x.known && D.by[x.id];
-      return '<div class="r"><span class="tile dv">' + ic('d.lamp', 24) + '</span><span class="tx"><span class="t1 el">' + esc(d ? devName(d) : ylKind(x.model)) + '</span><span class="t2">' + esc(x.host) + '</span></span>' +
+      return '<div class="r" data-k="' + x.id + '"><span class="tile dv">' + ic('d.lamp', 24) + '</span><span class="tx"><span class="t1 el">' + esc(d ? devName(d) : ylKind(x.model)) + '</span><span class="t2">' + esc(x.host) + '</span></span>' +
         (x.known ? '<span class="bdg">' + T('yl.known') + '</span>' : '<button type="button" class="pill pri" data-a="ylKeep" data-v="' + x.id + '"' + dis(YL.keeps) + '>' + T('yl.keep') + '</button>') + '</div>';
     }).join('') + '</div>';
   } else if (YL.on) h += wait(YL.asked ? t('yl.ask', {host: YL.asked}) : t('yl.wait'));

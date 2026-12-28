@@ -475,33 +475,97 @@ V.devices = function () {
 
 // ---- Adding one ----------------------------------------------------------------
 
+// S.add: known, who was here before. order, who was found, as they came: a row
+// never changes its place. st, how far each was shown: 1 as a drop, 2 as what
+// it is, 9 gone. near, the Bluetooth sensors heard so far. was, its last name, for one that left. said and asked: it was
+// announced, its names were asked for. late, it came behind a sheet. next,
+// whom the dock offers to name. until, when the search ends. done, the person
+// ended it. moved and dockAt, when something last moved under a finger.
 ENTER.add = function () {
-  S.add = {known: null, open: false};
+  // Back from a page this one led to (a trigger, a lamp's page): what was found
+  // is still listed, and the search goes on for what is left of its time.
+  var ad = S.add, back = trail.back && ad && ad.known;
+  if (back) ad.base = ad.wait = true;
+  else ad = S.add = {known: null, base: true, wait: true, order: [], st: {}, was: {}, said: {}, asked: {}, late: {}, next: '', until: 0, done: false, moved: 0, dock: '', dockAt: 0, say: ''};
   loadNames().then(R);
   loadBt().then(R);
+  loadRules().then(R); // for what a found device is used by already
   loadDevices().then(function () {
     if (S.scr !== 'add') return; // left meanwhile
-    addKnown();
-    if (D.state !== 'old_firmware' && !zbOff()) permit(180);
+    adSync();
+    var s = back ? Math.floor((ad.until - Date.now()) / 1000) : 180;
+    if (D.state !== 'old_firmware' && !zbOff() && s > 5) permit(s); else ad.wait = false;
     R();
   });
 };
-// Who was here before. One with a name, or never heard, was as well: moved
-// in, say, and asleep since.
-function addKnown() {
-  if (!D.ok || !S.add || S.add.known) return;
-  S.add.known = {};
-  D.list.forEach(function (d) { if (d.ready || d.name || !d.seen) S.add.known[d.ieee] = d.seen || 1; });
-}
 LEAVE.add = function () { if (D.permit) permit(0); };
-POLL.add = [1000, function () { return Promise.all([loadDevices().then(addKnown), S.nms && S.nms.waiting ? loadNames() : 0, loadBt()]); }];
+POLL.add = [1000, function () { return Promise.all([loadDevices().then(adSync), S.nms && S.nms.waiting ? loadNames() : 0, loadBt()]); }];
 function permit(s) {
   return api('POST', '/api/zigbee/permit', {seconds: s}).then(function (r) {
-    if (r.ok) { D.permit = s; if (S.add) S.add.open = s > 0; if (s && S.scr !== 'add') permit(0); } else if (s) fail(r);
+    var ad = S.add;
+    if (ad) ad.wait = false;
+    if (r.ok) {
+      D.permit = s;
+      if (ad && s) { ad.until = Date.now() + s * 1000; ad.done = false; }
+      if (s && S.scr !== 'add') permit(0);
+    } else if (s) fail(r);
     R();
   });
 }
-A.permit = function (v) { permit(+v); };
+A.permit = function (v) { S.add.wait = true; S.add.done = false; permit(+v); };
+// Enough: the search ends, and the page says what the new ones still lack, or
+// leaves when that is nothing. An answer on its way may still say that pairing
+// is on: done counts until the next one.
+A.adDone = function () {
+  var ad = S.add, on = D.permit;
+  if (!adThen()) return nav('#devices');
+  ad.done = true;
+  ad.until = D.permit = 0;
+  if (on) permit(0);
+};
+
+// After each answer about the devices: who is new, in the order they came, what
+// is told to somebody who doesn't see the page, and whom the dock names next.
+// Who was here before: one with a name, or never heard, was as well (moved in,
+// say, and asleep since).
+function adSync() {
+  var ad = S.add;
+  if (!D.ok || !ad) return;
+  if (!D.permit && !ad.wait) ad.until = 0; // over, by its time or by somebody else: coming back doesn't open it again
+  if (!ad.known) {
+    ad.known = {};
+    D.list.forEach(function (d) { if (d.ready || d.name || !d.seen) ad.known[d.ieee] = d.seen || 1; });
+  }
+  D.list.forEach(function (d) {
+    if (ad.known[d.ieee] || ad.order.indexOf(d.ieee) >= 0) return;
+    ad.order.push(d.ieee);
+    if (!ad.base) ad.say = t('adSayNew');
+  });
+  ad.order.forEach(function (id) {
+    var d = D.by[id];
+    if (!d) {
+      if (ad.st[id] !== 9) { ad.st[id] = 9; ad.say = t('adSayGone'); }
+      return;
+    }
+    ad.was[id] = d.ready || d.name ? devName(d) : '';
+    // What was there when the page opened, or came while it was left, stands still.
+    if (ad.base) ad.st[id] = d.ready ? 2 : 1;
+    if (d.ready && !ad.said[id]) {
+      ad.said[id] = 1;
+      if (!ad.base) ad.say = t('adSayIs', {kind: t('kind.' + kindOf(d))});
+    }
+  });
+  ad.base = false;
+}
+// Whom the dock offers to name: the first that is ready and has no name. It
+// keeps to that one until its names were asked for, and must not become
+// another under a thumb.
+function adPick() {
+  var ad = S.add, d = D.by[ad.next];
+  if (!d || d.name || ad.asked[ad.next]) ad.next = ad.order.filter(function (id) { var x = D.by[id]; return x && x.ready && !x.name && !ad.asked[id]; })[0] || '';
+  return D.by[ad.next];
+}
+
 function lanRow() { return can('yeelight') ? ylRow() : ''; }
 // The one of Bluetooth stands before what goes for all.
 function tips() {
@@ -513,23 +577,172 @@ V.add = function () {
   if (zbOff()) {
     return titled(t('addDev')) + (!btOn() ? zbOffCard() + btNote() : (S.bt.heard.length ? '' : wait(t('bl.on'))) + nearby()) + lanRow() + (btOn() ? zbOffLine() : '');
   }
-  var ad = S.add || {}, left = D.permit, news = ad.known ? D.list.filter(function (d) { return !ad.known[d.ieee]; }) : [];
-  var h = '<div class="hero ripple' + (left ? ' on' : '') + '"><b>' + (left ? Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2) : ic('d.relay', 36)) + '</b></div><h1>' + T(left ? 'adOpen' : 'adShut') + '</h1><p class="lead">' +
-    T(left ? 'adLead' : 'adShutLead') + '</p>' + radioNote();
-  if (news.length) {
-    h += hd(t('adNew')) + '<div class="card t0" aria-live="polite">' + news.map(function (d) {
-      var named = d.name;
-      return '<div class="r">' + devMark(d) + '<span class="tx"><span class="t1 el">' + esc(devName(d)) + '</span><span class="t2">' + esc(d.ready ? [t('kind.' + kindOf(d)), d.model].filter(Boolean).join(t('sep')) : mute(d) ? t('tr.failed') : t(d.asleep ? 'st.asleep' : 'st.asking')) + '</span></span>' +
-        (d.ready ? '<button type="button" class="pill' + (named ? '' : ' pri') + '" data-a="names" data-v="' + d.ieee + '">' + T(named ? 'adRename' : 'adName') + '</button>' : spin(22)) + '</div>';
-    }).join('') + '</div>';
-  } else if (left) h += '<div class="card tips m16">' + tips().map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</div>';
+  var ad = S.add, left = D.permit, ids = ad.order, n = ids.filter(function (id) { return D.by[id]; }).length, open = !ad.done && (!!left || ad.wait || !ad.known), sum = !open && n;
+  if (open && !left) left = ad.until > S.now ? Math.round((ad.until - S.now) / 1000) : 180; // until the bridge has said so itself
+  var h = sum ? '<div class="hero okc">' + ic('check', 40) + '</div><h1>' + Tn('adSum', n) + '</h1>' :
+    '<div class="hero ripple' + (open ? ' on' : '') + '"><i></i><b>' + (open ? Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2) : ic('d.relay', 36)) + '</b></div><h1>' + T(open ? 'adOpen' : 'adShut') + '</h1>';
+  h += '<p class="lead">' + T(open ? 'adLead' : sum ? 'adSumLead' : 'adShutLead') + '</p>' + radioNote() + '<p class="vh" role="status">' + esc(ad.say || '') + '</p>';
+  // Always there, so that nothing below it is taken for something else when the first one comes.
+  h += '<div class="fnd" id="ad-f">' + (ids.length || open ? hd(t('adNew')) + '<div class="card t0">' + (ids.length ? ids.map(adRow).join('') + (sum ? link(t('adMore'), 'permit', 180) : '') :
+    '<div class="r" data-k="slot"><span class="tile slot"></span><span class="tx">' + T('adSlot') + '</span></div>') + '</div>' : '') + '</div>';
+  h += sum ? adThen() : open ? '<div class="card tips m16">' + tips().map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</div>' : '';
   h += nearby() + lanRow();
   var old = S.nms && S.nms.waiting ? S.old || [] : [];
   if (old.length) h += hd(t('nt.wait')) + '<div class="card t0">' + old.slice(0, old.length > 6 ? 5 : 6).map(oldRow).join('') + (old.length > 6 ? link(t('nt.all', {n: old.length}), 'oldList') : '') + '</div>';
-  h += '<div class="grow"></div>';
-  return h + (left ? btn(t(news.length ? 'adDone' : 'adStop'), 'nav', {v: '#devices', cls: news.length ? 'mt' : 'b2 mt'}) :
-    btn(t('adAgain'), 'permit', {v: 180, cls: 'mt', off: D.state !== 'online'}) + btn(t('adDone'), 'nav', {v: '#devices', cls: 'b3'}));
+  return h + '<div class="grow"></div>' + adDock(open, n);
 };
+// One that was found: a drop until it was read, since its model alone, or its
+// first keys, would make something else of it; then its mark, and a pill for its name.
+function adRow(id) {
+  var d = D.by[id];
+  if (!d) {
+    return '<div class="r gone" data-k="' + id + '"><span class="tile dv">' + ic('d.other', 24) + '</span><span class="tx"><span class="t1 el2">' + esc(S.add.was[id] || t('adNewDev')) + '</span><span class="t2">' + T('adGone') + '</span></span></div>';
+  }
+  var ks = keysOf(d), named = ks.map(function (e) { return e.name; }).filter(Boolean);
+  var line = !d.ready ? mute(d) ? t('tr.failed') : t(d.asleep ? 'st.asleep' : 'st.asking') : d.name && named.length ? named.join(t('sep')) :
+    [d.name ? t('kind.' + kindOf(d)) : '', d.model, ks.length > 1 ? tn('keys', ks.length) : ''].filter(Boolean).join(t('sep')) || t('kind.' + kindOf(d));
+  // Under every mark the water it came out of, and the ring around it: adDrop() and adReveal() move them.
+  return '<div class="r" data-k="' + id + '">' + (d.ready ? devMark(d).replace('>', '><i class="wt"></i><i class="rg"></i>') : '<span class="tile drp' + (d.asleep || mute(d) ? ' zz' : '') + '"><i class="wt"></i><i class="rg"></i></span>') +
+    '<span class="tx"><span class="t1 el2"' + langAttr(devName(d)) + '>' + esc(d.ready || d.name ? devName(d) : t('adNewDev')) + '</span><span class="t2' + (d.ready ? '' : mute(d) ? ' bad' : d.asleep ? ' warn' : '') + '">' + esc(line) + '</span></span>' +
+    (d.ready ? '<button type="button" class="pill" data-a="names" data-v="' + id + '">' + T(d.name ? 'adRename' : 'adName') + '</button>' : '') + '</div>';
+}
+// The one next step, where the thumb is: name what waits for it, or end the
+// search; afterwards leave, or look on. data-s says which of these it is, so
+// that AFTER.add sees when it became another.
+function adDock(open, n) {
+  var ad = S.add, nx = !ad.done && adPick(), s, h;
+  if (nx) {
+    s = (open ? 'n' : 'm') + nx.ieee;
+    // Once the search is over, Done has nothing left to end but the page.
+    h = '<div class="row2">' + btn(t('adDone'), open ? 'adDone' : 'nav', {v: open ? null : '#devices', cls: 'b2'}) + btn('<span>' + T('adNext', {name: devName(nx)}) + '</span>', 'names', {v: nx.ieee, html: 1}) + '</div>';
+  } else if (!open) {
+    // Looking on is a row below what was found; with nothing found it is all there is to do.
+    s = n ? 'c' : 'e';
+    h = n ? btn(t('adList'), 'nav', {v: '#devices'}) : btn(t('adMore'), 'permit', {v: 180, off: D.state !== 'online'}) + btn(t('adList'), 'nav', {v: '#devices', cls: 'b3'});
+  } else {
+    // While one is still being asked, or sleeps, there is nothing to press: no button stands out.
+    var busy = ad.order.some(function (id) { var d = D.by[id]; return d && !d.ready && !mute(d); });
+    s = n ? busy ? 'w' : 'd' : 's';
+    h = n ? btn(t('adDone'), 'adDone', {cls: busy ? 'b2' : ''}) : btn(t('adStop'), 'nav', {v: '#devices', cls: 'b2'});
+  }
+  return '<div class="dock" data-s="' + s + '">' + h + '</div>';
+}
+// What the found devices still lack to be of use, three at most, each said of
+// one device and gone once it is done: a remote that does nothing, a lamp that
+// may be behind a wall switch, a switch that could have a second one.
+function adThen() {
+  if (!TR.ok) return ''; // not known yet what uses them
+  var rows = [], many = D.list.filter(function (d) { return d.known && keysOf(d).length; }).length > 1;
+  var walls = can('circuits') && D.list.some(function (d) { return ciKeys(d).length; });
+  S.add.order.forEach(function (id) {
+    var d = D.by[id], k = d && d.ready ? kindOf(d) : '', used = k && usesOf(id).length;
+    var w = k === 'remote' && !used ? ['trigWith', 'adDoKey', 'adDoKeyL'] : k === 'lamp' && walls && !d.fed && ciLamp(d) ? ['ciPick', 'adDoFed', 'adDoFedL'] : k === 'switch' && many && !used ? ['linkWith', 'adDoLink', 'adDoLinkL'] : 0;
+    // A sheet in its place is an action in blue, a page of its own has the arrow.
+    if (w && rows.length < 3) rows.push('<button type="button" class="r' + (w[0] === 'ciPick' ? ' lnk' : '') + '" data-a="' + w[0] + '" data-v="' + id + '"><span class="tx"><span class="t1 el2">' + T(w[1], {name: devName(d)}) + '</span><span class="t2">' + T(w[2]) + '</span></span>' + (w[0] === 'ciPick' ? '' : CHEV) + '</button>');
+  });
+  return rows.length ? hd(t('adThen')) + card(rows.join(''), 't0') : '';
+}
+
+// ---- A device comes in ----------------------------------------------------------
+
+// After each drawing. A row is drawn anew every second, so what moves is
+// started here, once for each device and each of its two moments, and never by
+// a class: one that has been played is in S.add.st.
+AFTER.add = function () {
+  var ad = S.add, f = document.getElementById('ad-f'), dk = app.querySelector('.dock'), sig = dk ? dk.getAttribute('data-s') : '';
+  if (ad && S.bt) {
+    comesIn(document.getElementById('ad-b'), ad.near || (ad.near = {}), !ad.heard);
+    ad.heard = true;
+  }
+  if (!ad || !ad.known || !f) return;
+  if (sig !== ad.dock) { ad.dock = sig; ad.dockAt = Date.now(); }
+  var rows = f.querySelectorAll('.r[data-k]'), quiet = still() || !f.animate, away = !!S.sheet || document.hidden, todo = [], n = 0, i;
+  for (i = 0; i < rows.length; i++) {
+    var id = rows[i].getAttribute('data-k'), d = D.by[id], was = ad.st[id] || 0, now = !d ? was : d.ready ? 2 : 1;
+    // One that came behind a sheet only shows where it is, once the sheet is gone.
+    if (ad.late[id] && !away) { delete ad.late[id]; if (!quiet) adRing(rows[i], 0); }
+    if (id === 'slot' || now <= was) continue;
+    ad.st[id] = now;
+    if (!was && i) ad.moved = Date.now(); // what is below went down by a row; the first one took the empty place
+    if (away) ad.late[id] = 1;
+    // Where each will stand is measured before any of them moves: a row that opens pushes those after it.
+    else if (!quiet) todo.push([rows[i], was, now, i, was ? 0 : rows[i].querySelector('.tile').getBoundingClientRect()]);
+  }
+  todo.forEach(function (x) {
+    var wait = x[1] ? 0 : 220 * n++;
+    if (x[2] > 1) adReveal(x[0], x[1] ? 0 : 700 + wait);
+    if (!x[1]) adDrop(x[0], x[3] > 0, wait, x[4]); // after adReveal(): until it has landed, this one's word counts
+  });
+};
+// A tap on what has just moved, or has just become another button, isn't taken.
+// In the click handler of main.js, before tapped(el): if (S.scr === 'add' && adHold(el)) return;
+function adHold(el) {
+  var ad = S.add, f = document.getElementById('ad-f'), now = Date.now();
+  if (!ad || S.sheet || !f) return false;
+  if (el.closest('.dock')) return now - ad.dockAt < 400;
+  return now - ad.moved < 700 && !f.contains(el) && !!(f.compareDocumentPosition(el) & 4);
+}
+// Something only heard, a Bluetooth sensor or a lamp on Wi-Fi: its mark comes
+// up, once. base: what was there already stands still.
+function comesIn(box, seen, base) {
+  [].forEach.call(box ? box.querySelectorAll('.r[data-k]') : [], function (row) {
+    var id = row.getAttribute('data-k'), was = seen[id], o = {duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)'};
+    seen[id] = 1;
+    if (was || base || S.sheet || document.hidden || still() || !row.animate) return;
+    row.firstChild.animate([{opacity: 0, transform: 'scale(.5)'}, {opacity: 1, transform: 'none'}], o);
+    row.querySelector('.tx').animate([{opacity: 0}, {opacity: 1}], o);
+  });
+}
+// Heard: an answer runs in to the disc, a drop leaves it below and falls to its
+// place in the list, which waits for it as an empty ring; where it lands a ring
+// spreads. With grow, the list makes room first. wait: its turn, when several
+// came at once. to: where its mark will stand.
+function adDrop(row, grow, wait, to) {
+  var tile = row.querySelector('.tile'), hero = app.querySelector('.hero.ripple'), ec = hero && hero.firstChild, dk = app.querySelector('.dock'), at = wait + 700, g;
+  var ring = '2px dashed ' + getComputedStyle(tile).getPropertyValue('--sep');
+  if (grow) row.animate([{height: 0, minHeight: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden'}, {height: row.offsetHeight + 'px', minHeight: 0, overflow: 'hidden'}], {duration: 300, delay: wait + 200, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)'});
+  tile.animate({background: ['none', 'none'], borderRadius: ['50%', '50%'], outline: [ring, ring], outlineOffset: ['-2px', '-2px']}, at);
+  [].forEach.call(tile.children, function (el) { el.animate({opacity: [0, 0]}, at); });
+  [row.querySelector('.tx'), row.querySelector('.pill')].forEach(function (el) {
+    if (el) el.animate({opacity: [0, 1]}, {duration: 260, delay: at - 60, fill: 'backwards', easing: 'ease-out'});
+  });
+  adRing(row, at);
+  if (!ec || to.bottom < 0 || to.bottom > (dk ? dk.getBoundingClientRect().top : innerHeight)) return; // its place isn't in sight: no drop into nowhere, or onto the dock
+  var from = hero.getBoundingClientRect(), x0 = from.left + from.width / 2 - 21, y0 = from.bottom - 34, x1 = to.left + to.width / 2 - 21, y1 = to.top + to.height / 2 - 21;
+  var mv = function (f, s) { return 'translate(' + (x0 + (x1 - x0) * f) + 'px,' + (y0 + (y1 - y0) * f * f) + 'px) scale(' + s + ')'; };
+  ec.animate([{transform: 'scale(1.9)', opacity: 0}, {opacity: 0.6, offset: 0.55}, {transform: 'scale(1)', opacity: 0}], {duration: 360, delay: wait, easing: 'ease-in'});
+  // Outside #app, which is drawn anew meanwhile, and below a sheet. It falls,
+  // slow at first and ever less to the side; small, since it passes the heading,
+  // and fills its place as it lands.
+  g = document.createElement('i');
+  g.className = 'adg';
+  document.body.appendChild(g);
+  g.animate([{transform: mv(0, 0.3), opacity: 0}, {transform: mv(0.3, 0.42), opacity: 1}, {transform: mv(0.7, 0.45)}, {transform: mv(1, 1), opacity: 1}], {duration: 420, delay: wait + 280, fill: 'both', easing: 'ease-in'})
+    .onfinish = function () { document.body.removeChild(g); };
+}
+function adRing(row, wait) {
+  var rg = row.querySelector('.rg'); // none on a row whose device has left
+  if (rg) rg.animate([{transform: 'scale(1)', opacity: 0.6}, {transform: 'scale(1.45)', opacity: 0}], {duration: 560, delay: wait, easing: 'ease-out'});
+}
+// Known: the water clears, the drop takes the shape of a mark, and the mark is
+// drawn part by part, a plate with one rocker after the other, so that the
+// number of keys is seen. Then its pill.
+function adReveal(row, wait) {
+  var tile = row.querySelector('.tile'), svg = tile.querySelector('svg'), pill = row.querySelector('.pill'), o = {duration: 320, delay: wait, fill: 'backwards', easing: 'ease-out'}, c = svg ? svg.children : [], i, len;
+  tile.firstChild.animate([{opacity: 1}, {opacity: 0}], o);
+  tile.animate([{borderRadius: '50%'}, {borderRadius: '12px'}], o);
+  for (i = 0; i < c.length; i++) {
+    o = {duration: 260, delay: wait + 140 + 80 * i, fill: 'backwards', easing: 'ease-out'};
+    c[i].animate([{opacity: 0}, {opacity: 1}], o);
+    // An icon is a line: it is drawn from its beginning.
+    if (svg.getAttribute('fill') === 'none' && c[i].getTotalLength) {
+      len = c[i].getTotalLength();
+      o.duration = 480;
+      c[i].animate([{strokeDasharray: len, strokeDashoffset: len}, {strokeDasharray: len, strokeDashoffset: 0}], o);
+    }
+  }
+  if (pill) pill.animate([{opacity: 0, transform: 'scale(.85)'}, {opacity: 1, transform: 'none'}], {duration: 220, delay: wait + 400, fill: 'backwards', easing: 'ease-out'});
+}
 
 // ---- Bluetooth sensors ----------------------------------------------------------
 
@@ -549,10 +762,10 @@ function nearby() {
   // By steps, so that rows don't change places under a finger.
   var l = b.heard.slice().sort(function (x, y) { return x.encrypted - y.encrypted || step(x) - step(y) || (x.id < y.id ? -1 : 1); });
   // Heard or not, it says what it listens for: silence looks like a fault.
-  return (l.length ? hd(t('bl.near')) + '<div class="card t0">' + l.map(function (x) {
+  return (l.length ? hd(t('bl.near')) + '<div class="card t0" id="ad-b">' + l.map(function (x) {
     var has = function (k) { return x.values[k] != null; }, says = READINGS.filter(has).slice(0, 2).map(function (k) { return said(k, x.values[k]); }).join(t('sep'));
     var k = SCALES.test(x.model) || has('Weight') ? 'scale' : x.buttons ? 'remote' : has('LockState') ? 'lock' : has('Brushing') ? 'brush' : has('Active') ? 'other' : has('SoilMoisture') ? 'plant' : has('Contact') ? 'door' : has('Water') || has('Splash') ? 'water' : has('Fire') ? 'alarm' : has('Occupancy') ? 'motion' : has('Temperature') || has('Humidity') ? 'climate' : 'other';
-    return '<div class="r"><span class="tile dv">' + ic('d.' + k, 24) + '</span><span class="tx"><span class="t1 rd">' + esc(x.encrypted ? x.name || x.model : says || (x.buttons > 1 ? tn('keys', x.buttons) : t('kind.' + k))) + '</span><span class="t2">' +
+    return '<div class="r" data-k="' + esc(x.id) + '"><span class="tile dv">' + ic('d.' + k, 24) + '</span><span class="tx"><span class="t1 rd">' + esc(x.encrypted ? x.name || x.model : says || (x.buttons > 1 ? tn('keys', x.buttons) : t('kind.' + k))) + '</span><span class="t2">' +
       esc(x.encrypted ? t(x.key ? 'ky.enc' : 'bl.enc') : [x.name || x.model, t('bl.r' + step(x))].join(t('sep'))) + '</span></span>' +
       (x.encrypted ? (x.key ? '<button type="button" class="pill" data-a="nav" data-v="#keys">' + T('ky.get') + '</button>' : '') : '<button type="button" class="pill pri" data-a="btKeep" data-v="' + esc(x.id) + '"' + dis(S.busy.bt) + '>' + T('bl.keep') + '</button>') + '</div>';
   }).join('') + '</div><p class="note">' + T('bl.nearNote') + '</p>' : '') + (!btOn() ? '' : (l.length ? '' : hd(t('bl.name'))) + card((can('keys') ? kyRow() : '') + (can('around') ? arRow() : '') + lampRow(), l.length ? 'm16' : 't0') +
@@ -635,35 +848,76 @@ SHEETS.follow = function (sh) {
 
 // ---- Names ---------------------------------------------------------------------
 
-// The device's name and its keys' in one sheet. A key that is pressed
-// marks its field, so nobody has to guess which one is the second.
+// A device that has just come is asked for its name and then, on a second step,
+// for its keys': one thing at a time. The name is stored when the first step is
+// left, so closing half-way loses nothing. One that has a name has all of it in
+// one sheet. A key that is pressed marks its rocker and its field, so nobody
+// has to guess which one is the second. The keys are those it had when the
+// sheet opened: a field never appears while somebody types.
 A.names = function (ieee) {
   var d = D.by[ieee];
   if (!d) return;
+  var ks = keysOf(d);
   S.v.nm = d.name || '';
-  keysOf(d).forEach(function (e) { S.v['nk' + e.id] = e.name || ''; });
-  S.sheet = {k: 'names', dev: ieee, listen: 1, from: Date.now()};
+  ks.forEach(function (e) { S.v['nk' + e.id] = e.name || ''; });
+  S.sheet = {k: 'names', dev: ieee, keys: ks.map(function (e) { return e.id; }), anew: !d.name, step: 0, listen: 1, from: Date.now(), moved: 0};
   S.focusId = 'nm';
+  S.toast = ''; // "Saved", of the one before, would lie over the field
+  if (S.add) S.add.asked[ieee] = 1; // the page for adding offers each device once
 };
 SHEETS.names = function (sh) {
   var d = D.by[sh.dev];
-  if (!d) return '';
-  var ks = keysOf(d), many = ks.length > 1, hit = D.ev.filter(function (e) { return e.dev === d.ieee && e.at > sh.from; })[0];
-  var h = sheetHead(t('nmTitle'), many ? t('nmLead') : '') + '<form data-f="nmSave" class="col"><label class="lbl" for="nm">' + T('nmDev') + '</label>' + inp('nm', {cls: 'in', max: 32, bad: sh.err && !sh.ep});
-  if (many) {
-    ks.forEach(function (e, i) {
-      h += '<label class="lbl' + (hit && hit.ep === e.id ? ' hit' : '') + '" for="nk' + e.id + '">' + T('keyN', {n: i + 1}) + (hit && hit.ep === e.id ? '<b>' + T('nmHit') + '</b>' : '') + '</label>' + inp('nk' + e.id, {cls: 'in' + (hit && hit.ep === e.id ? ' hit' : ''), max: 32});
-    });
+  if (!d) { toast(t('goneItLead')); return ''; }
+  var k = kindOf(d), ks = sh.keys.map(function (id) { return epOf(d, id); }).filter(Boolean), many = ks.length > 1, acts = k !== 'remote';
+  var hit = D.ev.filter(function (e) { return e.dev === d.ieee && e.at > sh.from; })[0], press = many ? t('nmKeysL') + (acts ? t('nmKeysSw') : '') : '';
+  var h = sh.anew && many ? '<div class="stp shp"><div class="bar" aria-hidden="true"><i class="on"></i><i' + (sh.step ? ' class="on"' : '') + '></i></div><span>' + T('stepOf', {n: sh.step + 1, total: 2, name: tl('nmSteps')[sh.step]}) + '</span></div>' : '';
+  h += sheetHead(t(sh.step ? 'nmKeysT' : sh.anew ? 'adName' : 'adRename'), sh.step || !sh.anew ? press : '');
+  if (sh.anew && !sh.step) {
+    // Who it is about, as its row in the list: one that can be switched has its
+    // switch here, to see which of two lamps this is.
+    var one = ks.length === 1 && acts && takes(ks[0], 6);
+    h += '<div class="card idn"><div class="r">' + devMark(d) + '<span class="tx"><span class="t1 el">' + T('kind.' + k) + '</span><span class="t2">' + esc([d.model, many ? tn('keys', ks.length) : ''].filter(Boolean).join(t('sep'))) + '</span></span>' +
+      (one ? sw(val(d, ks[0].id, 'Power') === 1, 'key', d.ieee + '/' + ks[0].id, t('kind.' + k)) : '') + '</div></div>' + (one ? '<p class="note">' + T('nmTry') + '</p>' : '');
   }
-  return h + errLine(sh.err) + sheetBtns(t(S.busy.nm ? 'saving' : 'save'), null, {type: 'submit', off: S.busy.nm}) + '</form>';
+  h += '<form data-f="nmSave" class="col">';
+  if (!sh.step) h += '<label class="lbl" for="nm">' + T('nmName') + '</label>' + inp('nm', {cls: 'in', max: 32, bad: !!sh.err, ph: t(('nmPh.' + k) in BASE ? 'nmPh.' + k : 'nmPh.other')}) + errLine(sh.err);
+  if (many && (sh.step || !sh.anew)) {
+    // The plate as it hangs on the device's page: a rocker answers when its key is
+    // pressed on the wall, shows the name as it is typed, and switches.
+    h += '<div class="plate nmp n' + (acts ? Math.min(4, ks.length) : ks.length === 3 ? 3 : 2) + '">' + ks.map(function (e, i) {
+      var on = val(d, e.id, 'Power'), nm = (S.v['nk' + e.id] || '').trim() || t('keyN', {n: i + 1}), is = hit && hit.ep === e.id && S.now - hit.at < 4000 ? ' hit' : '';
+      return acts ? '<button type="button" role="switch" aria-checked="' + (on === 1) + '" class="rk' + is + '" data-a="key" data-v="' + d.ieee + '/' + e.id + '">' + litBar(d, e) + '<span class="nm">' + esc(nm) + '</span><span class="so">' + esc(onOff(d, on)) + '</span></button>' :
+        '<div class="rk still' + is + '"><i></i><span class="nm">' + esc(nm) + '</span></div>';
+    }).join('') + '</div>';
+    ks.forEach(function (e, i) {
+      var is = hit && hit.ep === e.id;
+      h += '<label class="lbl' + (is ? ' hit' : '') + '" for="nk' + e.id + '">' + T('keyN', {n: i + 1}) + (is ? '<b>' + T('nmHit') + '</b>' : '') + '</label>' + inp('nk' + e.id, {cls: 'in' + (is ? ' hit' : ''), max: 32});
+    });
+    if (sh.step) h += errLine(sh.err);
+  }
+  // On the second step the name is stored already: there is nothing to go back for, only this to leave out.
+  return h + '<div class="row2">' + btn(t(sh.step ? 'later' : 'cancel'), 'close', {cls: 'b2'}) + btn(t(S.busy.nm ? 'saving' : 'save'), null, {type: 'submit', off: S.busy.nm}) + '</div></form>';
 };
 A.nmSave = function () {
-  var sh = S.sheet, d = D.by[sh.dev], body = {name: (S.v.nm || '').trim(), eps: {}}, ks = keysOf(d);
-  if (ks.length > 1) ks.forEach(function (e) { body.eps[e.id] = (S.v['nk' + e.id] || '').trim(); });
+  var sh = S.sheet, more = sh.anew && sh.keys.length > 1 && !sh.step, body = {name: (S.v.nm || '').trim(), eps: {}};
+  // The second step's button stands where this one stood: a second tap isn't its answer.
+  if (Date.now() - sh.moved < 400) return;
+  if (!more && sh.keys.length > 1) sh.keys.forEach(function (id) { body.eps[id] = (S.v['nk' + id] || '').trim(); });
   S.busy.nm = true;
   api('PATCH', '/api/devices/' + sh.dev, body).then(function (r) {
     S.busy.nm = false;
-    if (r.ok) { S.sheet = null; toast(t('saved')); loadDevices().then(R); } else sh.err = errText(r);
+    if (!r.ok) {
+      sh.err = errText(r);
+      if (!sh.step) S.focusId = 'nm';
+    } else if (more && S.sheet === sh) {
+      sh.step = 1;
+      sh.moved = sh.from = Date.now();
+      sh.typed = false;
+    } else {
+      if (S.sheet === sh) S.sheet = null;
+      toast(t('saved'));
+    }
+    if (r.ok) loadDevices().then(function () { if (S.scr === 'add') adSync(); R(); });
     R();
   });
 };
