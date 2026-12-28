@@ -1291,7 +1291,10 @@ uint32_t nb_bridge_longest_ms(void)
 bool nb_bridge_idle(void)
 {
     lock();
-    const bool busy = zb_net_permit_left() || zb_net_map()->running || zb_net_held();
+    bool busy = zb_net_permit_left() || zb_net_map()->running || zb_net_held();
+#ifdef USE_DEVICE_UPDATES
+    busy = busy || zb_net_ota_busy(); // a restart would end it
+#endif
     unlock();
     return !busy;
 }
@@ -1903,13 +1906,13 @@ const char *nb_bridge_device_fw_check(const char *ieee)
     return why;
 }
 
-const char *nb_bridge_device_fw_begin(const char *ieee, uint8_t *image, size_t len)
+const char *nb_bridge_device_fw_begin(const char *ieee, const uint8_t *image, size_t len, void (*drop)(void *image))
 {
     lock();
     zb_dev_t *d = device(ieee);
-    const char *why = d ? zb_net_ota_begin(d, image, (uint32_t)len) : missing();
+    const char *why = d ? zb_net_ota_begin(d, image, (uint32_t)len, drop) : missing();
     if (!d) {
-        free(image);
+        drop((void *)(uintptr_t)image);
     } else if (!why) {
         ESP_LOGI(TAG, "new firmware for %s, %u bytes", d->name ? d->name : ieee, (unsigned)len);
     }

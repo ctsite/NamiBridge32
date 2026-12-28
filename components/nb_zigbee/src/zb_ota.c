@@ -42,7 +42,8 @@ static struct {
     bool has_hw, stop;
     uint32_t version;
     const char *why;
-    uint8_t *image;         // ours to free
+    const uint8_t *image;   // read where it is, and given back by drop()
+    void (*drop)(void *image);
     uint32_t len, to, at;   // its length and version, and how far the device is
     uint32_t since_ms, told_ms, heard_ms, sent_ms;
     bool wanted;            // a block, once it is time for it
@@ -79,7 +80,9 @@ static bool is_it(const zb_dev_t *d)
 
 static void end(phase_t phase, const char *why)
 {
-    free(o.image);
+    if (o.image) {
+        o.drop((void *)(uintptr_t)o.image);
+    }
     o.image = NULL;
     o.wanted = false;
     o.phase = phase;
@@ -164,15 +167,16 @@ const char *zb_net_ota_check(const zb_dev_t *d)
            : !is_it(d) || o.phase == P_ASK || o.phase == P_SILENT || !o.type ? "ask_first" : NULL;
 }
 
-const char *zb_net_ota_begin(zb_dev_t *d, uint8_t *image, uint32_t len)
+const char *zb_net_ota_begin(zb_dev_t *d, const uint8_t *image, uint32_t len, void (*drop)(void *image))
 {
     const char *why = zb_net_ota_check(d);
     why = why ? why : fits(d, image, len);
     if (why) {
-        free(image);
+        drop((void *)(uintptr_t)image);
         return why;
     }
     o.image = image;
+    o.drop = drop;
     o.len = le32(image + 52);
     o.to = le32(image + 14);
     o.at = 0;

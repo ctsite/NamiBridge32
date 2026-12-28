@@ -99,6 +99,13 @@ void nb_ota_upload_abort(void);
 
 bool nb_ota_busy(void);
 
+// Room for a file that is needed for a while, behind the running image in
+// flash. Written in order from 0 on, then read where it is until it is dropped.
+size_t nb_ota_spare(void);
+esp_err_t nb_ota_spare_write(size_t at, const void *data, size_t len);
+const void *nb_ota_spare_map(size_t size);
+void nb_ota_spare_drop(void *image);
+
 // Restarts into Tasmota's safeboot app, where the flash has one. NULL, or why not.
 const char *nb_ota_rescue(void);
 

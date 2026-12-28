@@ -38,7 +38,8 @@ Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://g
 - **Bluetooth**, on boards with room for it: sensors of Xiaomi, Qingping, BTHome, ATC and pvvx, and LampSmart Pro lamps.
 - **Yeelight lamps** on Wi-Fi, beside the Zigbee ones.
 - **Tuya devices**, the `TS0601` family included, by the definitions of zigbee-herdsman-converters. Tasmota's `.zb` files can be uploaded for others ([docs/drivers.md](docs/drivers.md)).
-- **MQTT** as Tasmota has it ([docs/mqtt.md](docs/mqtt.md)). The ZB-GW03 and the SLZB-MR5U announce their devices to Home Assistant from 0.11.0 on; the Bridge Pro has no room for that.
+- **New firmware for Zigbee devices**, from 0.12.0 on: when a device is read again, the page looks in Zigbee2MQTT's public list and asks before it installs anything.
+- **MQTT** as Tasmota has it ([docs/mqtt.md](docs/mqtt.md)). The devices show up in Home Assistant by themselves: on the ZB-GW03 and the SLZB-MR5U from 0.11.0 on, on the Bridge Pro from 0.12.0 on, where it is switched on among the MQTT settings.
 - **The web page** is in English and 繁體中文, and comes from the bridge.
 
 ## Installing

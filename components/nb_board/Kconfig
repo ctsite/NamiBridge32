@@ -108,14 +108,21 @@ menu "NamiBridge32 board"
         bool
         default y if !NB_BOARD_ZBGW03
 
-    # A Bridge Pro's one slot has no room for it.
     config NB_HA_DISCOVERY
         bool
+        default y
+
+    config NB_HA_DISCOVERY_ON
+        bool "Announce the devices to Home Assistant unless told otherwise"
+        depends on NB_HA_DISCOVERY
         default y if !NB_BOARD_ZBBPRO
+        help
+            What the switch among the MQTT settings is until somebody sets it.
+            Bridge Pros got it later than the others: one that is updated keeps
+            to what it sent before.
 
     config NB_DEVICE_UPDATES
         bool "Update the firmware of Zigbee devices over the air"
-        depends on !NB_BOARD_ZBGW03
         default y
         help
             USE_DEVICE_UPDATES. Somebody has a device read again and is asked

@@ -54,11 +54,11 @@ const char *nb_bridge_device_interview(const char *ieee);
 cJSON *nb_bridge_device_settings_json(const char *ieee);
 const char *nb_bridge_device_settings_ask(const char *ieee, bool anew); // anew: also what there is, whatever is known of its kind
 const char *nb_bridge_device_settings_set(const char *ieee, const cJSON *body);  // {"key","ep","value"}
-// New firmware for it (zb_net.h), USE_DEVICE_UPDATES. begin takes over the image.
+// New firmware for it (zb_net.h), USE_DEVICE_UPDATES. begin has the image given back by drop().
 cJSON *nb_bridge_device_fw_json(const char *ieee);
 const char *nb_bridge_device_fw_ask(const char *ieee);
 const char *nb_bridge_device_fw_check(const char *ieee);
-const char *nb_bridge_device_fw_begin(const char *ieee, uint8_t *image, size_t len);
+const char *nb_bridge_device_fw_begin(const char *ieee, const uint8_t *image, size_t len, void (*drop)(void *image));
 const char *nb_bridge_device_fw_stop(const char *ieee);
 void nb_bridge_device_fw_drop(void);                    // the bridge itself is updated
 const char *nb_bridge_device_command(const char *ieee, const cJSON *body);  // {"ep","cmd","v"} or {"ep","read":[…]}

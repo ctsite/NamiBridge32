@@ -33,7 +33,6 @@ TESTS = ("Coat rack spot", "Shed lamp")     # lamps that don't answer, for the p
 SOURCE = re.search(r'default "(https://[^"]+/release\.json)"', (ROOT / "components/nb_ota/Kconfig").read_text("utf8"))[1]
 WITHOUT = ("keys",                          # switched off in the releases, too
            "updates",                       # a demo has no device to update
-           "ha",                            # the Bridge Pro's hasn't it
            "usage")                         # a demo has nothing to report
 
 

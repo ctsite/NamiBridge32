@@ -1896,11 +1896,21 @@ static bool fw_is(const zb_dev_t *d, const char *state, const char *why)
     return same;
 }
 
+// Whoever gives an image away gets it back once, whatever becomes of it.
+static int images_out;
+
+static void image_back(void *p)
+{
+    images_out--;
+    free(p);
+}
+
 static const char *offer(zb_dev_t *d, uint16_t manuf, uint16_t type, uint32_t version, uint16_t fields, uint16_t hw)
 {
     uint32_t len;
     uint8_t *p = image(manuf, type, version, 3000, fields, hw, &len);
-    return zb_net_ota_begin(d, p, len + 16);
+    images_out++;
+    return zb_net_ota_begin(d, p, len + 16, image_back);
 }
 
 static void updating_devices(void)
@@ -1936,13 +1946,14 @@ static void updating_devices(void)
     CHECK(!strcmp(offer(d, 0x1286, 0x0201, 0x1006, 4, 4), "other_hardware"));
     uint32_t len;
     uint8_t *p = image(0x1286, 0x0201, 0x1006, 3000, 0, 0, &len);
-    CHECK(!strcmp(zb_net_ota_begin(d, p, len - 1), "not_ota_file")); // cut short
+    images_out += 3;
+    CHECK(!strcmp(zb_net_ota_begin(d, p, len - 1, image_back), "not_ota_file")); // cut short
     p = image(0x1286, 0x0201, 0x1006, 3000, 0, 0, &len);
     p[58]++; // a part longer than there is
-    CHECK(!strcmp(zb_net_ota_begin(d, p, len), "not_ota_file"));
+    CHECK(!strcmp(zb_net_ota_begin(d, p, len, image_back), "not_ota_file"));
     p = image(0x1286, 0x0201, 0x1006, 3000, 0, 0, &len);
     p[0]++;
-    CHECK(!strcmp(zb_net_ota_begin(d, p, len), "not_ota_file") && !zb_net_ota_busy());
+    CHECK(!strcmp(zb_net_ota_begin(d, p, len, image_back), "not_ota_file") && !zb_net_ota_busy() && !images_out);
 
     // Whole, in blocks, and not faster than the network likes it.
     a->fw.page = a->fw.twice = true;
@@ -2004,7 +2015,7 @@ static void updating_devices(void)
     run(3000);
     zb_net_remove(e);
     run(1000);
-    CHECK(!zb_net_ota_busy());
+    CHECK(!zb_net_ota_busy() && !images_out);
     // Whatever comes on that cluster does no harm.
     for (int i = 0; i < 9; i++) {
         char hex[40];

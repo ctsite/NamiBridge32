@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 import ha_entities
 import lamp_codec
-from bench import GUEST, HOST, NAMES, ApiError, Bench, ieee
+from bench import BUILD, GUEST, HOST, NAMES, ApiError, Bench, ieee
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
 from mi_cloud import Cloud
 from mini_broker import Broker
@@ -555,9 +555,23 @@ def settings(b, m):
     check(value(b, 0x1A03, "Power") == power, "the lock isn't its switch")
 
 
+def beside_nothing(was, now, file):
+    """The file waits behind the running image, and nothing of either slot has changed for it."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    from emulator import read_table
+    slots = [(offset, size) for _, kind, _, offset, size in read_table(now) if kind == 0]
+    at = now.find(file)
+    slot = [(o, n) for o, n in slots if o <= at and at + len(file) <= o + n]
+    check(at > 0 and at % 4096 == 0 and slot, "the file is in a slot", hex(at))
+    end = at + (len(file) + 4095) // 4096 * 4096
+    check(all(was[o:o + n][:max(0, at - o)] == now[o:o + n][:max(0, at - o)] and was[max(end, o):o + n] == now[max(end, o):o + n]
+              if (o, n) in slot else was[o:o + n] == now[o:o + n] for o, n in slots), "and nothing beside it has changed")
+    check(set(was[at:at + 65536]) == {0xFF}, "nor was anything there", was[at:at + 16].hex())
+
+
 def device_firmware(b):
     """A device fetches new firmware from the bridge, block by block."""
-    dev, body = "devices/" + ieee(0x1A09) + "/firmware", os.urandom(3000)
+    dev, body = "devices/" + ieee(0x1A09) + "/firmware", os.urandom(4300) # more than one sector of the flash
 
     def image(kind=0x0205, version=0x1006):
         part = struct.pack("<HI", 0, len(body)) + body
@@ -567,6 +581,7 @@ def device_firmware(b):
     d = b.devices()
     check(d[ieee(0x1A09)].get("firmware") and "firmware" not in d[ieee(0x1A02)], "one of them can fetch new firmware")
     check("device_updates" in b.api("GET", "info")["features"], "the page is told so")
+    was = b.flash.read_bytes()
     refused(b, "PUT", dev, image(), "ask_first")
     refused(b, "POST", "devices/" + ieee(0x1A02) + "/firmware", None, "not_supported")
     b.api("POST", dev)
@@ -576,9 +591,12 @@ def device_firmware(b):
     refused(b, "PUT", dev, image(version=0x1005), "not_newer_device")
     refused(b, "PUT", dev, image()[:-1], "not_ota_file")
     refused(b, "PUT", dev, b"", "bad_request")
+    refused(b, "PUT", dev, bytes(4 << 20), "too_large") # more than a slot of any board
     refused(b, "DELETE", dev, None, "not_running")
     b.api("PUT", dev, image())
     soon("it fetches it", lambda: state() == "sending", 10)
+    if not b.api("GET", "bridge")["psram"]:
+        beside_nothing(was, b.flash.read_bytes(), image())
     refused(b, "PUT", dev, image(), "busy")
     power = value(b, 0x1A06, "Power")
     b.ask("flip 1a06 1")
@@ -2755,21 +2773,35 @@ class HomeAssistant:
             n = self.at
 
 
+def free(b):
+    """Of the internal memory, now and at the lowest."""
+    d = b.api("GET", "bridge")
+    return d.get("internal_free", d["heap_free"]), d.get("internal_min", d["heap_min"])
+
+
 def ha(b):
     """Home Assistant finds the devices, sees how they are and switches them."""
     names(b)
-    check("ha" in b.api("GET", "info")["features"] and b.api("GET", "mqtt")["ha_discovery"] is True, "it can, and does unless told otherwise")
+    told = "CONFIG_NB_HA_DISCOVERY_ON=y" in (BUILD / "sdkconfig").read_text()
+    check("ha" in b.api("GET", "info")["features"] and b.api("GET", "mqtt")["ha_discovery"] is told, "it can, and does from the start or not, as it was built")
     refused(b, "PUT", "mqtt", {"ha_discovery": "yes"}, "bad_request")
     m = Broker()
     h = HomeAssistant(m)
     begin = time.monotonic()
     b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
     check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT connects")
+    if not told:
+        time.sleep(4)
+        check(not [t for _, t, _, _ in m.messages if t.startswith("homeassistant/")], "nothing of it goes out until somebody switches it on")
+        print("  free without it:", free(b), flush=True)
+        begin = time.monotonic()
+        b.api("PUT", "mqtt", {"ha_discovery": True})
     soon("the devices come", lambda: len(h.look().devices) >= 16, 20)
     h.quiet()
     took = time.monotonic() - begin - 1.2
     d = b.devices()
     of = lambda x: [e for e in h.home.entities.values() if e.device.endswith("_" + x)]
+    print("  free with it:", free(b), flush=True)
     print(f"  {len(h.home.devices)} devices and {len(h.home.entities)} entities in {took:.1f} s, the longest message {h.longest} bytes", flush=True)
     check(len(h.home.devices) == 16, "the bridge and every device but the repeater", list(h.home.devices))
     check(not of(ieee(0x1A05)), "which has nothing to say")

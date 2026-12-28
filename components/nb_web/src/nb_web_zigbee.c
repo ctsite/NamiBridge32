@@ -135,11 +135,12 @@ static esp_err_t permit(web_ctx_t *ctx)
 // devices/<ieee> and devices/<ieee>/<what>
 #ifdef USE_DEVICE_UPDATES
 
-#define DEVICE_FW_SPARE (60 * 1024)     // of internal memory, for everything else
 #define DEVICE_FW_SPARE_PS (384 * 1024) // of PSRAM: the devices, triggers and all answers are there
+#define DEVICE_FW_PART 4096             // of the image at a time, on its way into flash
 
-// The whole image is taken in first and kept in memory while the device
-// fetches it, which takes minutes. In flash there is no room for it.
+// The whole image is taken in first and kept while the device fetches it,
+// which takes minutes: in PSRAM, or without that in flash, behind the running
+// firmware.
 static const char *take_firmware(httpd_req_t *req, const char *ieee)
 {
     const size_t size = req->content_len;
@@ -150,15 +151,17 @@ static const char *take_firmware(httpd_req_t *req, const char *ieee)
     uint8_t *p = NULL;
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > size + DEVICE_FW_SPARE_PS) {
         p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    } else if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > size + DEVICE_FW_SPARE) {
-        p = malloc(size);
     }
-    if (!p) {
+    const bool flash = !p;
+    if (flash && size > nb_ota_spare()) {
         return "too_large";
+    }
+    if (flash && !(p = malloc(DEVICE_FW_PART))) {
+        return "memory";
     }
     int timeouts = 0;
     for (size_t have = 0; have < size;) {
-        int r = httpd_req_recv(req, (char *)p + have, size - have < 4096 ? size - have : 4096);
+        int r = httpd_req_recv(req, (char *)p + (flash ? 0 : have), size - have < DEVICE_FW_PART ? size - have : DEVICE_FW_PART);
         if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 5) {
             continue;
         }
@@ -167,9 +170,18 @@ static const char *take_firmware(httpd_req_t *req, const char *ieee)
             return "upload_failed";
         }
         timeouts = 0;
+        if (flash && nb_ota_spare_write(have, p, (size_t)r) != ESP_OK) {
+            free(p);
+            return "flash";
+        }
         have += (size_t)r;
     }
-    return nb_bridge_device_fw_begin(ieee, p, size);
+    if (flash) {
+        free(p);
+        const uint8_t *there = nb_ota_spare_map(size);
+        return there ? nb_bridge_device_fw_begin(ieee, there, size, nb_ota_spare_drop) : "flash";
+    }
+    return nb_bridge_device_fw_begin(ieee, p, size, free);
 }
 
 static esp_err_t device_firmware(web_ctx_t *ctx, const char *ieee)

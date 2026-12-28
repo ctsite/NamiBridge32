@@ -1516,6 +1516,8 @@
   "up.fT.bridge": "The bridge itself was being updated. The device keeps its firmware; try again later.",
   "up.f.unsure": "Not known whether it worked",
   "up.fT.unsure": "The device took the file but hasn’t told a new version since. Check that it works, then ask again.",
+  "up.e.too_large": "This file is too large for the bridge.",
+  "up.e.flash": "The bridge couldn’t store the file. The device wasn’t changed; try again.",
   "up.e.not_ota_file": "This isn’t firmware for a Zigbee device, or the file is incomplete.",
   "up.e.other_device": "This file is for another kind of device.",
   "up.e.other_hardware": "This file is for another hardware version of this device.",

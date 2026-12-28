@@ -102,7 +102,11 @@ static void load_cfg(cfg_t *c)
     strlcpy(c->pass, nb_json_str(d, "pass", ""), sizeof(c->pass));
     mqr_topic(nb_json_str(d, "topic", ""), nb_net_bridge_id(), c->topic, sizeof(c->topic));
     c->tele_s = (int)nb_json_num(d, "tele", 300);
+#if CONFIG_NB_HA_DISCOVERY_ON
     c->ha = nb_json_bool(d, "ha", true);
+#else
+    c->ha = nb_json_bool(d, "ha", false);
+#endif
     cJSON_Delete(d);
     if (c->tele_s < 10) {
         c->tele_s = 10;

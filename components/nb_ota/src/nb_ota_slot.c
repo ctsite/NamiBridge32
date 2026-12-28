@@ -20,9 +20,9 @@
 #include "nb_fs.h"
 #include "nb_settings.h"
 #include "psa/crypto.h"
+#include "esp_private/esp_flash_internal.h"
 #ifdef USE_TASMOTA
 #include "esp_private/cache_utils.h"
-#include "esp_private/esp_flash_internal.h"
 #include "esp_rom_md5.h"
 #include "rom/spi_flash.h"
 #include "soc/rtc_cntl_reg.h"
@@ -167,6 +167,64 @@ esp_err_t slot_write(const void *data, size_t len)
 #endif
     s.written += len;
     return err;
+}
+
+// ---- Behind the running image ---------------------------------------------------
+//
+// What the running image leaves free of its own slot belongs to nobody: the
+// bootloader reads no further than the image, and an update goes into the other
+// slot, or with one slot begins by ending whatever was here. So a file that is
+// needed for a while can be here, and the version before stays where it is.
+
+static esp_partition_mmap_handle_t s_mapped;
+
+static size_t spare_base(void)
+{
+    static size_t base;
+    base = base ? base : running_end(esp_ota_get_running_partition());
+    return base;
+}
+
+size_t nb_ota_spare(void)
+{
+    return esp_ota_get_running_partition()->size - spare_base();
+}
+
+// In order, from 0 on.
+esp_err_t nb_ota_spare_write(size_t at, const void *data, size_t len)
+{
+    static size_t erased;
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    const size_t base = spare_base(), end = up(at + len, SECTOR);
+    if (s_mapped || at + len > run->size - base) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    erased = at ? erased : 0;
+    esp_err_t err = ESP_OK;
+    // ESP-IDF refuses every write into the running slot, see slot_write().
+    esp_flash_set_dangerous_write_protection(esp_flash_default_chip, false);
+    if (end > erased) {
+        err = esp_partition_erase_range(run, base + erased, end - erased);
+        erased = end;
+    }
+    if (err == ESP_OK) {
+        err = esp_partition_write(run, base + at, data, len);
+    }
+    esp_flash_set_dangerous_write_protection(esp_flash_default_chip, true);
+    return err;
+}
+
+const void *nb_ota_spare_map(size_t size)
+{
+    const void *p = NULL;
+    return esp_partition_mmap(esp_ota_get_running_partition(), spare_base(), size, ESP_PARTITION_MMAP_DATA, &p, &s_mapped) == ESP_OK ? p : NULL;
+}
+
+void nb_ota_spare_drop(void *image)
+{
+    (void)image;
+    esp_partition_munmap(s_mapped);
+    s_mapped = 0;
 }
 
 // ---- An image without our signature ------------------------------------------------

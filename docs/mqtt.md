@@ -100,7 +100,7 @@ With MQTT on, the page has a second tab under *Logs* with the messages that came
 
 ## Home Assistant
 
-Since 0.11.0, on the ZB-GW03 and the SLZB-MR5U (feature `ha` in `GET info`, `CONFIG_NB_HA_DISCOVERY`). The Bridge Pro has no room for it. Home Assistant 2024.11 or newer finds the bridge and its devices by itself once both use the same MQTT server. It is on from the start; the switch is among the MQTT settings, `ha_discovery` in `PUT mqtt`. What this document says elsewhere is the same with it and without.
+Since 0.11.0 on the ZB-GW03 and the SLZB-MR5U, since 0.12.0 on the Bridge Pro as well (feature `ha` in `GET info`, `CONFIG_NB_HA_DISCOVERY`). Home Assistant 2024.11 or newer finds the bridge and its devices by itself once both use the same MQTT server. **On a Bridge Pro it is off until somebody switches it on, on the others on from the start** (`CONFIG_NB_HA_DISCOVERY_ON`); the switch is among the MQTT settings, `ha_discovery` in `PUT mqtt`. What this document says elsewhere is the same with it and without.
 
 | Topic | Retained | |
 |---|---|---|
@@ -134,7 +134,7 @@ It was tested against Home Assistant's documented rules for these messages (`tes
 - `TS0601` devices of makers the Bridge Pro knows (since 0.8.0) have names for their data points where Tasmota has `EF00/0101`, and an endpoint for each key ([drivers.md](drivers.md)). A `.zb` file brings the old names back. None of the old bridge's devices is changed by it but the blind, which keeps its names and gets `CurrentPositionLiftPercentage` beside them.
 - Lamps that were set to hang on a key of a wall switch (Bridge Pro, since 0.9.0, Bluetooth lamps since 0.9.2, [circuits.md](circuits.md)) are told with `"Power":0` when that key goes off, and a command that switches one on goes to the key first. Brightness and white of all of them also go by the key's name, in both directions: `ZbSend` with `Dimmer` or `CT` to the key, and `{"ZbReceived":{"Porch light":{…,"Dimmer":140,"Endpoint":2,…}}}` from it. Without such a setting nothing differs.
 - `ZbGroupSwitch` and `ZbBindTwoWaySwitch`, the console commands of two Berry scripts for Tasmota, don't exist. Triggers and links on the page took their place (`docs/triggers.md`).
-- The ZB-GW03 and the SLZB-MR5U announce their devices to Home Assistant ([below](#home-assistant)), on topics of its own. Tasmota announces nothing for Zigbee devices, nor does the Bridge Pro.
+- The devices are announced to Home Assistant ([above](#home-assistant)) where that is switched on, on topics of its own. Tasmota announces nothing for Zigbee devices.
 - `SeaPressure` and the `RGB` computed from lamp colours are left out.
 - `ZbStatus2` and `3` have no `Config`, `RGB` or `RGBb`; `ZbSend` has no `Config`, `ReadConfig`, `Report` or `Response`.
 - `"Occupancy":0` is made up after 90 s only for Lumi's motion sensors and Xiaomi's MUE4094RT, which never send it. Tasmota does it for all of them unless told otherwise with `ZbOccupancy`.

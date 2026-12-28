@@ -155,9 +155,10 @@ bool zb_net_ota_busy(void);             // one is on its way to a device
 const char *zb_net_ota_ask(zb_dev_t *d);
 // Before the file is taken in: NULL, or "ask_first", "busy", "offline".
 const char *zb_net_ota_check(const zb_dev_t *d);
-// Takes over the image (malloc) in any case. Also "not_ota_file", "other_device",
+// Reads the image where it is and gives it back by drop(), in any case and before
+// this returns when it says why not. Also "not_ota_file", "other_device",
 // "other_hardware", "not_newer_device".
-const char *zb_net_ota_begin(zb_dev_t *d, uint8_t *image, uint32_t len);
+const char *zb_net_ota_begin(zb_dev_t *d, const uint8_t *image, uint32_t len, void (*drop)(void *image));
 const char *zb_net_ota_stop(zb_dev_t *d);   // "not_running"
 void zb_net_ota_drop(void);                 // the bridge needs its memory, or restarts
 // {"state":"none"|"asking"|"known"|"silent"|"offered"|"sending"|"installing"|"done"|"failed",

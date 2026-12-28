@@ -102,7 +102,7 @@ Groups, by group              Groups, by device
 - **The bridge's name keeps its capitals**: it is an address too, but no lookup of one minds them, so nothing is made small behind somebody's back. The page moves to the new address only when more than the capitals has changed. The browser's tab says the product and that name, *NamiBridge32 - Hall*, and the ID in its place while nobody has given one. A bridge named like the product, in whatever capitals, is only *NamiBridge32* there. The sign-in asks for the password by that name.
 - **Gas and vibration** are readings like smoke and leaks since 0.8.0 (`CO`, `Movement`): in words, and offered to triggers before the sensor has ever told one.
 - **Built-in drivers** (Bridge Pro) are listed under the uploaded files by what the devices are, with model and maker below, since that is what a person looks for. They can't be removed; a file that says the same says that it can, and one that says something else that it counts.
-- **Home Assistant's discovery is the last switch of the MQTT form** (`ha.js`, not on the Bridge Pro) and waits for Save like the fields above it.
+- **Home Assistant's discovery is the last switch of the MQTT form** (`ha.js`; off from the start on a Bridge Pro) and waits for Save like the fields above it.
 - **Bridge** holds what is set once: name and network, MQTT, time, Zigbee and Bluetooth, drivers, firmware, logs, information.
 - **Name & Network is a page of its own, and Information only tells**: the bridge's name, its Wi-Fi and the password were at the top of a page more than two screens long. *Restart* is on the Bridge page now, *Erase All Settings* last on Information. The language has no row there, since its button is on every page.
 - **Firmware leads to the radio's firmware**, and a device that doesn't answer to its place on the map, right below the warning.
@@ -245,7 +245,7 @@ One row on the device's page, *Settings* (`tuya.js`, Bridge Pro): the light behi
 
 ## The firmware of a device
 
-Only in a build with `USE_DEVICE_UPDATES`, which the ZB-GW03's isn't. `updates.js`.
+Only in a build with `USE_DEVICE_UPDATES`, as the releases for all three boards are. `updates.js`.
 
 - **It goes along with *Ask It Again What It Can Do***, the last card on a device's page: first what the device can do, then what it runs, then the list below. Nothing is checked by itself, and the line under the row says beforehand what else the tap does and whom it asks.
 - **A new version is asked about at once**, with the question described below. *Cancel* leaves *Update to…* in the same card. Without one the line says *No new firmware* and why: the device has the newest, the list has none for its kind, or none that can follow what it runs. A device that can't be updated, one that doesn't answer and GitHub out of reach have their own words.
@@ -260,6 +260,7 @@ Only in a build with `USE_DEVICE_UPDATES`, which the ZB-GW03's isn't. `updates.j
 - The page asks what the device runs, then for that or for a file. File, device, hardware and version are checked before the question, which says from what to what, about how long, and that there is no way back.
 - While it is sent there are a bar and the minutes left, and it may be left alone or stopped. While the device installs there is nothing to press.
 - Every end has its own sentence, and each says how the device is now.
+- **Without PSRAM the file waits in flash**, in what the running firmware leaves free of its own slot (`nb_ota_spare()`), so the bridge's version before stays where it is. On a ZB-GW03 that is some 570 KB, enough for 92 % of the files on the list at the end of 2026. A larger one is refused before anything is written.
 
 ## The bridge's own firmware
 

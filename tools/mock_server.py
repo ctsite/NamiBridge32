@@ -80,7 +80,7 @@ SCENARIOS = {
     "sessions": (["drop", "keep"], "whether a restart ends login sessions"),
     "keys": (["off", "on"], "a zbbpro built with USE_BLUETOOTH_KEYS: encrypted Xiaomi sensors"),
     "lamp": (["none", "on", "gone", "blocked"], "a Yeelight lamp among the devices; one that doesn't answer; a router that keeps the search from the lamps"),
-    "updates": (["on", "off"], "a zbbpro built without USE_DEVICE_UPDATES: no new firmware for Zigbee devices"),
+    "updates": (["on", "off"], "off: a build without USE_DEVICE_UPDATES, no new firmware for Zigbee devices"),
     "board": (["cable", "zbgw03", "zbbpro", "mr5u"], "which board's features and radio it has; cable: a ZB-GW03 with Bluetooth, one of each"),
     "bluetooth": (["yes", "no"], "no: a zbbpro built without it"),
     "home": (["usual", "large"], "19 devices, or 55 with every kind of reading"),
@@ -177,7 +177,7 @@ class Bridge:
             self.net_ssid = "Home Network"
             self.joined_at = now() - (3600 if normal else 60)
         self.mqtt = {"enabled": normal, "host": "192.0.2.10", "port": 1883, "user": "mock", "password_set": True,
-                     "topic": None, "telemetry_s": 300, "ha_discovery": True,
+                     "topic": None, "telemetry_s": 300, "ha_discovery": self.sc["board"] != "zbbpro",
                      "state": "connected" if normal else "off", "error": None}
         self.ipv4 = {"mode": "dhcp", "ip": "", "netmask": "", "gateway": "", "dns": ""}
         self.tz = {"auto": True, "name": "", "rule": "", "offset_min": 480}
@@ -281,10 +281,10 @@ class Bridge:
             **({"usage": usage} if usage else {}), **({"finishing": True} if self.installing() else {}),
             "product": "NamiBridge32", "version": self.version, "bridge_id": BRIDGE_ID, "hostname": self.hostname,
             "mode": self.mode, "admin": self.admin, "session": session, "via": via, "lang": self.lang,
-            "features": [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha"],
+            "features": [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp", "ha"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha"],
                                      "zbgw03": ["ethernet", "repeater", "tasmota", "ezsp", "ha"],
                                      "cable": ["ethernet", "bluetooth", "lamps", "repeater", "tasmota", "ezsp"]}[self.sc["board"]]
-                         + (["keys"] * (self.sc["keys"] == "on") + ["device_updates"] * (self.sc["updates"] == "on")) * (self.sc["board"] in WHOLE)
+                         + ["keys"] * (self.sc["keys"] == "on" and self.sc["board"] in WHOLE) + ["device_updates"] * (self.sc["updates"] == "on")
                          if self.sc["bluetooth"] == "yes" or x not in ("bluetooth", "lamps", "around")],
         }
 
@@ -994,7 +994,7 @@ class Handler(BaseHTTPRequestHandler):
                 "password": {"set": m["password_set"]}, "topic": self.b.topic(), "topic_default": TOPIC_DEFAULT,
                 "telemetry_s": m["telemetry_s"], "unsent": 0, "queued_max": 1290, "free_min": 58312,
                 "state": m["state"] if m["enabled"] else "off", "error": m["error"] if m["enabled"] else None,
-                **({"ha_discovery": m["ha_discovery"]} if self.b.sc["board"] in ("zbgw03", "mr5u") else {})}
+                **({"ha_discovery": m["ha_discovery"]} if self.b.sc["board"] != "cable" else {})}
 
     def get_mqtt(self, query):
         self.send(200, self.mqtt_view())
@@ -1308,13 +1308,13 @@ def main():
     bridge = Bridge(sc, args.port)
     server = Server((args.bind, args.port), bridge, args.verbose)
     server.home = Home(args.home, args.still, sc["board"], sc["home"] == "large", sc["keys"] == "on", sc["groups"])
-    server.home.with_updates = sc["updates"] == "on" and sc["board"] in WHOLE
+    server.home.with_updates = sc["updates"] == "on"
     server.home.with_bluetooth = sc["board"] != "zbgw03" and sc["bluetooth"] == "yes"
     server.home.circuits(sc["circuits"])
     server.home.lamps_answer = sc["lamp"] != "blocked"
     if sc["lamp"] in ("on", "gone"):
         server.home.lamp_on_lan("00021A2B3C4D5E6F", "Desk lamp", "desklamp", "192.168.1.31", failed=sc["lamp"] == "gone")
-    PAGE[:] = (["--without", "ha"] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "tuya", "--without", "yeelight", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"]) + (["--without", "usage"] if sc["usage"] == "none" else [])
+    PAGE[:] = ([] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "tuya", "--without", "yeelight", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"]) + (["--without", "usage"] if sc["usage"] == "none" else [])
     server.rebuild_if_changed()
     threading.Thread(target=bridge.ticker, daemon=True).start()
     sys.stdout.reconfigure(line_buffering=True)
