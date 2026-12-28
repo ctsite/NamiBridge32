@@ -77,9 +77,9 @@ function upAlong(v) {
 function upPart(d) {
   var u = UP.dev === d.ieee ? UP : {}, c = u.chk || {}, st = u.st, runs = upLoads() || upRuns(st);
   var line = u.go ? t(d.asleep || d.sleepy && u.go === 'up.asking' ? 'up.wake' : u.go) : c.hit ? t('fwAvail', {v: upVer(c.hit.fileVersion)}) : c.err && !c.say ? c.err :
-    c.say ? UP_NO[c.say] ? t('up.no', {why: t(c.say)}) : t(c.say) : st && st.state === 'failed' ? t('up.f.' + st.why) : t(st && st.state === 'done' ? 'up.done' : 'up.also');
+    c.say ? UP_NO[c.say] ? t('up.no', {why: t(c.say)}) : t(c.say, c.args) : st && st.state === 'failed' ? t('up.f.' + st.why) : t(st && st.state === 'done' ? 'up.done' : 'up.also');
   return (runs ? navRow(t('up.run'), st && st.size ? t('u.pct', {n: Math.min(99, Math.floor(st.sent * 100 / st.size))}) : ' ', '#devfw/' + d.ieee) : '') +
-    '<button type="button" class="r lnk" data-a="dvAsk" data-v="' + d.ieee + '"' + (u.go || runs ? ' disabled' : '') + '><span class="tx">' + T('dvAsk') + '<span class="t2" role="status">' +
+    '<button type="button" class="r lnk" data-a="dvAsk" data-v="' + d.ieee + '"' + (u.go || runs ? ' disabled' : '') + '><span class="tx">' + T('dvAsk') + '<span class="t2' + (c.args ? ' warn' : '') + '" role="status">' +
     esc(line) + '</span></span>' + (u.go ? spin(20) : '') + '</button>' + (c.hit && !runs ? link(t('up.new', {v: upVer(c.hit.fileVersion)}), 'upNew') : '');
 }
 var UP_NO = {'up.cNewest': 1, 'up.cNone': 1, 'up.cNot': 1};
@@ -112,6 +112,10 @@ function upList() {
     return l;
   });
 }
+// The bridge keeps the whole file while the device fetches it. One it has no
+// room for is never offered, and it says so with both sizes.
+function upBig(size, st) { return st.room != null && size > st.room; }
+function upSizes(size, st, v) { return {v: upVer(v), n: Math.ceil(size / 1024), room: Math.floor(st.room / 1024)}; }
 // What the list has for this device, by the rules Zigbee2MQTT goes by. say: why
 // there is nothing.
 function upFind(list, st, d) {
@@ -121,8 +125,10 @@ function upFind(list, st, d) {
       (!x.modelId || x.modelId === d.model) && (!x.manufacturerName || x.manufacturerName.indexOf(d.manuf) >= 0) && ok(st.hw, x.hardwareVersionMin, x.hardwareVersionMax);
   });
   var newer = mine.filter(function (x) { return x.fileVersion > st.version; });
-  var fit = newer.filter(function (x) { return ok(st.version, x.minFileVersion, x.maxFileVersion); });
-  if (fit.length) return {hit: fit.sort(function (a, b) { return b.fileVersion - a.fileVersion; })[0]};
+  var fit = newer.filter(function (x) { return ok(st.version, x.minFileVersion, x.maxFileVersion); }).sort(function (a, b) { return b.fileVersion - a.fileVersion; });
+  var hit = fit.filter(function (x) { return !upBig(x.fileSize, st); })[0];
+  if (hit) return {hit: hit};
+  if (fit.length) return {say: 'up.cBig', args: upSizes(fit[0].fileSize, st, fit[0].fileVersion)};
   return {say: newer.length ? 'up.cNot' : mine.length ? 'up.cNewest' : 'up.cNone'};
 }
 A.upCheck = function () {
@@ -197,6 +203,7 @@ A.upPick = function () {
       if (!x || x.at + x.size > f.size) UP.err = t('up.e.not_ota_file');
       else if (x.manuf !== st.manuf || x.type !== st.type) UP.err = t('up.e.other_device');
       else if (x.version <= st.version) UP.err = t('up.e.not_newer_device');
+      else if (upBig(x.size, st)) UP.err = t('up.big', upSizes(x.size, st, x.version));
       else upAskGo(f.slice(x.at, x.at + x.size), x.version, x.size, 'upGo');
       R();
     };
@@ -248,7 +255,7 @@ V.devfw = function () {
   if (st.state === 'silent') return h + bad(t('up.silent'), t(d.sleepy ? 'up.wake' : 'up.silentT')) + btn(t('up.again'), 'upAsk', {cls: 'mt'});
   if (st.state === 'failed') return h + now() + bad(t('up.f.' + st.why), t('up.fT.' + st.why)) + btn(t('up.again'), 'upAsk', {cls: 'mt'});
   var c = UP.chk || {}, x = c.hit;
-  return h + now() + (UP.err ? UP.none ? bad(UP.err, UP.none === true ? '' : UP.none) : bad(t('up.noFile'), UP.err) : c.bad ? bad(t('up.cBad'), t('up.cBadT')) :
+  return h + now() + (UP.err ? UP.none ? bad(UP.err, UP.none === true ? '' : UP.none) : bad(t('up.noFile'), UP.err) : c.bad ? bad(t('up.cBad'), t('up.cBadT')) : c.args ? bad(t('up.cBigT'), t(c.say, c.args)) :
     c.say === 'up.cNewest' ? '<div class="alert g" role="status">' + ic('tick', 20) + '<span>' + T(c.say) + '</span></div>' : c.say ? '<div class="box" role="status">' + T(c.say) + '</div>' : '') +
     (x ? '<div class="pc"><div class="t1">' + T('fwAvail', {v: upVer(x.fileVersion)}) + '</div>' + btn(t('up.new', {v: upVer(x.fileVersion)}), 'upNew', {cls: 'sm mt'}) + '</div>' : '') +
     '<div class="ac">' + (x ? '' : btn(t(c.busy ? 'fwChecking' : 'fwCheck'), 'upCheck', {cls: 'sm', off: c.busy})) + btn(t('up.pick'), 'upPick', {cls: 'sm b2', off: c.busy}) + '</div>' +

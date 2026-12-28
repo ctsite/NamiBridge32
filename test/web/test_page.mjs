@@ -965,6 +965,12 @@ const updates = async (p, m, lang, pre) => {
   await pic('newest');
   list.push(entry(0x2000, {minFileVersion: 0x1006}));
   await check(w('不能從裝置目前的版本', 'not one that can follow'));
+  // One the bridge has no room for isn't offered: it says so, with both sizes.
+  list.push(entry(0x1012, {fileSize: 832000}));
+  await check(w('有新版韌體 0x00001012，但檔案有 813 KB，超過這台橋接器能存放的 195 KB', 'new version, 0x00001012, but its file has 813 KB and this bridge can hold 195 KB'));
+  ok(!await p.run(`!!document.querySelector('[data-a=upNew],.sheet')`) && await p.run(`document.querySelector('.alert[role=alert]').innerText`).then(x => x.includes(w('放不下這個新版', 'too large for this bridge'))), 'and there is nothing to tap');
+  await pic('large');
+  // A smaller one before it is offered instead.
   list.push(entry(0x1008), entry(0x1010, {modelId: model, manufacturerName: ['nobody', maker], minFileVersion: 0x1005, maxFileVersion: 0x1007}));
   await check(w('有新版 0x00001010', 'Version 0x00001010 is available'));
   ok(!await p.run(`!!document.querySelector('[data-a=upCheck]')`), 'the button is for updating now');
@@ -992,11 +998,25 @@ const updates = async (p, m, lang, pre) => {
   }
   ok(!await p.run(`!!document.querySelector('.sheet')`), 'and not asked about');
   await pic('wrong');
-  // The bridge itself can't take it.
+  // Larger than the bridge can hold: turned away with both sizes, and when there
+  // is less room than it said a moment ago, by the bridge.
+  await act('upPick');
+  await pick(0x1010, 513, 0x1E, 250000);
+  await has(w('檔案有 245 KB，超過這台橋接器能存放的 195 KB', 'has 245 KB, and this bridge can hold 195 KB'), 'how large it is, and how large it may be');
+  ok(!await p.run(`!!document.querySelector('.sheet')`), 'and it is not asked about');
+  await pic('large-file');
+  await m.poke({fw_room: 200000, told: 300000});
+  await p.open(m.base + '/?again' + lang + '#devfw/' + HALL);
+  await p.run(`HTMLInputElement.prototype.click=function(){}`);
+  await has('0x00001005');
   await act('upPick');
   await pick(0x1010, 513, 0x1E, 250000);
   await act('upGo');
   await has(w('檔案太大', 'file is too large'), 'the bridge says why not');
+  await m.poke({fw_room: 200000});
+  await p.open(m.base + '/?once' + lang + '#devfw/' + HALL);
+  await p.run(`HTMLInputElement.prototype.click=function(){}`);
+  await has('0x00001005');
   ok(/0x00001005/.test(await text()), 'and another file can be picked');
   await act('upPick');
   await pick(0x1010);
@@ -1081,6 +1101,13 @@ const along = async (p, m, lang, pre) => {
   ok(!await p.run(`!!document.querySelector('.sheet')`), 'nothing to ask then');
   await see();
   await pic('none');
+  // Too large for the bridge: said where one tapped, and nothing is offered.
+  list = [{...entry(0x1012), fileSize: 832000}];
+  await again(w('檔案有 813 KB，超過這台橋接器能存放的 195 KB', 'has 813 KB and this bridge can hold 195 KB'));
+  await sleep(500);
+  ok(!await p.run(`!!document.querySelector('.sheet,[data-a=upNew]')`) && !asked.some(u => u.endsWith('.ota')), 'a file it has no room for is neither offered nor fetched');
+  await see();
+  await pic('large');
   // Whoever left isn't asked anything.
   list = [entry(0x1010)];
   await p.run('Date.now=(o=>()=>o()+660000)(Date.now)');

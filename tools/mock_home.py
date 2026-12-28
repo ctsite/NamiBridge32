@@ -149,6 +149,7 @@ class Home:
         self.changed, self.presses = {}, []
         self.with_bluetooth = board != "zbgw03"
         self.with_updates, self.fw, self.fw_runs = False, {}, {}    # USE_DEVICE_UPDATES, and the one under way
+        self.fw_room, self.fw_told = 200000, None   # the largest file
         self.own, self.asked = {}, {}   # what Tuya's devices can set, and who was asked last
         self.kinds = set()              # of which that is known (nb_kinds.c)
         self.full = self.rev
@@ -420,6 +421,9 @@ class Home:
                 x = self.devices[d["lock"]]
                 x["key"] = "wrong"
                 return self.touch(x)
+            if "fw_room" in d:  # what it can hold, and what it said beforehand
+                self.fw_room, self.fw_told = d["fw_room"], d.get("told")
+                return
             if "quiet" in d:
                 self.nearby.clear()
                 return
@@ -735,7 +739,7 @@ class Home:
                 return "ask_first"
             if body[:4] != b"\x1e\xf1\xee\x0b":
                 return "not_ota_file"
-            if len(body) > 200000:
+            if len(body) > self.fw_room:
                 return "too_large"
             u.update(state="offered", at=now, to=int.from_bytes(body[14:18], "little"), size=len(body), sent=0)
             return None
@@ -745,7 +749,7 @@ class Home:
             u.update(state="failed", why="stopped")
             return None
         if not mine:
-            return {"state": "none", "busy": going}
+            return {"state": "none", "busy": going, "room": self.fw_room}
         t = now - u["at"]
         if u["state"] == "asking" and t > 1:
             u["state"] = "silent" if x["name"] == "Garage switch" else "known"
@@ -758,7 +762,7 @@ class Home:
         elif u["state"] == "installing" and t > 2:
             self.fw_runs[x["ieee"]] = u["to"]
             u.update(state="done", version=u["to"])
-        o = {k: u[k] for k in ("state", "version", "to", "why") if k in u}
+        o = {"room": self.fw_told or self.fw_room, **{k: u[k] for k in ("state", "version", "to", "why") if k in u}}
         if u["state"] not in ("asking", "silent"):
             o.update(manuf=4742, type=513)
         else:

@@ -140,7 +140,16 @@ static esp_err_t permit(web_ctx_t *ctx)
 
 // The whole image is taken in first and kept while the device fetches it,
 // which takes minutes: in PSRAM, or without that in flash, behind the running
-// firmware.
+// firmware. What there is room for is told beforehand, so that nobody is
+// offered a file that can't be taken.
+static size_t device_fw_room(void)
+{
+    const size_t all = heap_caps_get_free_size(MALLOC_CAP_SPIRAM), one = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    const size_t ram = all <= DEVICE_FW_SPARE_PS ? 0 : one < all - DEVICE_FW_SPARE_PS ? one : all - DEVICE_FW_SPARE_PS;
+    const size_t flash = nb_ota_spare();
+    return ram > flash ? ram : flash;
+}
+
 static const char *take_firmware(httpd_req_t *req, const char *ieee)
 {
     const size_t size = req->content_len;
@@ -189,6 +198,9 @@ static esp_err_t device_firmware(web_ctx_t *ctx, const char *ieee)
     const int m = ctx->req->method;
     if (m == HTTP_GET) {
         cJSON *o = nb_bridge_device_fw_json(ieee);
+        if (o) {
+            cJSON_AddNumberToObject(o, "room", (double)device_fw_room());
+        }
         return o ? web_json(ctx->req, 200, o) : answer(ctx, "no_device");
     }
     return answer(ctx, m == HTTP_POST     ? nb_bridge_device_fw_ask(ieee)

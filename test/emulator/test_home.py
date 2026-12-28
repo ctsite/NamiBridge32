@@ -615,6 +615,16 @@ def device_firmware(b):
     got = b.ask("fw 1A09").split()
     check(got[:3] == [str(0x1006), str(len(image())), str(total)], "byte for byte", got)
     check(b.api("GET", dev)["version"] == 0x1006, "and says so")
+    # Last, since a file as large as it says fills all of that space.
+    room = b.api("GET", dev)["room"]
+    check(room > 300 << 10, "it says how large a file may be", room)
+    if not b.api("GET", "bridge")["psram"]: # there it changes all the while
+        soon("the device has been read again after it", lambda: b.devices()[ieee(0x1A09)].get("firmware"), 30)
+        b.api("POST", dev)
+        soon("asked for the last time", lambda: state() == "known", 10)
+        refused(b, "PUT", dev, bytes(room + 1), "too_large")
+        refused(b, "PUT", dev, bytes(room), "not_ota_file")
+        check(b.api("GET", dev)["room"] == room, "and there is as much room after it")
 
 
 def drivers(b):

@@ -260,7 +260,7 @@ Only in a build with `USE_DEVICE_UPDATES`, as the releases for all three boards 
 - The page asks what the device runs, then for that or for a file. File, device, hardware and version are checked before the question, which says from what to what, about how long, and that there is no way back.
 - While it is sent there are a bar and the minutes left, and it may be left alone or stopped. While the device installs there is nothing to press.
 - Every end has its own sentence, and each says how the device is now.
-- **Without PSRAM the file waits in flash**, in what the running firmware leaves free of its own slot (`nb_ota_spare()`), so the bridge's version before stays where it is. On a ZB-GW03 that is some 570 KB, enough for 92 % of the files on the list at the end of 2026. A larger one is refused before anything is written.
+- **Without PSRAM the file waits in flash**, in what the running firmware leaves free of its own slot (`nb_ota_spare()`), so the bridge's version before stays where it is. On a ZB-GW03 that is some 570 KB, enough for 92 % of the files on the list at the end of 2026. The bridge says how much it is (`room`), so a version it has no room for is never offered: the page names both sizes and that the device goes on working. A smaller one before it is offered instead. A file somebody picks is turned away in the same way, before it is sent.
 
 ## The bridge's own firmware
 
