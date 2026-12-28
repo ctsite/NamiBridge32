@@ -150,7 +150,7 @@
   <div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth.</p></div>
 <div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. Not on the <span class="nb">ZB-GW03</span>.</p></div>
 <div><h3>Tuya</h3><p>The TS0601 family too, by the definitions of <span class="nb">zigbee-herdsman-converters</span>, except on the <span class="nb">ZB-GW03</span>. For anything missing, upload a driver file.</p></div>
-<div><h3>MQTT</h3><p>Every reading goes out as JSON, and every device takes commands. There is no Home Assistant discovery.</p></div>
+<div><h3>MQTT</h3><p>Every reading goes out as JSON, and every device takes commands. The <span class="nb">ZB-GW03</span> and the <span class="nb">SLZB-MR5U</span> also show up in Home Assistant by themselves.</p></div>
   </div>
 </section>
 
@@ -158,7 +158,7 @@
   <h2 id="installing-h">Two ways to install it</h2>
   <p>Choose your board on the install page, and it leads you through step by step.</p>
   <div class="grid">
-  <div><h3>The bridge runs Tasmota</h3><p>Update it over your network. The case stays closed, and the bridge stays on your <span class="nb">Wi-Fi</span>.</p></div>
+  <div><h3>The bridge runs Tasmota</h3><p>Update it over your network. The case stays closed, and the bridge stays on your <span class="nb">Wi-Fi</span>. Save a backup first: installing removes Tasmota, and the backup is the way back.</p></div>
 <div><h3>It runs anything else</h3><p>Connect it to a computer and flash it on the install page, in Chrome or Edge. The page saves the firmware that was there first, so that it can go back on later.</p></div>
   </div>
   <p class="act"><a class="btn" href="install/">Open the install page</a><a class="btn quiet" href="https://github.com/ctsite/NamiBridge32/blob/main/docs/import.md">Read all the steps</a></p>

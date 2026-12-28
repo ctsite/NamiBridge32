@@ -73,13 +73,13 @@
       ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth."],
       ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. Not on the ZB-GW03."],
       ["Tuya", "The TS0601 family too, by the definitions of zigbee-herdsman-converters, except on the ZB-GW03. For anything missing, upload a driver file."],
-      ["MQTT", "Every reading goes out as JSON, and every device takes commands. There is no Home Assistant discovery."]
+      ["MQTT", "Every reading goes out as JSON, and every device takes commands. The ZB-GW03 and the SLZB-MR5U also show up in Home Assistant by themselves."]
     ],
 
     "inst_h2": "Two ways to install it",
     "inst_p": "Choose your board on the install page, and it leads you through step by step.",
     "ways": [
-      ["The bridge runs Tasmota", "Update it over your network. The case stays closed, and the bridge stays on your Wi-Fi."],
+      ["The bridge runs Tasmota", "Update it over your network. The case stays closed, and the bridge stays on your Wi-Fi. Save a backup first: installing removes Tasmota, and the backup is the way back."],
       ["It runs anything else", "Connect it to a computer and flash it on the install page, in Chrome or Edge. The page saves the firmware that was there first, so that it can go back on later."]
     ],
     "cta_page": "Open the install page",
@@ -274,13 +274,13 @@
       ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。"],
       ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。ZB-GW03 不支援。"],
       ["塗鴉", "TS0601 系列也可以，依照 zigbee-herdsman-converters 的定義（ZB-GW03 除外）。缺少的裝置可以自己上傳驅動檔。"],
-      ["MQTT", "每個讀數都以 JSON 送出，每個裝置都能用指令控制。不支援 Home Assistant 自動探索。"]
+      ["MQTT", "每個讀數都以 JSON 送出，每個裝置都能用指令控制。ZB-GW03 和 SLZB-MR5U 還支援 Home Assistant 自動探索。"]
     ],
 
     "inst_h2": "兩種安裝方式",
     "inst_p": "在安裝頁選好硬體，照著畫面一步一步做就行。",
     "ways": [
-      ["正在跑 Tasmota 韌體", "直接線上更新，不用拆外殼，Wi-Fi 設定也會保留。"],
+      ["正在跑 Tasmota 韌體", "直接線上更新，不用拆外殼，Wi-Fi 設定也會保留。請先備份：安裝會移除 Tasmota，以後要靠備份換回去。"],
       ["其他韌體", "接上電腦，在安裝頁用 Chrome 或 Edge 燒錄。燒錄前會先存下原本的韌體，日後可以裝回去。"]
     ],
     "cta_page": "打開安裝頁",
