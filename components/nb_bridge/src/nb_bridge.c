@@ -611,7 +611,8 @@ static bool load_list(const char *path, bool zigbee, bool ble)
 #ifdef USE_HA_DISCOVERY
     // Values are stored before a restart that was meant, and else once an hour.
     const char *why = nb_sys_recorded_restart_reason();
-    const bool saved = *why && strcmp(why, "zigbee_silent") && strcmp(why, "rollback") && strcmp(why, "wifi_needed");
+    const bool saved = *why && strcmp(why, "zigbee_silent") && strcmp(why, "rollback") && strcmp(why, "wifi_needed") &&
+                       strcmp(why, "no_network");
 #endif
     while (line && fgets(line, LINE_BYTES, f)) {
         cJSON *o = cJSON_Parse(line);

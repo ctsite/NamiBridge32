@@ -657,7 +657,7 @@ def gives_way(work, tasmota, nvs, port):
             image[0x10000:0x10000 + len(rescue)] = rescue
         flash.write_bytes(image)
         subprocess_start(b)
-        b.until(lambda: "Self-test failed: no network" in b.console(), 70, "the end of the wait")
+        b.until(lambda: "Self-test failed: no network" in b.console(), 110, "the end of the wait")
         check(True, "it gives up")
         if tasmota:
             runs_tasmota(b, "Tasmota's rescue system runs")
@@ -696,8 +696,8 @@ def no_network(work, tasmota):
             image[0x10000:0x10000 + len(rescue)] = rescue
         flash.write_bytes(image)
         subprocess_start(b)
-        b.until(lambda: "Self-test failed: no network" in b.console(), 70, "the end of the wait")
-        check(True, "it gives up")
+        b.until(lambda: "Self-test failed: no network" in b.console(), 110, "the end of the wait")
+        check(b.console().count("starting once more") == 1, "it gives up, after a second start", b.console()[-1500:])
         if tasmota:
             runs_tasmota(b, "Tasmota's rescue system runs, right after Tasmota")
         b.stop_qemu()

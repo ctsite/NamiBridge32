@@ -29,7 +29,8 @@ static nb_start_cause_t cause_of(const char *reason)
         {"power_on", NB_START_POWER},     {"reset_button", NB_START_POWER},
         {"restart", NB_START_PLANNED},    {"update", NB_START_PLANNED},
         {"move", NB_START_PLANNED},       {"wifi_needed", NB_START_PLANNED},
-        {"rollback", NB_START_ROLLBACK},  {"brownout", NB_START_LOW_VOLTAGE},
+        {"no_network", NB_START_PLANNED}, {"rollback", NB_START_ROLLBACK},
+        {"brownout", NB_START_LOW_VOLTAGE},
         {"crash", NB_START_CRASH},        {"watchdog", NB_START_WATCHDOG},
         {"zigbee_silent", NB_START_ZIGBEE},
     };

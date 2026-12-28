@@ -46,6 +46,8 @@ typedef struct {
     bool cable_only;              // Wi-Fi was left out at the start
     int64_t lost_since_us;
     uint32_t backoff_ms;
+    unsigned misses;              // tries for the saved network since it was there
+    uint8_t miss_reason;          // of the last of them, a wifi_err_reason_t
     esp_timer_handle_t dhcp_timer;
     esp_timer_handle_t reconnect_timer;
     esp_timer_handle_t offline_timer;

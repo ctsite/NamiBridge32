@@ -1344,6 +1344,7 @@
   "rs.noTime": "當時還沒對時",
   "rr.zigbee_silent": "一小時沒收到任何 Zigbee 裝置的訊息",
   "rr.wifi_needed": "改用 Wi-Fi 連線",
+  "rr.no_network": "更新後連不上網路，重新啟動一次",
   "w.each": "{w}（每次回報）",
   "w.says": "{key}回報{what}",
   "rl.all": "同一則訊息裡{w}",

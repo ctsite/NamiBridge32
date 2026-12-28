@@ -389,6 +389,17 @@ bool nb_net_connected(void)
     return g_net.got_ip || g_net.eth_ip;
 }
 
+void nb_net_trouble(char *out, size_t len)
+{
+    if (nb_net_connected()) {
+        snprintf(out, len, "none");
+    } else if (g_net.linked) {
+        snprintf(out, len, "on Wi-Fi without an address, %u tries before", g_net.misses);
+    } else {
+        snprintf(out, len, "%u tries for Wi-Fi, the last for reason %u", g_net.misses, g_net.miss_reason);
+    }
+}
+
 bool nb_net_wifi_connected(void)
 {
     return g_net.got_ip;
@@ -639,6 +650,12 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
             net_notify();
         }
         if (g_net.on_saved) {
+            // The first, each new reason and every twentieth: a bridge that
+            // finds no network has only this to tell why.
+            if (!had_ip && (!g_net.misses++ || ev->reason != g_net.miss_reason || g_net.misses % 20 == 0)) {
+                ESP_LOGW(TAG, "Not on \"%s\" yet, try %u: reason %d", g_net.join_ssid, g_net.misses, ev->reason);
+            }
+            g_net.miss_reason = ev->reason;
             // Keep trying the saved network with a growing pause, whatever
             // `phase` still says of a change that failed before.
             uint32_t ms = g_net.backoff_ms ? g_net.backoff_ms : 1000;
@@ -689,6 +706,7 @@ static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data
     g_net.on_saved = true;
     g_net.lost_since_us = 0;
     g_net.backoff_ms = 0;
+    g_net.misses = 0;
     bool was_joining = g_net.joining;
     g_net.joining = false;
     if (g_net.fell_back) {

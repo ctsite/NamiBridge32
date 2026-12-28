@@ -66,6 +66,7 @@ const char *nb_net_join_ssid(void);       // the network being joined or joined
 bool nb_net_current_ssid(char *out, size_t len); // the network the station is on now
 
 bool nb_net_connected(void);              // Ethernet or Wi-Fi has an address
+void nb_net_trouble(char *out, size_t len); // why it has none, for a log line
 bool nb_net_wifi_connected(void);
 bool nb_net_eth_connected(void);          // and is then the preferred route
 // The bridge's address on the interface that carries its traffic.

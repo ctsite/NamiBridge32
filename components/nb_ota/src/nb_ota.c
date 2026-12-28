@@ -41,7 +41,9 @@ static const char *TAG = "ota";
 
 #if CONFIG_NB_BOARD_EMULATOR
 #define SELF_TEST_MS (40 * 1000)        // so that the test doesn't take minutes
+#define FIRST_TRY_MS (15 * 1000)
 #else
+#define FIRST_TRY_MS (3 * 60 * 1000)
 #define SELF_TEST_MS (8 * 60 * 1000)    // the hotspot opens after 5 minutes without a network
 #endif
 #define SELF_TEST_STACK 4096
@@ -321,6 +323,8 @@ static esp_timer_handle_t s_deadline;
 // one. Afterwards a network that is gone is only that.
 #define PROVED "proved"
 #define AFTER_TASMOTA "tasmota"
+#define GAVE_UP "gave_up"
+#define SECOND_START "second"
 
 static bool s_after_tasmota;
 
@@ -430,6 +434,11 @@ static void start_too_long(void *arg)
 
 void nb_ota_boot(void)
 {
+    char note[128];
+    if (nb_sys_get_str(GAVE_UP, note, sizeof(note)) && note[0]) {
+        ESP_LOGW(TAG, "A start before this one found no network and went back, version %s", note);
+        nb_sys_set_str(GAVE_UP, NULL);
+    }
     start_guard();
     slot_apply();
     once(start_too_long, NULL, START_US, &s_deadline);
@@ -461,13 +470,28 @@ static bool knows_network(void)
     return done || nb_net_saved_ssid(ssid, sizeof(ssid));
 }
 
+// One start in many finds no network that is there, and with one slot the way
+// back is Tasmota's rescue system, which somebody has to lead out of. So a new
+// version starts once more before it gives up. Not one on trial: to the
+// bootloader its next start is a failure.
+static bool may_start_again(void)
+{
+    char ssid[33], mark[4];
+    if (nb_sys_get_str(SECOND_START, mark, sizeof(mark)) && mark[0]) {
+        nb_sys_set_str(SECOND_START, NULL);
+        return false;
+    }
+    return !s.trial && nb_net_saved_ssid(ssid, sizeof(ssid));
+}
+
 static void self_test_task(void *arg)
 {
     (void)arg;
     // Once set up, the bridge has a network, by cable or Wi-Fi. A new one
     // has only its hotspot, or the network Tasmota was in.
     const bool need = nb_ota_is_after_tasmota() || knows_network();
-    int64_t deadline = esp_timer_get_time() / 1000 + SELF_TEST_MS;
+    const bool again = need && may_start_again();
+    int64_t deadline = esp_timer_get_time() / 1000 + (again ? FIRST_TRY_MS : SELF_TEST_MS);
     const int64_t last = deadline + 7 * SELF_TEST_MS; // also with a phone that never leaves
     ESP_LOGI(TAG, "Self-test: waiting for the network");
     while (esp_timer_get_time() / 1000 < deadline) {
@@ -496,9 +520,20 @@ static void self_test_task(void *arg)
         }
         vTaskDelay(pdMS_TO_TICKS(2000));
     }
-    ESP_LOGE(TAG, "Self-test failed: no network; going back to the previous version");
+    char why[80], note[128];
+    nb_net_trouble(why, sizeof(why));
+    if (again && nb_sys_set_str(SECOND_START, "1") == ESP_OK) {
+        ESP_LOGW(TAG, "Self-test: no network yet (%s); starting once more", why);
+        nb_sys_set_restart_reason("no_network");
+        vTaskDelay(pdMS_TO_TICKS(500));
+        esp_restart();
+    }
+    ESP_LOGE(TAG, "Self-test failed: no network (%s); going back to the previous version", why);
     if (s.trial || way_back()) {
         nb_sys_set_restart_reason("rollback");
+        // The log is lost with the restart.
+        snprintf(note, sizeof(note), "%s: %s", nb_ota_version(), why);
+        nb_sys_set_str(GAVE_UP, note);
         vTaskDelay(pdMS_TO_TICKS(500));
         if (s.trial) {
             esp_ota_mark_app_invalid_rollback_and_reboot();

@@ -1379,6 +1379,7 @@
   "rs.noTime": "The clock wasn’t set yet",
   "rr.zigbee_silent": "No Zigbee device was heard for an hour",
   "rr.wifi_needed": "To join Wi-Fi",
+  "rr.no_network": "No network after an update; started again",
   "w.each": "{w} (every report)",
   "w.says": "{key} reports {what}",
   "rl.all": "one message says that {w}",

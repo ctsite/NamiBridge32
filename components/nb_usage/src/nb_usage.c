@@ -45,6 +45,7 @@ static const char *TAG = "usage";
 
 // One TLS connection with certificate checks runs on it.
 #define STACK 8192
+#define WITHOUT_NETWORK_S 60 // from then on the image is read without one
 #define URL_MAX 200
 
 // System records, so they are in no backup and never reach another bridge.
@@ -426,7 +427,13 @@ static void on_timer(void *arg)
     (void)arg;
     check_in(CHECK); // first, so that a choice made meanwhile can bring it forward
     if (s_available == UNKNOWN) {
-        run(image_task);
+        // Reading the whole image is much work and 8 KB of memory: not while
+        // the bridge still looks for its network, which nobody can see yet.
+        if (!nb_net_connected() && uptime_s() < WITHOUT_NETWORK_S) {
+            check_in(SECOND);
+        } else {
+            run(image_task);
+        }
         return;
     }
     if (xSemaphoreTake(s_lock, 0) != pdTRUE) {
@@ -451,10 +458,7 @@ void nb_usage_start(void)
         return;
     }
     usage_version(nb_ota_version(), s_version);
-    run(image_task);
-    if (!s_task) {
-        check_in(CHECK);
-    }
+    check_in(SECOND);
 }
 
 // ---- The page ------------------------------------------------------------------

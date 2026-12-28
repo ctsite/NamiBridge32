@@ -224,6 +224,7 @@ static void test_starts(void)
     COUNT(NB_START_PLANNED, 7, "update", -1);
     COUNT(NB_START_PLANNED, 7, "move", -1);
     COUNT(NB_START_PLANNED, 7, "wifi_needed", -1);
+    COUNT(NB_START_PLANNED, 7, "no_network", -1);
     COUNT(NB_START_ROLLBACK, 7, "rollback", -1);
     COUNT(NB_START_LOW_VOLTAGE, 7, "brownout", -1);
     COUNT(NB_START_ZIGBEE, 7, "zigbee_silent", -1);
@@ -241,7 +242,7 @@ static void test_starts(void)
     CHECK_INT(r.crash_after_h, 50);
     COUNT(NB_START_CRASH, 7, "crash", INT64_MAX);
     CHECK_INT(r.crash_after_h, NB_CRASH_AFTER_UNKNOWN - 1);
-    CHECK_INT(starts_in(&r), 14);
+    CHECK_INT(starts_in(&r), 15);
 
     // Another version doesn't answer for the crashes of the one before.
     COUNT(NB_START_PLANNED, 8, "update", -1);
