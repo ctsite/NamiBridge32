@@ -270,9 +270,9 @@ Only in a build with `USE_DEVICE_UPDATES`, which is off. `updates.js`, one row o
 
 `usage.js`. What is sent, when and to whom is in [usage-statistics.md](usage-statistics.md).
 
-- **The question opens once by itself**, on the first visit to one of the four main pages, never over something the person opened, an update or another sheet. It shows what this bridge would send, in four rows with its own numbers, and the way to the whole report and the privacy page. *Share* and *Don't Share* are the same size.
+- **The question opens once by itself**, on the first visit to one of the four main pages, never over something the person opened, an update or another sheet. It has two layers: what the statistics are for, what kinds of things are in them and what isn't, who gets them and where they are turned off, with both answers below; and behind *Details* what this bridge would send, with its own numbers, the whole report and the way to the privacy page. Whatever somebody finds there is only a detail of a sentence of the first layer, which ends its list with *and the like* because it isn't complete. *Share* and *Don't Share* are the same size, neither is chosen beforehand, and only the first layer has them. It is there at once, without waiting for the bridge. For 0.4 seconds after it opens, or after *Back*, which is where the answers are, it takes no answer.
 - **Closed without an answer it stays as a card** under the title of *Devices*, until somebody answers. Nothing is sent until then.
-- **The switch** is on *Information*, with the last report's time and *What Is Sent*, which shows the report as it is, letter by letter.
+- **The switch** is on *Information*, opens the question for whoever hasn't answered it yet, with the last report's time and *What Is Sent*, which shows the report as it is, letter by letter.
 - **It says no word like "anonymous"**, but what is in it and what isn't: the maker and the model of a Zigbee device are named in the first sentence.
 - On a build that sends nothing there is none of it, nor in the website's demo.
 

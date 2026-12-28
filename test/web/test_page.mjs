@@ -64,11 +64,10 @@ const statistics = async (p, m, lang) => {
   await sleep(350);
   const said = await p.run(`${sheet}.innerText`), was = await now();
   ok(was.share === null && was.seen === true, 'which is no answer yet', was);
-  ok(said.includes(String(was.report.devices)) && said.includes(was.report.firmware) && said.includes(was.report.models.find(x => x.via === 'zigbee').model), 'with the numbers of this bridge', said);
-  ok(zh ? /Zigbee 裝置的廠牌型號/.test(said) && /不含你取的名稱/.test(said) : /maker and model of the Zigbee ones/.test(said) && /No names you gave/.test(said), 'what is in it, and what isn\'t', said);
+  ok(zh ? /使用統計/.test(said) && /Zigbee 裝置的廠牌和型號/.test(said) && /情況等/.test(said) && /不含你取的名稱/.test(said) && /隨時可以在.+關閉/.test(said) : /usage statistics/.test(said) && /maker and model of the Zigbee ones/.test(said) && /and the like/.test(said) && /No names you gave/.test(said) && /turn this off at any time/.test(said), 'what it is, in a few words', said);
+  ok(/Google Analytics/.test(said) && said.length < (zh ? 240 : 560) && !await p.run(`!!document.getElementById('us-rep')`), 'where it goes, and no more than that', said.length);
   const wide = await p.run(`[...document.querySelectorAll('.sheet .row2 button')].map(b=>{const r=b.getBoundingClientRect();return [Math.round(r.width),r.bottom<=innerHeight,b.disabled]})`);
   ok(wide.length === 2 && Math.abs(wide[0][0] - wide[1][0]) <= 1 && wide.every(x => x[1] && !x[2]), 'both answers alike and in sight', wide);
-  ok((await p.run(`document.querySelector('.sheet a.lnk').href`)) === 'https://namibridge32.ctsite.cc/' + (zh ? 'zh-TW/' : '') + 'privacy/#statistics', 'the privacy page in its language');
   await pic('ask');
   await esc();
   await p.until(`!${sheet}&&!!document.querySelector('[data-a=usAsk]')`, 'closed, a card keeps the question');
@@ -83,12 +82,26 @@ const statistics = async (p, m, lang) => {
   await p.until(`!!document.querySelector('.sheet [data-a=usWhat]')`);
   await act('usWhat');
   await p.until(`!!document.getElementById('us-rep')`, 'the whole report');
+  const more = await p.run(`${sheet}.innerText`);
+  ok(more.includes(String(was.report.devices)) && more.includes(was.report.firmware) && more.includes(was.report.models.find(x => x.via === 'zigbee').model), 'with the numbers of this bridge', more);
+  ok((await p.run(`document.querySelector('.sheet a.lnk').href`)) === 'https://namibridge32.ctsite.cc/' + (zh ? 'zh-TW/' : '') + 'privacy/#statistics', 'the privacy page in its language');
   const whole = JSON.parse(await p.run(`document.getElementById('us-rep').value`));
   ok(whole.id === (zh ? '開啟分享後才會產生' : 'made when sharing is turned on') && JSON.stringify({...whole, id: null}) === JSON.stringify({...was.report}), 'to the last number', whole);
   await sleep(300);
   await pic('whole');
-  await act('usBack');
-  await p.until(`!!document.querySelector('.sheet [data-a=usNo]')`);
+  // Back is where the answers are: the second of two taps isn't one.
+  await p.run(`document.querySelector('[data-a=usBack]').click()`);
+  await p.until(`!!document.querySelector('.sheet [data-a=usNo]')&&(document.querySelector('[data-a=usYes]').click(),true)`);
+  await sleep(450);
+  ok((await now()).share === null && await p.run(`!!document.querySelector('.sheet [data-a=usNo]')`), 'a double tap on Back is no answer');
+  // Who hasn't answered is asked by the switch as well.
+  await esc();
+  await p.run(`location.hash='#info'`);
+  await p.until(`!!document.getElementById('us-sw')`);
+  await p.run(`document.getElementById('us-sw').click()`);
+  await p.until(`!!document.querySelector('.sheet [data-a=usNo]')`, 'the switch asks first');
+  ok((await now()).share === null, 'and shares nothing by itself');
+  await sleep(450);
   await sc({usage_save: 'fail'});
   await act('usYes');
   await p.until(`!!document.querySelector('.sheet .fe')`, 'why it was not saved');
@@ -2798,19 +2811,6 @@ const FLOWS = {
     ok(end.lines - 4 * signs(end) >= pairs.size - 5, 'until all are there', [end.lines, pairs.size]);
     if (SHOTS) await p.shot(join(SHOTS, 'mesh-done.png'));
   },
-  // What MQTT brought and took, beside the bridge's own log.
-  async messages(p, m) {
-    const text = () => p.run('document.body.innerText'), tab = k => p.run(`document.querySelector('[data-a=mlTab][data-v=${k}]').click()`), rows = () => p.run(`[...document.querySelectorAll('.ml')].map(e=>e.innerText.replace(/\\s+/g,' '))`);
-    const say = d => m.api('POST', '/api/mock/message', d), DT = 'tele/nami_a1b2c3/';
-    for (const lang of ['en', 'zh-Hant']) {
-      const zh = lang !== 'en', shot = async n => { if (SHOTS) { await sleep(350); await p.shot(join(SHOTS, 'messages-' + lang + '-' + n + '.png')); } };
-      await m.api('POST', '/api/mock/reset', {});
-      await m.api('PUT', '/api/lang', {lang});
-      await p.open(m.base + '/?' + lang + '#mqtt');
-      await p.until(`!!document.querySelector('[data-v="#logs/mqtt"]')`, 'a way there from its settings');
-      // Until the bridge has answered nothing is said to be wrong.
-      await p.run(`window.was0=fetch;window.fetch=async(u,o)=>{if(/api.logs/.test(u))await new Promise(r=>setTimeout(r,500));return was0(u,o)};document.querySelector('[data-v="#logs/mqtt"]').click()`);
-      await sleep(250);
   // Home Assistant's discovery is one switch among MQTT's settings.
   async discovery(p, m) {
     const wide = (dark, width) => Promise.all([p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true}), p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]})]);
@@ -2845,6 +2845,19 @@ const FLOWS = {
       ok(was.enabled && was.host === '192.0.2.10' && was.password.set, 'with everything else as it was', was);
     }
   },
+  // What MQTT brought and took, beside the bridge's own log.
+  async messages(p, m) {
+    const text = () => p.run('document.body.innerText'), tab = k => p.run(`document.querySelector('[data-a=mlTab][data-v=${k}]').click()`), rows = () => p.run(`[...document.querySelectorAll('.ml')].map(e=>e.innerText.replace(/\\s+/g,' '))`);
+    const say = d => m.api('POST', '/api/mock/message', d), DT = 'tele/nami_a1b2c3/';
+    for (const lang of ['en', 'zh-Hant']) {
+      const zh = lang !== 'en', shot = async n => { if (SHOTS) { await sleep(350); await p.shot(join(SHOTS, 'messages-' + lang + '-' + n + '.png')); } };
+      await m.api('POST', '/api/mock/reset', {});
+      await m.api('PUT', '/api/lang', {lang});
+      await p.open(m.base + '/?' + lang + '#mqtt');
+      await p.until(`!!document.querySelector('[data-v="#logs/mqtt"]')`, 'a way there from its settings');
+      // Until the bridge has answered nothing is said to be wrong.
+      await p.run(`window.was0=fetch;window.fetch=async(u,o)=>{if(/api.logs/.test(u))await new Promise(r=>setTimeout(r,500));return was0(u,o)};document.querySelector('[data-v="#logs/mqtt"]').click()`);
+      await sleep(250);
       ok(await p.run(`location.hash==='#logs/mqtt'&&!document.querySelector('.st.bad')`), 'no false alarm meanwhile');
       await p.run('window.fetch=was0');
       await p.until(`document.querySelectorAll('.ml').length===8`, 'what came and went');

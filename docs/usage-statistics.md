@@ -7,7 +7,7 @@ What owners of a bridge and visitors of the website are told is on the [privacy 
 ## Principles
 
 - **Nothing is sent before somebody chooses Share.** The question comes without an answer filled in, closing it is no answer, and *Don't Share* is as easy to reach as *Share*.
-- **What is asked for is what is sent.** The question shows this bridge's own numbers, and *What Is Sent* the whole report as the bridge would send it now.
+- **What is asked for is what is sent.** *Details* in the question, and *What Is Sent* on the Information page, show this bridge's own numbers and the whole report as the bridge would send it now.
 - **No secret on the bridge.** Google Analytics takes reports from whoever has its API secret. The bridge has none: it posts to a relay on the project's own host, and only the relay has the secret.
 - **Every build asks**, on every board. A build of one's own needs the same yes, and its reports say that it isn't an official one.
 - **Asked once per bridge, not per version.** The answer is on the bridge and outlives every change of firmware.

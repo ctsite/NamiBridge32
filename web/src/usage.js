@@ -31,32 +31,28 @@ function usAuto() {
     }, 10000);
   }
   u = usInfo();
-  if (!u || u.share !== null || u.seen || S.busy.usAsk || !usFree()) return;
-  S.busy.usAsk = true;
-  api('GET', '/api/usage', undefined, {quiet: 1}).then(function (r) {
-    S.busy.usAsk = false;
-    if (!r.ok || usInfo() !== u || !usFree()) return;
-    S.sheet = {k: 'usAsk', d: r.data};
-    u.seen = true;
-    api('PUT', '/api/usage', {seen: true}, {quiet: 1});
-    R();
-  });
+  if (!u || u.share !== null || u.seen || !usFree()) return;
+  A.usAsk();
+  u.seen = true;
+  api('PUT', '/api/usage', {seen: true}, {quiet: 1});
+  R();
 }
 // Never over something the person opened, nor over an update.
 function usFree() {
   return TAB_OF[S.scr] === S.scr && !S.sheet && !S.menu && !S.wait && !S.up && !S.upl && !S.zbUp && !S.fwInst && !S.busy.inst && !S.busy.mv;
 }
 
-// Opens a sheet that shows the report, and reads it.
-function usOpen(k) {
-  var sh = S.sheet = {k: k};
-  api('GET', '/api/usage').then(function (r) {
+// What the sheet shows of the report. The question doesn't wait for it.
+function usRead(sh) {
+  api('GET', '/api/usage', undefined, {quiet: 1}).then(function (r) {
     if (r.ok) {
       sh.d = r.data;
-      S.info.usage = {share: r.data.share, seen: r.data.seen};
       // Somebody else has answered meanwhile.
-      if (k === 'usAsk' && r.data.share !== null && S.sheet === sh) S.sheet = null;
-    } else sh.err = errText(r);
+      if (r.data.share !== null) {
+        S.info.usage = {share: r.data.share, seen: r.data.seen};
+        if (sh.k === 'usAsk' && S.sheet === sh) S.sheet = null;
+      }
+    } else if (sh.k === 'usWhat') sh.err = errText(r);
     R();
   });
 }
@@ -66,24 +62,28 @@ function usPrivacy() {
     '<span class="t2">' + esc(u.replace(/^https:\/\/|\/$/g, '')) + '</span></span></a>';
 }
 
-A.usAsk = function () { usOpen('usAsk'); };
+A.usAsk = function () { usRead(S.sheet = {k: 'usAsk', at: Date.now()}); };
+// Two layers: what it is for, in a few words, with both answers; and behind
+// Details what this bridge would send, down to the last number.
 SHEETS.usAsk = function (sh) {
-  var r = sh.d && sh.d.report, wait = !r && !sh.err, off = S.busy.us || wait, rows = '';
-  if (r) {
-    var names = [];
-    r.models.forEach(function (m) { if (m.via === 'zigbee' && names.indexOf(m.model) < 0 && !/^(unknown|other)$/.test(m.model)) names.push(m.model); });
-    rows = row(t('us.dev'), r.devices) + (names[0] ? row(t('us.models'), names[1] ? t('us.more', {a: names[0], n: names.length - 1}) : names[0]) : '') +
-      row(t('us.fw'), r.firmware + t('sep') + (US_BOARD[r.board] || t('kind.other'))) + row(t('bk.up'), t('u.h', {n: r.uptime_h})) +
-      row(t('us.rst'), t('us.rstNow')) + link(t('us.whole'), 'usWhat');
-  }
-  return sheetHead(t('us.t'), t('us.lead')) + hd(t('us.sends')) + card((wait ? skel(t('loading'), 2) : rows) + usPrivacy(), 't0') +
-    '<p class="note">' + T('us.note') + '</p>' + errLine(sh.err) +
+  var off = S.busy.us;
+  return sheetHead(t('us.t'), t('us.lead')) + '<div class="tips"><div>' + T('us.none') + '</div><div>' + T('us.to') + '</div></div>' +
+    card('<button type="button" class="r" data-a="usWhat"><span class="tx t1">' + T('us.more') + '</span>' + CHEV + '</button>', 'm16') + errLine(sh.err) +
     '<div class="row2">' + btn(t('us.no'), 'usNo', {cls: 'b2', off: off}) + btn(t('us.yes'), 'usYes', {off: off}) + '</div>';
 };
+// The report in words, with this bridge's own numbers.
+function usRows(r) {
+  var names = [];
+  r.models.forEach(function (m) { if (m.via === 'zigbee' && names.indexOf(m.model) < 0 && !/^(unknown|other)$/.test(m.model)) names.push(m.model); });
+  return row(t('us.dev'), r.devices) + (names[0] ? row(t('us.models'), names[1] ? t('us.others', {a: names[0], n: names.length - 1}) : names[0]) : '') +
+    row(t('us.fw'), r.firmware + t('sep') + (US_BOARD[r.board] || t('kind.other'))) + row(t('bk.up'), t('u.h', {n: r.uptime_h})) + row(t('us.rst'), t('us.rstNow'));
+}
 // Only these two answer. Closing the sheet leaves the question open: nothing
 // is sent, and the card above the devices keeps it.
 function usAnswer(on) {
   var sh = S.sheet;
+  // Back is in the same place: the second of a double tap is no answer.
+  if (Date.now() - sh.at < 400) return;
   sh.err = null;
   usPut(on).then(function (r) {
     if (r.ok) {
@@ -108,11 +108,12 @@ function usPut(on) {
 function usCard() {
   var u = usInfo();
   if (!u || u.share !== null || !u.seen) return '';
-  return card('<div class="r wr"><span class="tile">' + ic('info', 24) + '</span><span class="tx"><span class="t1">' + T('us.t') + '</span><span class="t2">' +
+  return card('<div class="r wr"><span class="tile">' + ic('info', 24) + '</span><span class="tx"><span class="t1">' + T('us.sw') + '</span><span class="t2">' +
     T('us.cardSub') + '</span></span><button type="button" class="pill" data-a="usAsk">' + T('us.choose') + '</button></div>', 'm16');
 }
 
-// On the Information page: at once, like every switch outside a form.
+// On the Information page: at once, like every switch outside a form. Whoever
+// hasn't answered yet sees the question first.
 function usSettings() {
   var u = usInfo();
   if (!u) return '';
@@ -121,6 +122,7 @@ function usSettings() {
 }
 A.usSw = function () {
   var u = S.info.usage, was = u.share;
+  if (was === null) return A.usAsk();
   u.share = !was;
   S.toast = ''; // what the last answer said
   usPut(u.share).then(function (r) {
@@ -132,13 +134,14 @@ A.usSw = function () {
 // The report itself, as the bridge would send it now.
 A.usWhat = function () {
   var from = S.sheet;
-  if (from) S.sheet = {k: 'usWhat', d: from.d, back: from}; else usOpen('usWhat');
+  S.sheet = {k: 'usWhat', d: from && from.d, back: from};
+  if (!S.sheet.d) usRead(S.sheet);
 };
-A.usBack = function () { S.sheet = S.sheet.back; };
+A.usBack = function () { S.sheet = S.sheet.back; S.sheet.at = Date.now(); };
 SHEETS.usWhat = function (sh) {
   var d = sh.d, h = sheetHead(t('us.what'), t('us.whatLead'));
   if (d) {
-    h += '<textarea class="in" readonly id="us-rep" aria-labelledby="sh-t">' +
+    h += card(usRows(d.report), 't0') + hd(t('us.whole')) + '<textarea class="in" readonly id="us-rep" aria-label="' + T('us.whole') + '">' +
       esc(JSON.stringify(d.report, function (k, v) { return k === 'id' && v === null ? t('us.idNone') : v; }, 1)) + '</textarea>' +
       '<div class="tips">' + ['via', 'ip', 'id', 'model'].concat(d.report.crash_at ? 'at' : []).map(function (k) { return '<div>' + T('us.tip.' + k) + '</div>'; }).join('') + '</div>' +
       card(row(t('us.last'), d.last_sent ? when(d.last_sent) : t('us.notYet')) + usPrivacy(), 'mt');
