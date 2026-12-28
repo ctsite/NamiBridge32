@@ -38,7 +38,7 @@
 //   USE_TUYA_DEVICES      what the data points of Tuya's TS0601 devices mean, for
 //                         some 1,400 makers' codes (zb_ts0601.c, zb_ts_dev.c)
 //   USE_DEVICE_UPDATES    new firmware for Zigbee devices, over the air (zb_ota.c).
-//                         Off unless asked for: CONFIG_NB_DEVICE_UPDATES
+//                         CONFIG_NB_DEVICE_UPDATES=n leaves it out
 //   USE_YEELIGHT          Yeelight lamps on the home's network as devices
 //                         (nb_yeelight.c). They need no Bluetooth
 //   USE_CIRCUITS          lamps that a wall switch cuts off from power

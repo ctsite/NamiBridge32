@@ -116,12 +116,11 @@ menu "NamiBridge32 board"
     config NB_DEVICE_UPDATES
         bool "Update the firmware of Zigbee devices over the air"
         depends on !NB_BOARD_ZBGW03
-        default n
+        default y
         help
-            USE_DEVICE_UPDATES. Somebody picks a file (.ota) for a device on its
-            page; nothing is fetched or installed by itself. Off unless asked
-            for: a wrong or broken file can ruin a device.
-            boards/sdkconfig.<board> has the line to change.
+            USE_DEVICE_UPDATES. Somebody has a device read again and is asked
+            whether to install the newer firmware a public list has for it, or
+            picks a file (.ota). Nothing is looked for or installed by itself.
 
     config NB_BLUETOOTH_KEYS
         bool "Read encrypted Xiaomi sensors, with keys from a Xiaomi account"

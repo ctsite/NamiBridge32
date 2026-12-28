@@ -245,7 +245,13 @@ One row on the device's page, *Settings* (`tuya.js`, Bridge Pro): the light behi
 
 ## The firmware of a device
 
-Only in a build with `USE_DEVICE_UPDATES`, which is off. `updates.js`, one row on the page of a device that can take one.
+Only in a build with `USE_DEVICE_UPDATES`, which the ZB-GW03's isn't. `updates.js`.
+
+- **It goes along with *Ask It Again What It Can Do***, the last card on a device's page: first what the device can do, then what it runs, then the list below. Nothing is checked by itself, and the line under the row says beforehand what else the tap does and whom it asks.
+- **A new version is asked about at once**, with the question described below. *Cancel* leaves *Update to…* in the same card. Without one the line says *No new firmware* and why: the device has the newest, the list has none for its kind, or none that can follow what it runs. A device that can't be updated, one that doesn't answer and GitHub out of reach have their own words.
+- Whoever leaves the page before the answer is there isn't asked anything. A battery device has to be woken for it, and the line says so.
+- **While one is under way the card begins with a row that says how far it is** and leads to the page below, also for whoever comes back later.
+- **The page for files**, *Device firmware*, is under *More*: what the device runs, the same check, and a file of one's own.
 
 - **Check for Updates reads Zigbee2MQTT's public list from GitHub** (`Koenkk/zigbee-OTA`), the one exception to the rule that the page asks nobody but the bridge. Only on a tap, and the page says so beforehand. The browser fetches the list, some 650 KB, keeps it for 10 minutes and compares it here: maker, image type, model, maker's name, hardware and version. Nothing about the devices goes out.
 - The request comes from a sandboxed frame, whose origin is `null` (`upFetch()`): a page's own request always says where the page is, which is the bridge's address.

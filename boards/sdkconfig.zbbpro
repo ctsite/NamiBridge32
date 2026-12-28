@@ -40,7 +40,3 @@ CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_DEFAULT=y
 # USE_BLUETOOTH_KEYS: encrypted Xiaomi sensors, and the sign-in to a Xiaomi
 # account that fetches their keys. y provides it, for some 17 KB of the image.
 CONFIG_NB_BLUETOOTH_KEYS=n
-
-# USE_DEVICE_UPDATES: new firmware for Zigbee devices from a file somebody
-# picks. y provides it, for some 7 KB.
-CONFIG_NB_DEVICE_UPDATES=n

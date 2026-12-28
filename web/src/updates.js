@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // New firmware for a Zigbee device: from Zigbee2MQTT's collection on GitHub, or
-// from a file somebody picks (.ota). The device says what it runs when the page
-// opens. A file that isn't for it is turned away here already, and again by the
+// from a file somebody picks (.ota). Whoever has a device read again hears
+// whether there is one, and is asked at once. The page for files and for what
+// is under way asks the device what it runs when it opens. A file that isn't for it is turned away here already, and again by the
 // bridge. Sending takes minutes, goes on without this page, and can be stopped
 // until the device installs it.
 //
 // GitHub is the one place outside the home this page ever asks, and only
-// when somebody taps the button. The whole list is fetched and looked
+// when somebody taps a button that says so. The whole list is fetched and looked
 // through here, so nobody is told what devices there are.
 // Browsers have crypto.subtle on https only, so the list's checksum can't be
 // used: TLS, the size and the file's own header have to do.
@@ -21,9 +22,67 @@ function upLoads() { return S.upl && S.upl.dev === S.arg ? S.upl : null; }
 
 // Codes of its own first, so that a page without this part has none of them.
 function upErr(code) { return ('up.e.' + code) in BASE ? t('up.e.' + code) : te('e.', code); }
-function upUrl() { return '/api/devices/' + S.arg + '/firmware'; }
+function upUrl(v) { return '/api/devices/' + (v || S.arg) + '/firmware'; }
 function upVer(v) { return '0x' + ('0000000' + (v >>> 0).toString(16).toUpperCase()).slice(-8); }
-function upRow(d) { return d.firmware ? card(navRow(t('up.t'), ' ', '#devfw/' + d.ieee), 'm16') : ''; }
+function upRow(d) { return d.firmware ? navRow(t('up.t'), ' ', '#devfw/' + d.ieee) : ''; }
+
+// ---- Along with what a device can do ----
+
+function upRuns(st) { return !!st && /offered|sending|installing/.test(st.state); }
+// Whether one is under way to it, for whoever comes back to its page.
+function upSee() {
+  var v = S.arg, u = UP, d = D.by[v];
+  if (!d || !d.firmware || u.dev === v && (u.go || !upRuns(u.st))) return;
+  return api('GET', upUrl(v)).then(function (r) { if (r.ok && UP === u && !left('device', v)) { UP = {dev: v, st: r.data, err: ''}; R(); } });
+}
+// First what it can do, then what it runs, then the list. Whoever leaves its
+// page meanwhile isn't asked anything any more.
+function upAlong(v) {
+  if (left('device', v)) return;
+  var u = UP = {dev: v, st: null, err: '', go: 'dvAsked'}, end = Date.now() + 120000;
+  var over = function () { if (left('device', v)) u.go = ''; return UP !== u || !u.go; };
+  var say = function (c) { if (over()) return; u.go = ''; u.chk = c; R(); };
+  var again = function () { setTimeout(step, 1000); };
+  var step = function () {
+    var d = D.by[v];
+    if (over() || !d) return;
+    if (Date.now() > end) return say({say: 'up.silent'});
+    if (d.step != null) return again();
+    if (!d.firmware) return say({say: 'up.cCant'});
+    if (u.go === 'dvAsked') return api('POST', upUrl(v)).then(function (r) {
+      if (r.ok) u.go = 'up.asking';
+      else if (r.error !== 'not_supported') return say({say: r.error === 'busy' ? 'up.other' : '', err: errText(r)});
+      again();
+      R();
+    });
+    api('GET', upUrl(v)).then(function (r) {
+      if (over()) return;
+      if (!r.ok || r.data.state === 'asking') return again();
+      if (upRuns(r.data)) { u.st = r.data; u.go = ''; return R(); }
+      if (r.data.version == null) return say({say: 'up.silent'});
+      u.st = r.data;
+      u.go = 'up.look';
+      R();
+      upList().then(function (l) { return upFind(l, u.st, d); }, function () { return {say: 'up.cBad'}; }).then(function (c) {
+        if (over()) return;
+        say(c);
+        if (c.hit && !S.sheet) { A.upNew(); R(); }
+      });
+    });
+  };
+  loadDevices().then(step);
+  R();
+}
+// In the last card of a device: reading it again, and what came of that.
+function upPart(d) {
+  var u = UP.dev === d.ieee ? UP : {}, c = u.chk || {}, st = u.st, runs = upLoads() || upRuns(st);
+  var line = u.go ? t(d.asleep || d.sleepy && u.go === 'up.asking' ? 'up.wake' : u.go) : c.hit ? t('fwAvail', {v: upVer(c.hit.fileVersion)}) : c.err && !c.say ? c.err :
+    c.say ? UP_NO[c.say] ? t('up.no', {why: t(c.say)}) : t(c.say) : st && st.state === 'failed' ? t('up.f.' + st.why) : t(st && st.state === 'done' ? 'up.done' : 'up.also');
+  return (runs ? navRow(t('up.run'), st && st.size ? t('u.pct', {n: Math.min(99, Math.floor(st.sent * 100 / st.size))}) : ' ', '#devfw/' + d.ieee) : '') +
+    '<button type="button" class="r lnk" data-a="dvAsk" data-v="' + d.ieee + '"' + (u.go || runs ? ' disabled' : '') + '><span class="tx">' + T('dvAsk') + '<span class="t2" role="status">' +
+    esc(line) + '</span></span>' + (u.go ? spin(20) : '') + '</button>' + (c.hit && !runs ? link(t('up.new', {v: upVer(c.hit.fileVersion)}), 'upNew') : '');
+}
+var UP_NO = {'up.cNewest': 1, 'up.cNone': 1, 'up.cNot': 1};
 
 // ---- Zigbee2MQTT's collection ----
 
@@ -74,13 +133,14 @@ A.upCheck = function () {
   R();
 };
 function upAskGo(x, to, size, act) {
-  ask(t('up.askT', {name: devName(D.by[S.arg])}), t('up.askL', {from: upVer(UP.st.version), to: upVer(to), n: Math.max(1, Math.ceil(size / 50 / 4 / 60))}), t('up.go'), act, true);
+  ask(t(act === 'upFetchGo' ? 'up.newT' : 'up.askT', {name: devName(D.by[S.arg])}), t('up.askL', {from: upVer(UP.st.version), to: upVer(to), n: Math.max(1, Math.ceil(size / 50 / 4 / 60))}), t('up.go'), act, true);
   S.sheet.file = x;
 }
 A.upNew = function () { var x = UP.chk.hit; upAskGo(x, x.fileVersion, x.fileSize, 'upFetchGo'); };
 A.upFetchGo = function () {
   var x = S.sheet.file, u = S.upl = {dev: S.arg, get: true};
   S.sheet = null;
+  if (S.scr !== 'devfw') nav('#devfw/' + S.arg);
   upFetch(x.url, 'arrayBuffer').then(function (b) {
     var f = upRead(b);
     if (!f || b.byteLength !== x.fileSize || f.at + f.size > b.byteLength || f.manuf !== x.manufacturerCode || f.type !== x.imageType || f.version !== x.fileVersion) return 'up.e.fetched';
@@ -113,7 +173,7 @@ A.upAsk = function () {
   });
 };
 ENTER.devfw = function () {
-  UP = {dev: S.arg, st: null, err: ''};
+  UP = {dev: S.arg, st: null, err: '', chk: UP.dev === S.arg && !upRuns(UP.st) ? UP.chk : null};
   loadDevices().then(R);
   upGet();
 };

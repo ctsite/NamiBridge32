@@ -106,7 +106,9 @@ elif [ -f "$image" ]; then
         echo "The image is too large for Tasmota's app slot." >&2
         exit 1
     fi
-    if [ "$size" -gt "$twice" ]; then
+    # The Bridge Pro's has outgrown that: a bridge with one slot goes by 0.11.0,
+    # which gives it two.
+    if [ "$size" -gt "$twice" ] && [ $board != zbbpro ]; then
         echo "The image is $((size - twice)) bytes too large to update itself with Tasmota's one-slot layout." >&2
         exit 1
     fi
@@ -118,6 +120,7 @@ for _ in range(d[1]):
     address, n = struct.unpack_from("<II", d, at)
     used += 8 + (n if address else 0)       # address 0 is padding
     at += 8 + n
-print("  %d bytes used, %d left before the one-slot layout can't update itself" % (used, int(sys.argv[2]) - used - 164))
+left = int(sys.argv[2]) - used - 164
+print("  %d bytes used, " % used + ("%d left before the one-slot layout can't update itself" % left if left >= 0 else "only for a bridge with two slots"))
 EOF
 fi

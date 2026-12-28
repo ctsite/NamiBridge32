@@ -632,7 +632,7 @@ class Home:
 
     def shown(self, x):
         on = self.board in ("zbbpro", "mr5u") and self.zb_on
-        return dict({k: v for k, v in x.items() if k != "broken"}, **({"settings": True} if on and settable(x) else {}), **({"firmware": True} if self.with_updates and not x.get("ble") and not x.get("lan") else {}))
+        return dict({k: v for k, v in x.items() if k != "broken"}, **({"settings": True} if on and settable(x) else {}), **({"firmware": True} if self.with_updates and x["ready"] and not x.get("ble") and not x.get("lan") else {}))
 
     # Lamps on the network, as nb_yeelight.c finds them: two answer everybody,
     # one only when it is asked by its address, which ends in .9.
@@ -984,6 +984,16 @@ class Home:
             self.touch(x)
         elif m.group(2) == "command":
             return self.command(x["ieee"], d)
+        elif m.group(2) == "interview" and self.with_updates:
+            def ends():
+                time.sleep(1 if self.still else 3)
+                with self.lock:
+                    x["ready"] = True
+                    x.pop("step", None), x.pop("asleep", None)
+                    self.touch(x)
+            x.update(ready=False, step=2, asleep=False)
+            self.touch(x)
+            threading.Thread(target=ends, daemon=True).start()
         return None
 
     def command(self, ieee, d):

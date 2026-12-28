@@ -936,6 +936,7 @@ const updates = async (p, m, lang, pre) => {
   const pick = (version, type = 513, magic = 0x1E, size = 3000) => p.run(`(()=>{const n=${size},b=new Uint8Array(20+n+9),v=new DataView(b.buffer);b.set([${magic},0xF1,0xEE,0x0B],20);v.setUint16(30,4742,true);v.setUint16(32,${type},true);v.setUint32(34,${version},true);v.setUint32(72,n,true);const i=document.getElementById('f-any'),d=new DataTransfer();d.items.add(new File([b],'x.ota'));i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))})()`);
   await m.api('PUT', '/api/lang', {lang});
   await p.open(m.base + '/?' + lang + '#device/' + HALL);
+  await act('more');
   await p.until(`!!document.querySelector('[data-v="#devfw/${HALL}"]')`, 'the way there, on the device');
   await p.run(`HTMLInputElement.prototype.click=function(){}`);
   await pic('device');
@@ -1048,6 +1049,76 @@ const updates = async (p, m, lang, pre) => {
   await pic('silent');
   await act('upAsk');
   await has(w('正在詢問裝置', 'Asking the device'));
+};
+
+// The same, found when a device is read again: only then, and it asks at once.
+const along = async (p, m, lang, pre) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b, pic = n => shot(pre, 'along-' + n);
+  const says = (x, why, ms) => p.until(`document.querySelector('[data-a=dvAsk] .t2')?.textContent.includes(${JSON.stringify(x)})`, why || x, ms || 12000);
+  const see = () => p.run(`document.querySelector('[data-a=dvAsk]').scrollIntoView({block:'center'})`);
+  const HUB = 'https://raw.githubusercontent.com/Koenkk/zigbee-OTA/', asked = [];
+  const entry = v => ({fileVersion: v, fileSize: 3085, url: HUB + 'master/images/' + v + '.ota', imageType: 513, manufacturerCode: 4742});
+  const file = Buffer.alloc(3085);
+  file.set([0x1E, 0xF1, 0xEE, 0x0B], 20); file.writeUInt16LE(4742, 30); file.writeUInt16LE(513, 32); file.writeUInt32LE(0x1010, 34); file.writeUInt32LE(3000, 72);
+  let list = null;
+  await p.serve(HUB, url => { asked.push(url); return url === HUB + 'master/index.json' ? list && {body: JSON.stringify(list)} : {body: file}; });
+  const again = async say => { await p.run('Date.now=(o=>()=>o()+660000)(Date.now)'); await act('dvAsk'); await says(say); };
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#device/' + HALL);
+  await says('GitHub', 'it says beforehand whom it asks');
+  ok(!await p.run(`!!document.querySelector('[data-v^="#devfw/"]')`), 'and the page for files is out of the way');
+  await see();
+  await pic('before');
+  await sleep(1500);
+  ok(!asked.length, 'nobody outside is asked by itself');
+  await act('dvAsk');
+  await says(w('正在讀取', 'Asking'), 'first what it can do');
+  ok(await p.run(`document.querySelector('[data-a=dvAsk]').disabled`), 'once at a time');
+  await pic('busy');
+  await says(w('連不到 GitHub', 'GitHub can’t be reached'));
+  list = [entry(0x1005)];
+  await again(w('沒有新版韌體', 'No new firmware'));
+  ok(!await p.run(`!!document.querySelector('.sheet')`), 'nothing to ask then');
+  await see();
+  await pic('none');
+  // Whoever left isn't asked anything.
+  list = [entry(0x1010)];
+  await p.run('Date.now=(o=>()=>o()+660000)(Date.now)');
+  await act('dvAsk');
+  await p.run(`location.hash='#devices'`);
+  await sleep(4000);
+  ok(!await p.run(`!!document.querySelector('.sheet')`), 'nobody is asked on another page');
+  await p.run(`location.hash='#device/${HALL}'`);
+  await p.until(`document.querySelector('[data-a=dvAsk]')?.dataset.v==='${HALL}'`);
+  await act('dvAsk');
+  await p.until(`/0x00001005.*0x00001010/s.test(document.querySelector('.sheet')?.innerText)`, 'a new one is asked about at once', 12000);
+  ok(!asked.some(u => u.endsWith('.ota')), 'before anything is fetched');
+  await pic('question');
+  await act('close');
+  await says('0x00001010', 'no is an answer');
+  await see();
+  await pic('later');
+  const size = (width, dark) => Promise.all([p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true}), p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]})]);
+  await size(320, true);
+  await see();
+  await pic('later-320');
+  await act('upNew');
+  await pic('question-320');
+  await act('close');
+  await size(390, false);
+  await act('upNew');
+  await act('upFetchGo');
+  await p.until(`location.hash==='#devfw/${HALL}'&&document.body.innerText.includes(${JSON.stringify(w('正在傳送到裝置', 'Sending to the device'))})`, 'then it goes on where one sees how far it is', 12000);
+  await p.run(`location.hash='#device/${HALL}'`);
+  await p.until(`!!document.querySelector('.r[data-v="#devfw/${HALL}"]')&&document.querySelector('[data-a=dvAsk]').disabled`, 'and the device says so meanwhile', 8000);
+  await see();
+  await pic('running');
+  await says(w('更新完成', 'Updated'), 'to the end', 20000);
+  // One that never answers.
+  await p.run(`location.hash='#device/${GARAGE}'`);
+  await p.until(`document.querySelector('[data-a=dvAsk]')?.dataset.v==='${GARAGE}'`);
+  await act('dvAsk');
+  await says(w('裝置沒有回應', 'No answer from the device'));
 };
 
 const tuya = async (p, m, lang, pre) => {
@@ -2071,6 +2142,8 @@ const FLOWS = {
   },
   scriptsZh: (p, m) => scripts(p, m, 'zh-Hant'),
   updatesEn: (p, m) => updates(p, m, 'en', 'en'),
+  alongEn: (p, m) => along(p, m, 'en', 'en'),
+  alongZh: (p, m) => along(p, m, 'zh-Hant', 'zh'),
   wifiEn: (p, m) => wifi(p, m, 'en', 'en'),
   wifiZh: (p, m) => wifi(p, m, 'zh-Hant', 'zh'),
   wifiGone,
@@ -3484,7 +3557,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh' || name === 'rescueGoneZh'});
+    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^(updates|along)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

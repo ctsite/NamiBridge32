@@ -52,7 +52,7 @@ The bridge asks its source by itself, so that every page can say that there is a
 | Two slots, 1856 KB each | Into the other slot; the bootloader switches over. |
 | One slot beside Tasmota's `safeboot`: 2880 KB, or 1856 KB with a file system of 1344 KB behind it (Tasmota's build for the Bridge Pro), or 2048 KB with one of 1152 KB (found on a ZB-GW03 with Tasmota 13.2) | Behind the running image in the same slot. After a restart, code in RAM copies it over the old one. Tasmota's safeboot is selected first and our slot again only when every byte was read back, so a power cut in between ends in Tasmota's safeboot, which takes an upload. The new image must fit beside the old one, see below. With the smaller slot the new image waits in the front of that file system, which this firmware doesn't use: ours is its last 320 KB. |
 
-**The one-slot limit:** two images must fit in the 2880 KB before our file system, so an image can be 1,441,792 bytes at most, in steps of 64 KB. `tools/build.sh` fails above that and says how much is left (at 0.10.0-beta.1 223 KB for `zbgw03` and 27 KB for `zbbpro`). A larger one still goes in through Tasmota's rescue system, or after the change below. The limit is why `sdkconfig.defaults` leaves out assert texts, enterprise Wi-Fi, TLS for servers and the like.
+**The one-slot limit:** two images must fit in the 2880 KB before our file system, so an image can be 1,441,792 bytes at most, in steps of 64 KB. `tools/build.sh` fails above that for `zbgw03` and says how much is left. **`zbbpro` has outgrown it with 0.12.0**: a Bridge Pro that still has one slot refuses such a version as too large, and takes 0.11.0 first, which gives it two. A larger one still goes in through Tasmota's rescue system, or after the change below. The limit is why `sdkconfig.defaults` leaves out assert texts, enterprise Wi-Fi, TLS for servers and the like.
 
 ## From one slot to two
 
@@ -73,7 +73,7 @@ Settings, the bootloader's choice and our files are at the same places in all of
 - The rescue system stays in the first slot until the next update is written over it, so a version that crashes before that still leads back to it.
 - **Only on a board that this was tried with**: the bootloader and the table are compared with a list by their checksums (`BOOTLOADERS`, `TABLES`), and `can_split` in `GET /api/firmware` says whether they are on it. A bootloader that takes such a table in another way would leave a board that can't start. Whoever adds one has to run `split_large`, `split_middle` and `split_small` of `test/emulator/test_update.py` with it first.
 - **A Tasmota file then has to fit into 1856 KB.** Tasmota's build for the Bridge Pro does (`tasmota32-zbbrdgpro.bin`, 1578 KB in 16.1.0), its `tasmota32.bin` for the ZB-GW03 doesn't (1872 KB in 13.2.0, 2190 KB in 16.1.0). There the way back is `flash.bin` of the backup, by a cable, or a smaller build of Tasmota.
-- A board with one slot can only install what stays within the one-slot limit, so official versions still do.
+- A board with one slot can only install what stays within the one-slot limit. 0.11.0 does, for every board, so it is the way for a bridge with an older version. Straight from Tasmota any version goes in, up to 1852 KB.
 
 ## The SLZB-MR5U
 

@@ -80,7 +80,7 @@ SCENARIOS = {
     "sessions": (["drop", "keep"], "whether a restart ends login sessions"),
     "keys": (["off", "on"], "a zbbpro built with USE_BLUETOOTH_KEYS: encrypted Xiaomi sensors"),
     "lamp": (["none", "on", "gone", "blocked"], "a Yeelight lamp among the devices; one that doesn't answer; a router that keeps the search from the lamps"),
-    "updates": (["off", "on"], "a zbbpro built with USE_DEVICE_UPDATES: new firmware for Zigbee devices"),
+    "updates": (["on", "off"], "a zbbpro built without USE_DEVICE_UPDATES: no new firmware for Zigbee devices"),
     "board": (["cable", "zbgw03", "zbbpro", "mr5u"], "which board's features and radio it has; cable: a ZB-GW03 with Bluetooth, one of each"),
     "bluetooth": (["yes", "no"], "no: a zbbpro built without it"),
     "home": (["usual", "large"], "19 devices, or 55 with every kind of reading"),
@@ -1308,7 +1308,7 @@ def main():
     bridge = Bridge(sc, args.port)
     server = Server((args.bind, args.port), bridge, args.verbose)
     server.home = Home(args.home, args.still, sc["board"], sc["home"] == "large", sc["keys"] == "on", sc["groups"])
-    server.home.with_updates = sc["updates"] == "on"
+    server.home.with_updates = sc["updates"] == "on" and sc["board"] in WHOLE
     server.home.with_bluetooth = sc["board"] != "zbgw03" and sc["bluetooth"] == "yes"
     server.home.circuits(sc["circuits"])
     server.home.lamps_answer = sc["lamp"] != "blocked"

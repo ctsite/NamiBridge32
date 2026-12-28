@@ -675,12 +675,13 @@ ENTER.device = function () {
   loadDevices().then(function () {
     if (S.unnamed === S.arg) A.names(S.arg); // just added
     S.unnamed = null;
+    if (can('device_updates')) upSee();
     R();
   });
   loadRules().then(R);
   loadGroups().then(R);
 };
-POLL.device = [function () { return S.sheet && S.sheet.listen ? 1000 : 1500; }, function () { return Promise.all([loadDevices(), grPoll()]); }];
+POLL.device = [function () { return S.sheet && S.sheet.listen ? 1000 : 1500; }, function () { return Promise.all([loadDevices(), grPoll(), can('device_updates') && upSee()]); }];
 
 // Its keys as they hang on the wall, small in the list.
 function keyPad(d, ks, small) {
@@ -799,7 +800,6 @@ V.device = function () {
     return '<button type="button" class="r" data-a="nav" data-v="' + esc(u.to) + '"><span class="tx"><span class="t1">' + esc(u.name) + '</span><span class="t2">' + esc(u.text) + '</span></span>' + CHEV + '</button>';
   }).join('') + (ks.length && k !== 'remote' ? link(t('dvLink'), 'linkWith', d.ieee) : '') + link(t('dvTrig'), 'trigWith', d.ieee), 't0');
   if (can('tuya')) h += tuRow(d);
-  if (can('device_updates')) h += upRow(d);
   var h2 = heard(d);
   var sig = lqiText(d.lqi);
   if (d.lan) h += can('yeelight') ? ylPart(d) : '';
@@ -809,14 +809,14 @@ V.device = function () {
   if (can('topics')) h += tpRow(d);
   h += '<button type="button" class="disc' + (S.more ? ' open' : '') + '" data-a="more" aria-expanded="' + !!S.more + '">' + T('more') + CHEV + '</button>';
   if (S.more) h += moreOf(d);
-  return h + card((own(d) ? '' : link(t('dvAsk'), 'dvAsk', d.ieee)) + link(t('dvRm'), 'dvRm', d.ieee, 'bd'), 'm16');
+  return h + card((own(d) ? '' : can('device_updates') ? upPart(d) : link(t('dvAsk'), 'dvAsk', d.ieee)) + link(t('dvRm'), 'dvRm', d.ieee, 'bd'), 'm16');
 };
 A.more = function () { S.more = !S.more; };
 // Everything the bridge knows, in Tasmota's names, and a way to send any
 // command.
 function moreOf(d) {
   var h = d.lamp != null ? card(link(t('lm.follow'), 'lmFollow', d.ieee) + (d.lamp ? link(t('lm.alone'), 'lmAlone', d.ieee) : ''), 't0') : d.lan ? card(row(t('mo.model'), d.model), 't0') : card(row(t('mo.model'), d.model) + row(t('mo.manuf'), d.manuf) + macRow(t(d.ble ? 'mo.mac' : 'mo.ieee'), d.ble ? d.ieee.slice(4).match(/../g).join(':') : d.ieee) +
-    (d.ble ? row('RSSI', d.rssi + ' dBm') : row(t('mo.node'), nodeHex(d)) + row(t('mo.type'), d.type ? t('ty.' + d.type) : '') + row('LQI', d.raw)), 't0');
+    (d.ble ? row('RSSI', d.rssi + ' dBm') : row(t('mo.node'), nodeHex(d)) + row(t('mo.type'), d.type ? t('ty.' + d.type) : '') + row('LQI', d.raw) + (can('device_updates') ? upRow(d) : '')), 't0');
   d.eps.forEach(function (e) {
     var v = e.values || {};
     h += hd(t('mo.ep', {n: e.id}) + (e.name ? t('sep') + e.name : '')) + card(Object.keys(v).length ? Object.keys(v).map(function (k) { return '<div class="r"><span class="k mono">' + esc(k) + '</span><span class="v mono">' + esc(typeof v[k] === 'object' ? JSON.stringify(v[k]) : v[k]) + '</span></div>'; }).join('') : row(t('mo.none'), ' '), 't0');
@@ -828,7 +828,7 @@ A.raw = function () {
   var v = (S.v['rw-v'] || '').split(/[ ,]+/).filter(Boolean).map(Number);
   api('POST', '/api/devices/' + S.arg + '/command', {ep: +(S.v['rw-ep'] || 0), cmd: S.v['rw-cmd'].trim(), v: v}).then(function (r) { if (r.ok) toast(t('sent')); else fail(r); });
 };
-A.dvAsk = function (v) { api('POST', '/api/devices/' + v + '/interview').then(function (r) { if (r.ok) { toast(t('dvAsked')); loadDevices().then(R); } else fail(r); }); };
+A.dvAsk = function (v) { api('POST', '/api/devices/' + v + '/interview').then(function (r) { if (!r.ok) return fail(r); if (can('device_updates')) return upAlong(v); toast(t('dvAsked')); loadDevices().then(R); }); };
 A.dvRm = function (v) { ask(t('dvRmTitle', {name: devName(D.by[v])}), t(D.by[v].lan ? 'yl.rmLead' : D.by[v].ble ? 'bl.rmLead' : 'dvRmLead'), t('remove'), 'dvRmGo', true); S.sheet.dev = v; };
 A.dvRmGo = function () {
   var sh = S.sheet, id = S.arg;
