@@ -326,10 +326,16 @@ def all_at_once(b, m):
     soon("every command is answered", lambda: len(answers()) == 10 * len(keys), 15)
     check(set(answers()) == {'{"ZbSend":"Done"}'}, "and none refused", set(answers()))
     soon("and the page knows", lambda: all(e["values"]["Power"] == 1 for d in b.devices().values() for e in d["eps"] if (d["node"], e["id"]) in keys), 15)
-    for (n, e) in keys:
-        if not was[n][[k for k in keys if k[0] == n].index((n, e))]:
-            b.ask(f"flip {n:x} {e}")
-    time.sleep(1.5)
+    # As they were. A command that is tried again, on a busy computer, may come after somebody's hand.
+    off = [(n, e) for n, e in keys if not was[n][[k for k in keys if k[0] == n].index((n, e))]]
+    for i in range(3):
+        for n, e in off:
+            if powers(b, n)[[k for k in keys if k[0] == n].index((n, e))]:
+                b.ask(f"flip {n:x} {e}")
+        time.sleep(1.5)
+        if {n: powers(b, n) for n in was} == was:
+            break
+    check({n: powers(b, n) for n in was} == was, "and all is as it was")
 
 
 def all_asked(b, m):
@@ -404,6 +410,7 @@ def triggers(b, m):
     check(rules(b) == doc, "and can be stored again")
     refused(b, "PUT", "rules", dict(old, rules=[]), "changed")
     check(rules(b) == doc, "but not over what somebody else has stored since")
+    check((powers(b, 0x1A01)[0], powers(b, 0x1A07)[1]) == (0, 0), "both are off before", powers(b, 0x1A01), powers(b, 0x1A07))
     b.ask("flip 1a01 1")
     soon("a linked switch follows", lambda: powers(b, 0x1A07)[1] == 1)
     b.ask("flip 1a07 2")
