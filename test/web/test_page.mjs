@@ -2496,7 +2496,7 @@ const FLOWS = {
         await sleep(300);
         const text = await p.run('document.body.innerText');
         ok(text.length > 40 && !/bluetooth|藍牙/i.test(text), lang + ' ' + s + ' speaks of Bluetooth', text);
-        ok(!/yeelight/i.test(text), lang + ' ' + s + ' speaks of Yeelight', text);
+        if (s === 'add') ok(/yeelight/i.test(text), lang + ': lamps on Wi-Fi can be added', text);
         if (s === 'add' && lang === 'en') ok(/five times/.test(text) && /another bridge/.test(text), lang + ': the other hints are there', text);
         if (s === 'bridge') {
           ok(await p.run(`document.querySelector('[data-a=zbSet]').getAttribute('aria-checked')`) === 'true' && !await p.run(`!!document.querySelector('[data-a=btSet]')`), lang + ': Zigbee has a switch, Bluetooth none');

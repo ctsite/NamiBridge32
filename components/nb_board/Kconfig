@@ -82,19 +82,19 @@ menu "NamiBridge32 board"
 
     config NB_BUILTIN_DRIVERS
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_TUYA_SETTINGS
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_TUYA_DEVICES
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_YEELIGHT
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_CIRCUITS
         bool

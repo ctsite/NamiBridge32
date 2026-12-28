@@ -28,7 +28,7 @@ For Tuya's cluster `EF00` the attribute is the data point's type and number, `02
 
 ## Built in
 
-The firmware of the Bridge Pro brings some itself (`USE_BUILTIN_DRIVERS`, `components/nb_zigbee/src/zb_builtin.c`), so these need no file:
+The firmware brings some itself (`USE_BUILTIN_DRIVERS`, `components/nb_zigbee/src/zb_builtin.c`), so these need no file:
 
 | Device | What it does |
 |---|---|
@@ -44,7 +44,7 @@ For another device add its lines to that file, and what kind of device it is to 
 
 ## Tuya's own data points
 
-Devices of model `TS0601` tell nothing by Zigbee's attributes: everything is a numbered data point in cluster `EF00`, and what a number means depends on the maker's code. The Bridge Pro knows some 1,400 of these codes (`USE_TUYA_DEVICES`, 13 KB; the ZB-GW03 has none of it), so such a device needs no file:
+Devices of model `TS0601` tell nothing by Zigbee's attributes: everything is a numbered data point in cluster `EF00`, and what a number means depends on the maker's code. The bridge knows some 1,400 of these codes (`USE_TUYA_DEVICES`, 13 KB; the ZB-GW03 has it since 0.12.0), so such a device needs no file:
 
 | What it is | What it becomes |
 |---|---|

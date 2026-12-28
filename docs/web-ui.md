@@ -191,7 +191,7 @@ Sensors that encrypt their readings have their key in the Xiaomi account they we
 
 ## Zigbee, Bluetooth, or both
 
-The ZB-GW03 serves Zigbee only since 0.4.0. Nothing on its page speaks of Bluetooth (`zigbeeOnly` in `test_page.mjs`).
+The ZB-GW03 has no Bluetooth since 0.4.0. Nothing on its page speaks of Bluetooth (`zigbeeOnly` in `test_page.mjs`).
 
 **Zigbee has its switch without Bluetooth, too**: a home moves to another bridge by it. This bridge is switched off when another takes over, or is made ready with its Zigbee off beside a Tasmota bridge that still runs. The question before switching off says to save a backup first when another bridge is to take over, on every board, since that can't be done any more while Zigbee is off.
 
@@ -226,7 +226,7 @@ From then on it is a lamp like the others: power, brightness, warmth, triggers, 
 
 ## Yeelight lamps
 
-Xiaomi's desk lamp and its kin are on Wi-Fi, not on the air (`yeelight.js`, Bridge Pro). They are added where every device is, under *Add*, below what comes by Bluetooth.
+Xiaomi's desk lamp and its kin are on Wi-Fi, not on the air (`yeelight.js`). They are added where every device is, under *Add*, below what comes by Bluetooth.
 
 - **The page looks as soon as it opens**, for four seconds, and a found lamp has one button, *Add*. A lamp that is here already says so and leads nowhere new.
 - **Nothing found is the likely case the first time**, because LAN Control is off in Yeelight's app or a router keeps the call from the lamp. The first is said at the top before anything went wrong; for the second there is a field for the address, and *Search Again* becomes *Ask This Address* once something is in it.

@@ -6,7 +6,7 @@
 //
 //   USE_ETHERNET          a network cable (nb_net_eth.c)
 //   USE_BLUETOOTH         sensors over Bluetooth (nb_ble, nb_sensors.c); not on
-//                         the ZB-GW03, which serves Zigbee only
+//                         the ZB-GW03, which has no memory for it
 //   USE_BLUETOOTH_LAMPS   and lamps, which are sent to (nb_lamps.c, lamp_codec.c)
 //   USE_BLUETOOTH_AROUND  a list of what else is heard, for the page (nb_ble.c)
 //   USE_BLUETOOTH_KEYS    what sensors say encrypted (ble_adv.c, nb_keys.c), with

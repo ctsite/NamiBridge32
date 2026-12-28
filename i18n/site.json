@@ -71,9 +71,9 @@
     "more_h2": "What else it speaks",
     "more": [
       ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth."],
-      ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. Not on the ZB-GW03."],
-      ["Tuya", "The TS0601 family too, by the definitions of zigbee-herdsman-converters, except on the ZB-GW03. For anything missing, upload a driver file."],
-      ["MQTT", "Every reading goes out as JSON, and every device takes commands. The ZB-GW03 and the SLZB-MR5U also show up in Home Assistant by themselves."]
+      ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. The ZB-GW03 has Yeelight from 0.12.0 on, and no Bluetooth."],
+      ["Tuya", "The TS0601 family too, by the definitions of zigbee-herdsman-converters, on the ZB-GW03 from 0.12.0 on. For anything missing, upload a driver file."],
+      ["MQTT", "Every reading goes out as JSON, and every device takes commands. Home Assistant finds them by itself, with a Bridge Pro from 0.12.0 on."]
     ],
 
     "inst_h2": "Two ways to install it",
@@ -272,9 +272,9 @@
     "more_h2": "還接得上這些",
     "more": [
       ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。"],
-      ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。ZB-GW03 不支援。"],
-      ["塗鴉", "TS0601 系列也可以，依照 zigbee-herdsman-converters 的定義（ZB-GW03 除外）。缺少的裝置可以自己上傳驅動檔。"],
-      ["MQTT", "每個讀數都以 JSON 送出，每個裝置都能用指令控制。ZB-GW03 和 SLZB-MR5U 還支援 Home Assistant 自動探索。"]
+      ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。ZB-GW03 從 0.12.0 起支援 Yeelight，沒有藍牙。"],
+      ["塗鴉", "TS0601 系列也可以，依照 zigbee-herdsman-converters 的定義（ZB-GW03 從 0.12.0 起）。缺少的裝置可以自己上傳驅動檔。"],
+      ["MQTT", "每個讀數都以 JSON 送出，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 從 0.12.0 起）。"]
     ],
 
     "inst_h2": "兩種安裝方式",

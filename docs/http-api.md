@@ -103,7 +103,7 @@ Who knows the id a Bluetooth lamp listens to controls it, so no answer, message 
 
 ## Yeelight lamps
 
-Only with the feature `yeelight`, which the ZB-GW03 doesn't have. The lamps are on the home's network, with *LAN Control* switched on in Yeelight's app.
+Only with the feature `yeelight`, which the ZB-GW03 has since 0.12.0. The lamps are on the home's network, with *LAN Control* switched on in Yeelight's app.
 
 | Request | |
 |---|---|
