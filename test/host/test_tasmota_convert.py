@@ -6,6 +6,8 @@ import json
 import struct
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -193,6 +195,45 @@ check(([x["cmd"] for x in got], count, links), (["ZbConfig", "ZbStatus0", "ZbSta
 check(Efr32.levels, {"WebLog": 2, "MqttLog": 0, "SysLog": 0}, "and its logs are as they were")
 image = b"\xe9" + bytes(0x11F) + struct.pack("<I", 0x4E425244) + b"zbbpro".ljust(28, b"\0")
 check([tasmota_backup.board_of(x) for x in (image, image[:0x120] + bytes(32), b"PK" + image[2:], b"")], ["zbbpro", None, None, None], "the board an image is for")
+
+
+
+class Small:
+    """Tasmota with a file system of 100 KB: the files go back into it."""
+    host = "127.0.0.1"
+
+    def __init__(self):
+        self.files, self.asked = {"/same.be": b"same"}, []
+
+    def ask(self, command, *_):
+        name, _, arg = command.partition(" ")
+        self.asked.append(name)
+        if name == "UfsFree":
+            return {"UfsFree": 100 - sum(len(x) for x in self.files.values()) // 1024}
+        if name == "UrlFetch":
+            self.files["/" + arg.split("/", 4)[4]] = urllib.request.urlopen(arg, timeout=5).read()
+        return {name: "Done"}
+
+    def get(self, path, *_, **__):
+        name = urllib.parse.unquote(path.partition("=")[2])
+        if name not in self.files:
+            raise tasmota_backup.Failed(name)
+        return self.files[name], {}
+
+
+with tempfile.TemporaryDirectory() as folder:
+    want = {"/same.be": b"same", "/autoexec.be": b"load" * 100, "/sub/rule.be": b"x" * 5000, "/radio.hex": b":" * 500000}
+    for name, data in want.items():
+        Path(folder + name).parent.mkdir(exist_ok=True)
+        Path(folder + name).write_bytes(data)
+    small, said = Small(), []
+    was, tasmota_backup.say = tasmota_backup.say, said.append
+    tasmota_backup.put_files(small, folder)
+    tasmota_backup.say = was
+    del want["/radio.hex"]
+    check(small.files, want, "scripts go back, and a file there is no room for doesn't")
+    check([x for x in said if "/radio.hex" in x], ["  /radio.hex: left in the backup, since it has 489 KB and Tasmota's file system 95 KB of room now"], "which is said")
+    check(small.asked.count("UrlFetch"), 2, "nor is it tried")
 
 print(f"test_tasmota_convert: {done} checks, {failed} failed")
 sys.exit(1 if failed else 0)

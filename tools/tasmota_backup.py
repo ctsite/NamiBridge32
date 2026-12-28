@@ -51,6 +51,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tasmota_convert  # noqa: E402
 
 FLASH = 0x400000
+SPARE = 32              # KB that stay free in Tasmota's file system
+SLOT = 0x1D0000         # room for a firmware once NamiBridge32 has taken the rescue system's place
 PIECE = 2048            # Tasmota's Berry gives no more in one answer
 SETTINGS = ("Status 0", "Module", "Template", "GPIO", "Rule1", "Rule2", "Rule3", "Timers", "Var", "Mem", "Topic", "FullTopic",
             "GroupTopic", "MqttHost", "MqttPort", "MqttUser", "DeviceName", "Hostname", "Timezone", "TimeStd", "TimeDst",
@@ -330,6 +332,9 @@ def save(a):
         app = image(flash, running_app(flash))
         (out / "tasmota.bin").write_bytes(app)
         say(f"  the firmware is whole, {len(app)} bytes")
+        if len(app) > SLOT:
+            say(f"  It is larger than the {SLOT >> 10} KB that NamiBridge32 has room for once it is installed: 'back' can't bring it back then.")
+            say("  The way back is flash.bin, written by a cable with the case open")
     write_import(out)
 
 
@@ -409,7 +414,9 @@ def install(a):
 
     def ours():
         try:
-            return json.loads(urllib.request.urlopen(f"http://{a.host}/api/info", timeout=4).read()).get("version")
+            info = json.loads(urllib.request.urlopen(f"http://{a.host}/api/info", timeout=4).read())
+            # It restarts once more, to take over the place of the rescue system.
+            return None if info.get("finishing") else info.get("version")
         except (OSError, ValueError, AttributeError):
             return None
     version = wait_for("NamiBridge32", 300, ours)
@@ -467,6 +474,9 @@ def back(a):
             if "no_rescue" not in why:
                 raise Failed(f"NamiBridge32 refuses: {why}. With an admin password, use its Firmware page: Tasmota's rescue system, "
                              "or upload tasmota.bin there")
+            if len(app) > SLOT:
+                raise Failed(f"this Tasmota has {len(app) >> 10} KB and NamiBridge32 room for {SLOT >> 10}. What is left is flash.bin of the "
+                             "backup, written by a cable with the case open, or a smaller build of Tasmota on its Firmware page")
             say("Uploading Tasmota")
             r = urllib.request.Request(f"http://{host}/api/firmware/upload?other=1", app,
                                        {"Content-Type": "application/octet-stream", "X-Nami": "1", "Cookie": a.cookie})
@@ -515,6 +525,13 @@ def put_files(t, files):
     at = {name: f"/{secret}{name}" for name in todo}
     server, me = serve({at[name]: (have / name[1:]).read_bytes() for name in todo}, t.host)
     for name in todo:
+        # Smallest first, so what is left out is large: mostly a radio's firmware, which Tasmota
+        # needs to flash it and not to run. A file system filled to the brim keeps no settings.
+        free = t.ask("UfsFree").get("UfsFree")
+        size = len((have / name[1:]).read_bytes()) // 1024 + 1
+        if isinstance(free, int) and size + SPARE > free:
+            say(f"  {name}: left in the backup, since it has {size} KB and Tasmota's file system {free} KB of room now")
+            continue
         for parent in list(Path(name).parents)[-2::-1]:
             t.ask(f"UfsMkdir {parent}")     # there already, mostly
         # A large file takes it a minute, and it answers nobody meanwhile.

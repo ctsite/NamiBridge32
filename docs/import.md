@@ -34,7 +34,9 @@ tools/tasmota_backup.py back ~/backups/bridge 192.0.2.7
 
 It starts Tasmota's rescue system, uploads `tasmota.bin` there, compares the settings with the backup, and brings back the files, which NamiBridge32's own file system has replaced. Tasmota's settings are never touched by NamiBridge32, so Wi-Fi, rules and names are there at once. It takes about five minutes. Restart Tasmota once afterwards, so that its scripts run.
 
-- With **two slots** there is no rescue system, and `back` has NamiBridge32 itself install `tasmota.bin`.
+- With **two slots**, which every installation ends with since 0.11.0, there is no rescue system, and `back` has NamiBridge32 itself install `tasmota.bin`. It has to fit into 1856 KB.
+- **On a ZB-GW03 it usually doesn't**: Tasmota's `tasmota32.bin` has 1872 KB in 13.2 and 2190 KB in 16.1. `save` says so before anything is installed. What is left then is `flash.bin`, written by a cable with the case open, or a smaller build of Tasmota.
+- **Tasmota's file system has 320 KB then**, on a Bridge Pro 1344 KB before. The smallest files go back first, so scripts and drivers do; a radio's firmware (`.hex`, some 500 KB) stays in the backup. Tasmota runs without it.
 - If the page has an admin password, start with Firmware › Start Tasmota's Rescue System (or Install Tasmota from a File) by hand. `back` goes on from there.
 - The Zigbee network is in the radio. It is the same one as long as NamiBridge32 continued it; what was paired in the meantime is in the network, and Tasmota asks for its name.
 - **An update of the CC2652P erases its memory.** NamiBridge32 puts the network back from its own settings, so Tasmota finds it there afterwards as well.
