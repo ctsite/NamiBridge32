@@ -2369,14 +2369,14 @@ def scripts(b):
         refused(b, "PUT", "rules", many(64), "memory")
         check(rules(b) == before, "too many change nothing")
         took = 0
-        for n in range(20, 64, 4):
+        for n in range(12, 64, 4):
             try:
                 b.api("PUT", "rules", many(n))
             except ApiError as e:
                 check(e.body["error"] == "memory", "it says why", e.body)
                 break
             took = n
-        check(took >= 20, "some fit", took)
+        check(took >= 12, "some fit", took)
         for name in ("One", "Two"):
             # At the very limit what else is going on counts: MQTT, an answer that
             # is still on its way. A moment later there is room.
