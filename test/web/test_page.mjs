@@ -125,6 +125,7 @@ const statistics = async (p, m, lang) => {
   await act('close');
   await sc({usage_save: 'fail'});
   await p.run(`document.getElementById('us-sw').click()`);
+  await p.until(`!!document.querySelector('.toast').textContent`, 'why it was not saved'); // until then the switch may look as if nobody had tapped it
   await p.until(`!document.getElementById('us-sw').disabled&&document.getElementById('us-sw').getAttribute('aria-checked')==='true'`, 'a switch that was not saved goes back');
   await sc({usage_save: 'ok'});
   await p.run(`document.getElementById('us-sw').click()`);
