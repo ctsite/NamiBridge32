@@ -377,6 +377,16 @@ static bool verified(const esp_partition_t *part, size_t base, size_t size)
 }
 #endif
 
+int slot_official(void)
+{
+    // A check that finds no memory fails like a wrong signature.
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 32 * 1024) {
+        return -1;
+    }
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    return verified(run, 0, run->size);
+}
+
 esp_err_t slot_end(void)
 {
     if (s.written != s.size) {

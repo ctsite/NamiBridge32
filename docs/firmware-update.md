@@ -26,7 +26,7 @@ The bridge asks its source by itself, so that every page can say that there is a
 
 - **When**: 5 to 20 minutes after the start, at random, so that after a power cut not all bridges ask at once; then every 24 hours. An hour later when nobody answered. Ten minutes later when it isn't the moment: no network, an update or its self-test under way, devices joining, a scan of the map, the radio's own update, or too little memory free (72 KB, or 40 with PSRAM). A check from the Firmware page counts as that day's. Another source or channel is asked within seconds.
 - **What counts**: a version newer than the one that runs, with a file for this board. Once it is installed or taken back, or the channel changes, the dot goes. An official version in the place of one's own isn't news. A source that can't be read changes nothing.
-- **What it tells**: it is one `GET` of the source's address, with the name NamiBridge32 and nothing about the bridge, its version or its devices. As with any website, the server sees the address the home has on the internet. With an update source of one's own only that one is asked.
+- **What it tells**: it is one `GET` of the source's address, with the name NamiBridge32 and nothing about the bridge, its version or its devices. As with any website, the server sees the address the home has on the internet. With an update source of one's own only that one is asked. What a bridge tells of itself, after its owner agreed, goes another way: [usage-statistics.md](usage-statistics.md).
 - It is kept in memory only. In a build without a source nothing is asked.
 
 ### Channels
@@ -116,9 +116,9 @@ In QEMU, with Tasmota's own bootloader, table and safeboot from `tasmota32.facto
 1. `version.txt` says the version, `0.10.0` or `0.10.0-beta.1`. Commit and push it.
 2. `git tag -a <version>` with the notes as its message, one line starting with `- ` for each thing that changed: the bridge shows those lines. Push the tag.
 
-The tag starts `.github/workflows/release.yml`. It builds all boards in ESP-IDF's own container and signs them. It refuses when the tag isn't what `version.txt` says, when the notes are missing, when a key isn't the one whose public half is in `certs/`, and when the page wasn't made small. Then it publishes the release at GitHub, a beta as a pre-release. `.github/workflows/pages.yml` follows by itself and builds the [website](https://namibridge32.ctsite.cc/) anew: `tools/pages.py` fetches the latest release and the newest beta, compares them with their `SHA256SUMS`, and lays out `firmware/` and `install/`.
+The tag starts `.github/workflows/release.yml`. It builds all boards in ESP-IDF's own container and signs them. It refuses when the tag isn't what `version.txt` says, when the notes are missing, when a key isn't the one whose public half is in `certs/`, and when the page wasn't made small. Then it publishes the release at GitHub, a beta as a pre-release. `.github/workflows/pages.yml` follows by itself and builds the [website](https://namibridge32.ctsite.cc/) anew: `tools/pages.py` fetches the latest release and the newest beta, compares them with their `SHA256SUMS`, and lays out `firmware/` and `install/`. The relay for usage statistics isn't part of it: a report of a new shape needs it deployed first.
 
-A release at GitHub has the files above, `SHA256SUMS`, and `symbols-<version>-<board>.elf.gz`, which turn the addresses of a crash into source lines.
+A release at GitHub has the files above, `SHA256SUMS`, and `symbols-<version>-<board>.elf.gz`, which turn the addresses of a crash into source lines ([usage-statistics.md](usage-statistics.md#where-it-crashed)).
 
 What it needs, once: the repository's secrets `NB_SIGNING_KEY_ECDSA` and `NB_SIGNING_KEY_RSA3072` with the text of the two keys, and Pages with *GitHub Actions* as its source. A fork has keys of its own, and their public halves in `certs/`.
 

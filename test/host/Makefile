@@ -25,6 +25,8 @@
 # the values that are sent alone, and what a new name does to them.
 # test_circuits covers lamps that a wall switch cuts off from power, with the
 # code that tells Bluetooth lamps (nb_lamps.c).
+# test_usage covers what a report of the usage statistics holds and when it goes
+# out, and what kind of device the bridge takes one for.
 # test_time covers time zones, when their offset changes, and the sun there.
 # test_ble_adv covers what Bluetooth sensors say, and arbitrary bytes;
 # test_lamp what goes to and from the LampSmart Pro lamps, test_yeelight to and
@@ -48,7 +50,7 @@ WEB_DIR := $(ROOT)/components/nb_web/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_circuits
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_circuits test_usage
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -141,6 +143,11 @@ $(BUILD)/test_topics: test_topics.c check.h esp_err.h nb_features.h $(BR_DIR)/nb
 $(BUILD)/test_circuits: test_circuits.c sim.c sim.h fake_ncp.c fake_ncp.h odd.h check.h esp_err.h nb_features.h esp_log.h esp_random.h $(wildcard freertos/*.h) $(BR_DIR)/nb_circuits.c $(BR_DIR)/nb_lamps.c $(BLE)/src/lamp_codec.c $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h $(RULES)/src/*.c $(RULES)/include/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ROOT)/components/nb_bridge/include -I$(BLE)/include -I$(RULES)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_circuits.c sim.c fake_ncp.c $(BR_DIR)/nb_circuits.c $(BR_DIR)/nb_lamps.c $(BLE)/src/lamp_codec.c $(wildcard $(RULES)/src/*.c) $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(BUILD)/cJSON.o -lm
+
+USAGE := $(ROOT)/components/nb_usage/src
+$(BUILD)/test_usage: test_usage.c check.h $(USAGE)/nb_usage_report.c $(USAGE)/nb_usage_report.h $(SET_DIR)/nb_starts.c $(SET_DIR)/../include/nb_starts.h $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h ../fixtures/*.json ../fixtures/usage/*.json)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(USAGE) -I$(SET_DIR)/../include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_usage.c $(USAGE)/nb_usage_report.c $(SET_DIR)/nb_starts.c $(TOPICS) $(BUILD)/cJSON.o -lm
 
 $(BUILD)/test_time: test_time.c check.h $(NET_DIR)/nb_net_rules.c $(NET_DIR)/nb_net_rules.h $(ROOT)/components/nb_rules/src/nb_sun.c
 	@mkdir -p $(dir $@)

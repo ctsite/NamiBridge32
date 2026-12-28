@@ -141,6 +141,18 @@ cJSON *nb_bridge_drivers_json(void);
 const char *nb_bridge_driver_put(const char *name, const char *text, size_t len, int *line);
 const char *nb_bridge_driver_remove(const char *name);
 
+// How many of everything there are, for usage statistics: each() gets every
+// device that is in use, by "zigbee", "bluetooth" or "wifi", its kind, and what
+// it says of its maker and model. Called with the lock held.
+typedef struct {
+    const char *zigbee;         // "online", "offline", "repeater", "off"
+    char radio[32];             // its firmware
+    bool bluetooth;
+    int triggers, links, groups, circuits;
+} nb_census_t;
+typedef void (*nb_census_cb)(void *ctx, const char *via, const char *kind, const char *maker, const char *model);
+void nb_bridge_census(nb_census_t *out, nb_census_cb each, void *ctx);
+
 // The last starts, [{"boot","at","why","version"}]; only with USE_RESTART_LOG.
 cJSON *nb_bridge_restarts_json(void);
 

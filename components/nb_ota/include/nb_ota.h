@@ -8,9 +8,11 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "cJSON.h"
 #include "esp_err.h"
+#include "sdkconfig.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -64,6 +66,21 @@ esp_err_t nb_ota_check(cJSON **result);
 bool nb_ota_update(char *out, size_t len);
 // Whether the bridge has nothing more important to do than to look now.
 void nb_ota_idle(bool (*cb)(void));
+// Whether now is a moment for such a thing: online, no update and no self-test,
+// enough memory for TLS, and the bridge has nothing more important to do.
+bool nb_ota_good_moment(void);
+// One connection of the bridge's own at a time, since TLS takes some 40 KB:
+// waits for the turn, false when it didn't come. Then nb_ota_turn_end().
+bool nb_ota_turn(uint32_t wait_ms);
+void nb_ota_turn_end(void);
+const char *nb_ota_channel(void);     // "stable" or "beta"
+const char *nb_ota_layout(void);      // "two", "single" or "none" (slots)
+// Whether the running image carries the project's signature: 1 or 0, below 0
+// when it couldn't be read now. Reads all of it, on the caller's task.
+int nb_ota_official(void);
+#if CONFIG_NB_BOARD_EMULATOR
+void nb_ota_source(char *out, size_t len);
+#endif
 // Download and install the latest release in the background (checks first
 // when needed). ESP_ERR_INVALID_STATE while busy, ESP_ERR_NOT_FOUND when
 // there is no newer release with a file for this build.

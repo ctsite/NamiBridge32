@@ -265,6 +265,16 @@ Only in a build with `USE_DEVICE_UPDATES`, which is off. `updates.js`, one row o
 - **Channel** stands right below the update source, as two halves of one control: Stable, or Beta. It belongs to the project's own source, so with an address of one's own it isn't there. Only Beta has a line below that says what it means. Changing it takes away what the last check found, since that was the other list's.
 - Off, a damaged file and one for another board are refused as before.
 
+## Usage statistics
+
+`usage.js`. What is sent, when and to whom is in [usage-statistics.md](usage-statistics.md).
+
+- **The question opens once by itself**, on the first visit to one of the four main pages, never over something the person opened, an update or another sheet. It shows what this bridge would send, in four rows with its own numbers, and the way to the whole report and the privacy page. *Share* and *Don't Share* are the same size.
+- **Closed without an answer it stays as a card** under the title of *Devices*, until somebody answers. Nothing is sent until then.
+- **The switch** is on *Information*, with the last report's time and *What Is Sent*, which shows the report as it is, letter by letter.
+- **It says no word like "anonymous"**, but what is in it and what isn't: the maker and the model of a Zigbee device are named in the first sentence.
+- On a build that sends nothing there is none of it, nor in the website's demo.
+
 ## Strengthening another network
 
 *Repeater* is not a third radio but a role of Zigbee, so it is on the Zigbee network's page and not among the switches. As a repeater the bridge joins a network that is already there and relays for it. Those devices stay with their own server: nothing here lists, names or triggers them, and the page doesn't pretend otherwise. The bridge's own devices rest, exactly as while Zigbee is off.

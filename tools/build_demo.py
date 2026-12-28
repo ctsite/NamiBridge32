@@ -31,7 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 IP = "192.0.2.57"
 TESTS = ("Coat rack spot", "Shed lamp")     # lamps that don't answer, for the page's tests
 SOURCE = re.search(r'default "(https://[^"]+/release\.json)"', (ROOT / "components/nb_ota/Kconfig").read_text("utf8"))[1]
-WITHOUT = ("keys", "updates")               # switched off in the releases, too
+WITHOUT = ("keys", "updates",               # switched off in the releases, too
+           "usage")                         # a demo has nothing to report
 
 
 def views(bridge):
@@ -75,6 +76,7 @@ def home(t, version):
     out["network"]["current"]["ip"] = IP
     out["bridge"].update(board="Zigbee Bridge Pro", psram=True, build_time=time.strftime("%b %d %Y %H:%M:%S"))
     out["firmware"].update(source=re.sub(r"^https://|/[^/]*$", "", SOURCE), source_url=SOURCE, source_default=SOURCE, channel="beta" if "-" in version else "stable", build="zbbpro", rescue=False)
+    out["info"].pop("usage")
     out["info"]["features"].remove("tasmota")   # its rescue system, which isn't in a browser
     return out
 

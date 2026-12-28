@@ -54,13 +54,15 @@ LIMIT = 131072
 # Concatenated in this order inside one function scope.
 JS_FILES = ("core.js", "views.js", "setup.js", "settings.js", "devices.js", "triggers.js", "map.js", "bridge.js",
             "time.js", "move.js", "around.js", "keys.js",
-            "topics.js", "tuya.js", "updates.js", "yeelight.js", "circuits.js", "restarts.js", "mqttlog.js", "main.js")
+            "topics.js", "tuya.js", "updates.js", "yeelight.js", "circuits.js", "restarts.js", "mqttlog.js", "usage.js",
+            "main.js")
 # What some boards can't do, and their page leaves out: the script and the
 # prefix of its strings. Other scripts ask can('move') before they use it.
 PARTS = {"move": ("move.js", "mv."), "around": ("around.js", "ar."), "keys": ("keys.js", "ky."),
          "topics": ("topics.js", "tp."), "tuya": ("tuya.js", "tu."), "updates": ("updates.js", "up."),
          "yeelight": ("yeelight.js", "yl."), "restarts": ("restarts.js", "rs."),
-         "mqttlog": ("mqttlog.js", "ml."), "circuits": ("circuits.js", "ci.")}
+         "mqttlog": ("mqttlog.js", "ml."), "circuits": ("circuits.js", "ci."),
+         "usage": ("usage.js", "us.")}
 
 # String lookups: t('key'), T(), tl(); tn('key', n) / Tn(), which pick
 # key0 (when present) or the plural form's key (key1, keyN, keyFew...) by

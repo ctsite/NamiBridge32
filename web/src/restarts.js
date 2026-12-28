@@ -12,8 +12,7 @@ ENTER.restarts = function () {
 };
 function rsWhen(x) {
   if (!x.at) return t('rs.noTime');
-  var at = new Date(x.at * 1000);
-  try { return at.toLocaleString(LANGS[S.lang].html, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); } catch (e) { return at.toLocaleString(); }
+  return when(x.at);
 }
 V.restarts = function () {
   return head(t('rs.t'), t('rs.lead')) + (!S.rs ? card(skel(t('loading'), 4), 'm16') : card(S.rs.map(function (x) {

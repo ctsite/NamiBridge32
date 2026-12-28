@@ -85,6 +85,10 @@ SCENARIOS = {
     "bluetooth": (["yes", "no"], "no: a zbbpro built without it"),
     "home": (["usual", "large"], "19 devices, or 55 with every kind of reading"),
     "circuits": (["none", "set", "many"], "lamps on the keys of wall switches, of every kind; or eight on one key as well"),
+    "usage": (["off", "ask", "unanswered", "on", "checking", "none"],
+              "usage statistics: turned off, never asked, asked but not answered, on, the bridge still finding out "
+              "whose version it runs (15 s), or a build without them"),
+    "usage_save": (["ok", "fail"], "saving the choice about usage statistics"),
     "groups": (["named", "old", "many"], "one group with a name; those of a bridge before as well: 20 found on its devices, 10 only in a trigger; or more, with devices in several of them"),
 }
 DEFAULTS = {k: v[0][0] for k, v in SCENARIOS.items()}
@@ -133,6 +137,7 @@ class Bridge:
 
     def __init__(self, scenario, port):
         self.sc = dict(scenario)
+        self.usage_reset()
         self.port = port
         self.lock = threading.RLock()
         self.down_until = 0
@@ -221,8 +226,47 @@ class Bridge:
 
     # ---- bridge ------------------------------------------------------------------
 
+    # ---- usage statistics (docs/usage-statistics.md): nothing leaves this mock ----
+
+    def usage_reset(self):
+        pick = self.sc["usage"]
+        self.usage = {"share": {"on": True, "off": False}.get(pick), "seen": pick in ("unanswered", "on", "off")}
+        self.usage_id = "1804289383.846930886" if pick == "on" else None
+        self.usage_sent = int(now()) - 7200 if pick == "on" else None
+        self.usage_ready_at = now() + (15 if pick == "checking" else 0)
+
+    def usage_info(self):
+        if self.sc["usage"] == "none":
+            return None
+        return dict(self.usage) if now() >= self.usage_ready_at else {"ready": False}
+
+    def usage_view(self, home):
+        """What the bridge would send now, made from the home it has."""
+        zigbee = self.sc["board"] != "zbgw03"
+        count = {}
+        for d in home.devices.values():
+            has = lambda c: any(c in e.get("in", []) for e in d["eps"])  # noqa: E731
+            kind = "lamp" if has(8) else "curtain" if has(258) else "switch" if has(6) else "climate" if has(1026) else "door" if has(1280) else "remote"
+            via = "wifi" if d.get("lan") else "bluetooth" if d.get("ble") else "zigbee"
+            key = (via, kind) + ((d.get("manuf") or "unknown", d.get("model") or "unknown") if via == "zigbee" else (None, None))
+            count[key] = count.get(key, 0) + 1
+        models = [{"via": k[0], "kind": k[1], "maker": k[2], "model": k[3], "devices": n}
+                  for k, n in sorted(count.items(), key=lambda x: (-x[1], [y or "" for y in x[0]]))][:48]
+        on = 1 if self.usage_id else 0
+        report = {
+            "schema": 1, "report": "daily", "id": self.usage_id, "firmware": self.version, "official": True,
+            "board": self.sc["board"] if self.sc["board"] != "cable" else "zbgw03", "channel": "stable", "layout": "single", "psram": zigbee,
+            "network": "wifi", "zigbee": "online", "radio": "Z-Stack 20250321" if zigbee else "EmberZNet 9.1.2.0", "bluetooth": zigbee, "mqtt": True,
+            "uptime_h": 17, "restarts": {"power": 0, "planned": on, "rollback": 0, "low_voltage": 0, "crash": on, "watchdog": 0, "zigbee": 0, "other": 0},
+            "crash_after_h": 30 if on else None, "crash_at": "400d8b2e 400d91c4 40085a10" if on else None,
+            "triggers": 3, "links": 1, "zigbee_groups": 1, "circuits": 0, "devices": len(home.devices), "models": models,
+        }
+        return dict(self.usage, host="namibridge32.ctsite.cc", last_sent=self.usage_sent, report=report)
+
     def info(self, via, session):
+        usage = self.usage_info() if session and via == "home" else None
         return {
+            **({"usage": usage} if usage else {}),
             "product": "NamiBridge32", "version": self.version, "bridge_id": BRIDGE_ID, "hostname": self.hostname,
             "mode": self.mode, "admin": self.admin, "session": session, "via": via, "lang": self.lang,
             "features": [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp"],
@@ -533,6 +577,8 @@ class Handler(BaseHTTPRequestHandler):
         ("PUT", r"/api/network", "put_network", "session"),
         ("GET", r"/api/timezone", "get_timezone", "session"),
         ("PUT", r"/api/timezone", "put_timezone", "session"),
+        ("GET", r"/api/usage", "get_usage", "session"),
+        ("PUT", r"/api/usage", "put_usage", "session"),
     ]
 
     def route(self, method):
@@ -623,6 +669,8 @@ class Handler(BaseHTTPRequestHandler):
             b.sc.update(changes)
             if {"mode", "admin"} & set(changes):
                 b.reset()
+            if "usage" in changes:
+                b.usage_reset()
         print("mock: scenario %s" % fmt_scenario(b.sc))
         return self.send(200, {"scenario": b.sc, "choices": {k: v[0] for k, v in SCENARIOS.items()}})
 
@@ -870,6 +918,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.err(400, "place")
             rules["place"] = place
         self.send(200, b.tz_view(rules.get("place")))
+
+    def get_usage(self, query):
+        if not self.b.usage_info() or "ready" in self.b.usage_info():
+            return self.err(404, "not_supported")
+        self.send(200, self.b.usage_view(self.server.home))
+
+    def put_usage(self, query):
+        b, d = self.b, self.json_body() or {}
+        share, seen = d.get("share"), d.get("seen")
+        if not ("share" in d or "seen" in d) or not isinstance(share, (bool, type(None))) or ("seen" in d and seen is not True):
+            return self.err(400, "bad_request")
+        if share is not None and b.sc["usage_save"] == "fail":
+            return self.err(500, "storage")
+        b.usage["seen"] = True
+        if share is not None and share is not b.usage["share"]:
+            b.usage["share"] = share
+            b.usage_id = "%d.%d" % (random.randint(1, 2**31 - 1), random.randint(1, 2**31 - 1)) if share else None
+            b.usage_sent = None
+        self.get_usage(query)
 
     def get_logs(self, query):
         try:
@@ -1220,7 +1287,7 @@ def main():
     server.home.lamps_answer = sc["lamp"] != "blocked"
     if sc["lamp"] in ("on", "gone"):
         server.home.lamp_on_lan("00021A2B3C4D5E6F", "Desk lamp", "desklamp", "192.168.1.31", failed=sc["lamp"] == "gone")
-    PAGE[:] = ([] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "tuya", "--without", "yeelight", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"])
+    PAGE[:] = ([] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "tuya", "--without", "yeelight", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"]) + (["--without", "usage"] if sc["usage"] == "none" else [])
     server.rebuild_if_changed()
     threading.Thread(target=bridge.ticker, daemon=True).start()
     sys.stdout.reconfigure(line_buffering=True)

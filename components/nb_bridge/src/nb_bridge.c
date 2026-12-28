@@ -1409,6 +1409,33 @@ cJSON *nb_bridge_zigbee_json(void)
     return o;
 }
 
+static void census_of(const zb_dev_t *d, nb_census_t *out, nb_census_cb each, void *ctx)
+{
+#ifdef USE_CIRCUITS
+    out->circuits += d->fed != NULL;
+#endif
+    each(ctx, d->lan ? "wifi" : d->ble ? "bluetooth" : "zigbee", zb_dev_kind(d), d->manuf, d->model);
+}
+
+void nb_bridge_census(nb_census_t *out, nb_census_cb each, void *ctx)
+{
+    memset(out, 0, sizeof(*out));
+    lock();
+    out->zigbee = s.repeater ? "repeater" : s.off ? "off" : zb_net_state() == ZB_RADIO_ONLINE ? "online" : "offline";
+    strlcpy(out->radio, s.repeater && s.rp.version ? s.rp.version : zb_net_version(), sizeof(out->radio));
+    out->bluetooth = sensors_listening();
+    out->triggers = cJSON_GetArraySize(get(nb_rules_doc(), "rules"));
+    out->links = cJSON_GetArraySize(get(nb_rules_doc(), "links"));
+    out->groups = groups_count();
+    for (zb_dev_t *d = zb_net_devices(); d; d = d->next) {
+        census_of(d, out, each, ctx);
+    }
+    for (int i = 0; i < sensors_count(); i++) {
+        census_of(sensors_at(i), out, each, ctx);
+    }
+    unlock();
+}
+
 // Whether the settings have the bridge's own network, as it is now. Joining
 // another one overwrites it in the radio.
 static bool network_safe(cJSON *doc)

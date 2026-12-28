@@ -156,7 +156,8 @@ V.net = function () {
   return h + hd(t('pwHd')) + card(row(t('adminPw'), t(pw ? 'onV' : 'offV')) + (pw ? link(t('pwRm'), 'pwRmAsk', null, 'bd') : link(t('setPw'), 'setPw')), 't0');
 };
 
-// What the bridge is and how it does. Nothing here is set.
+// What the bridge is and how it does. Nothing here is set, but for whether it
+// tells the project.
 V.info = function () {
   var b = S.bi, h = head(t('infoTitle'));
   if (!b) return h + hd(t('loading')) + card(skel(t('loading'), 4), 't0');
@@ -169,7 +170,7 @@ V.info = function () {
   h += grp(t('ig.mem'), row(t('bi.heap'), kb(b.heap_free)) + row(t('bi.low'), kb(b.heap_min)));
   h += grp(t('ig.addr'), row(t('bk.rssi'), rssiText(w.rssi)) + row(t('bi.chan'), w.channel) + row(t('bi.ip'), w.ip) + row(t('bi.host'), localName(w.hostname)));
   h += grp(t('ig.svc'), row(t('tab.mqtt'), mqText(m.state, m.error), mqCls(m.state)));
-  return h + '<div class="ac">' + btn(copyLabel('info', T('copyInfo')), 'copyInfo', {cls: 'b2 sm', html: 1}) +
+  return h + (S.info.usage ? usSettings() : '') + '<div class="ac">' + btn(copyLabel('info', T('copyInfo')), 'copyInfo', {cls: 'b2 sm', html: 1}) +
     '</div>' + card(link(t('erBtn'), 'erAsk', null, 'bd'), 'm16');
 };
 // Bridge information as text, for a bug report: without what says whose home

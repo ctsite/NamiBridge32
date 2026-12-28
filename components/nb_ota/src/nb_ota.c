@@ -1045,7 +1045,39 @@ esp_err_t nb_ota_check(cJSON **result)
     return err;
 }
 
-static bool good_moment(void)
+bool nb_ota_turn(uint32_t wait_ms)
+{
+    return s_one && xSemaphoreTake(s_one, pdMS_TO_TICKS(wait_ms)) == pdTRUE;
+}
+
+void nb_ota_turn_end(void)
+{
+    xSemaphoreGive(s_one);
+}
+
+const char *nb_ota_channel(void)
+{
+    return channel();
+}
+
+const char *nb_ota_layout(void)
+{
+    return slot_layout();
+}
+
+int nb_ota_official(void)
+{
+    return slot_official();
+}
+
+#if CONFIG_NB_BOARD_EMULATOR
+void nb_ota_source(char *out, size_t len)
+{
+    source(out, len);
+}
+#endif
+
+bool nb_ota_good_moment(void)
 {
     // Without PSRAM TLS lives in the internal memory, beside the radios.
     const size_t need = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? 40 * 1024 : 72 * 1024;
@@ -1065,7 +1097,7 @@ static void look_task(void *arg)
 #endif
     if (!url[0]) {
         // Uploads only. Another source begins this anew.
-    } else if (!good_moment()) {
+    } else if (!nb_ota_good_moment()) {
         look_in(LOOK_LATER);
     } else {
         cJSON *r = NULL;

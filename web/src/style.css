@@ -99,6 +99,7 @@ h2 { margin: 18px 0 0; font-size: 22px; line-height: 1.3; font-weight: 700; over
 .r .t3 { display: block; font-size: 12px; margin-top: 3px; color: var(--sub); }
 .r.lnk, .r.net { font-size: 17px; }
 .r.lnk { color: var(--accent); }
+a.r { text-decoration: none; }
 .r.net { min-height: 54px; }
 .mk { width: 26px; flex: none; display: flex; justify-content: center; }
 .r.tr { align-items: flex-start; }

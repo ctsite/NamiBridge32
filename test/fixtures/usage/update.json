@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "report": "update",
+  "updated_from": "0.10.0",
+  "id": "1804289383.846930886",
+  "firmware": "0.11.0",
+  "official": true,
+  "board": "zbbpro",
+  "channel": "stable",
+  "layout": "single",
+  "psram": true,
+  "network": "wifi",
+  "zigbee": "online",
+  "radio": "Z-Stack 20250321",
+  "bluetooth": true,
+  "mqtt": true,
+  "uptime_h": 17,
+  "restarts": {"power": 0, "planned": 1, "rollback": 0, "low_voltage": 0, "crash": 2, "watchdog": 0, "zigbee": 0, "other": 0},
+  "crash_after_h": 5,
+  "crash_at": "400d8b2e 400d91c4 40085a10",
+  "triggers": 12,
+  "links": 2,
+  "zigbee_groups": 3,
+  "circuits": 1,
+  "devices": 9,
+  "models": [
+    {"via": "zigbee", "kind": "lamp", "maker": "_TZ3000_abcdefgh", "model": "TS0502B", "devices": 4},
+    {"via": "zigbee", "kind": "switch", "maker": "_TZ3000_abcdefgh", "model": "TS0002", "devices": 2},
+    {"via": "bluetooth", "kind": "climate", "maker": null, "model": null, "devices": 1},
+    {"via": "wifi", "kind": "lamp", "maker": null, "model": null, "devices": 1},
+    {"via": "zigbee", "kind": "door", "maker": "unknown", "model": "other", "devices": 1}
+  ]
+}

@@ -7,24 +7,30 @@
 
 #include "nb_settings.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "nb_crash.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "soc/soc.h"
 
 #define NS_SETTINGS "nami"
 #define NS_SYS "nb_sys"
+#define K_STARTS "starts"
 #define MAX_DOC (32 * 1024)
 
 static const char *TAG = "boot";
 static SemaphoreHandle_t s_lock;
 static uint32_t s_boot_count;
 static char s_recorded_reason[24];
+static nb_starts_t s_starts; // written at the start and by nb_sys_starts_clear() only
 
 static char *read_text(const char *key, size_t *out_len)
 {
@@ -304,6 +310,65 @@ const char *nb_sys_restart_reason(void)
     default:
         return "unknown";
     }
+}
+
+// The code of this image, and the chip's ROM.
+static bool in_code(uint32_t a)
+{
+    extern const char _text_start[], _text_end[], _iram_text_start[], _iram_text_end[];
+    return (a >= (uintptr_t)_text_start && a < (uintptr_t)_text_end) ||
+           (a >= (uintptr_t)_iram_text_start && a < (uintptr_t)_iram_text_end) ||
+           (a >= SOC_IROM_MASK_LOW && a < SOC_IROM_MASK_HIGH);
+}
+
+static void starts_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS_SYS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_blob(h, K_STARTS, &s_starts, sizeof(s_starts));
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+void nb_sys_count_start(void)
+{
+    nvs_handle_t h;
+    size_t size = sizeof(s_starts);
+    bool have = false;
+    if (nvs_open(NS_SYS, NVS_READONLY, &h) == ESP_OK) {
+        have = nvs_get_blob(h, K_STARTS, &s_starts, &size) == ESP_OK && size == sizeof(s_starts);
+        nvs_close(h);
+    }
+    if (!have) {
+        memset(&s_starts, 0, sizeof(s_starts));
+    }
+    // The build's own hash: two builds may have the same version.
+    uint32_t image, at[NB_CRASH_AT];
+    memcpy(&image, esp_app_get_description()->app_elf_sha256, sizeof(image));
+    nb_crash_t c;
+    const bool crashed = nb_crash_take(&c);
+    if (crashed) {
+        char where[NB_CRASH_AT * 11 + 1] = "";
+        nb_crash_where(at, c.trace, NB_CRASH_TRACE, in_code);
+        for (int i = 0, k = 0; i < NB_CRASH_AT && at[i]; i++) {
+            k += snprintf(where + k, sizeof(where) - (size_t)k, " 0x%08x", (unsigned)at[i]);
+        }
+        ESP_LOGW(TAG, "It crashed after %u s in task %s: %s, at%s", (unsigned)c.uptime_s, c.task, c.why, where[0] ? where : " an unknown place");
+    }
+    nb_starts_count(&s_starts, image, nb_sys_restart_reason(), crashed ? (int64_t)c.uptime_s : -1, crashed ? at : NULL);
+    starts_save();
+}
+
+void nb_sys_starts(nb_starts_t *out)
+{
+    *out = s_starts;
+}
+
+void nb_sys_starts_clear(void)
+{
+    nb_starts_clear(&s_starts);
+    starts_save();
 }
 
 esp_err_t nb_sys_set_str(const char *key, const char *value)

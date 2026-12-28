@@ -22,6 +22,7 @@
 #include "nb_net.h"
 #include "nb_ota.h"
 #include "nb_settings.h"
+#include "nb_usage.h"
 #include "nb_web.h"
 
 static const char *TAG = "boot";
@@ -150,6 +151,7 @@ void app_main(void)
     ESP_LOGI(TAG, "NamiBridge32 %s on %s, start %u, restart reason %s", nb_ota_version(), nb_ota_chip_name(),
              (unsigned)nb_sys_boot_count(), nb_sys_restart_reason());
     nb_ota_boot();
+    nb_sys_count_start();
     add_psram();
     if (nb_settings_from_tasmota()) {
         nb_ota_after_tasmota();
@@ -168,6 +170,7 @@ void app_main(void)
     nb_mqtt_start();
     nb_button_start(on_button_reset);
     nb_ota_started();
+    nb_usage_start();
     ESP_LOGI(TAG, "Started; setup %s; %u bytes free, largest block %u", done ? "finished" : "not finished",
              (unsigned)heap_caps_get_free_size(MEM_CAPS), (unsigned)heap_caps_get_largest_free_block(MEM_CAPS));
     const esp_timer_create_args_t t = {.callback = look_after, .name = "nb_mem"};

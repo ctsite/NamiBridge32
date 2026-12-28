@@ -24,6 +24,7 @@
 
 #include "cJSON.h"
 #include "esp_err.h"
+#include "nb_starts.h"
 #include "nb_settings_doc.h"
 
 #ifdef __cplusplus
@@ -77,6 +78,14 @@ const char *nb_sys_recorded_restart_reason(void);
 // Why this start happened: the recorded reason, else the chip's own
 // (power_on, reset_button, restart, crash, watchdog, brownout, unknown).
 const char *nb_sys_restart_reason(void);
+
+// Counts this start by its cause, and logs what the crash before it left
+// behind. Once, after nb_ota_boot(): a start that only finishes an update
+// isn't one.
+void nb_sys_count_start(void);
+// This image's starts since they were last cleared, this one included.
+void nb_sys_starts(nb_starts_t *out);
+void nb_sys_starts_clear(void);
 
 // Small persistent values for the firmware's own bookkeeping (OTA
 // self-test, previous version, restart reason). Not settings.

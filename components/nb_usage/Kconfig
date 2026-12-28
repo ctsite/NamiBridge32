@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+menu "NamiBridge32 usage statistics"
+
+    config NB_USAGE_URL
+        string "Where usage statistics go"
+        default "https://namibridge32.ctsite.cc/usage/v1"
+        help
+            The relay (relay/usage/) that takes the reports of bridges whose
+            owners agreed to send them (docs/usage-statistics.md). Whoever
+            publishes builds for other people sets a relay of their own, or
+            nothing. Empty: the bridge has no such reports, and its page
+            asks nobody.
+
+endmenu

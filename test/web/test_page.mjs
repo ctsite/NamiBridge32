@@ -30,9 +30,15 @@ const ok = (c, what, more) => { checks++; if (!c) { failed++; console.log('FAILE
 const next = async (p) => { await p.run(`document.querySelector('.sheet [data-a=pkGo]').click()`); await p.until(`!!document.querySelector('.sheet [data-a=pkSel]')`, 'what about it'); await sleep(450); };
 
 const freePort = () => new Promise(r => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+// None outlives the test, however it ends.
+const mocks = new Set();
+process.on('exit', () => mocks.forEach(p => p.kill()));
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1));
 async function mock(scenario) {
   const port = await freePort();
   const p = spawn('python3', [join(ROOT, 'tools/mock_server.py'), '--still', '--port', port, '--scenario', scenario || 'mode=normal,admin=declined'], {stdio: 'ignore'});
+  mocks.add(p);
+  p.on('exit', () => mocks.delete(p));
   const base = 'http://127.0.0.1:' + port;
   for (let i = 0; ; i++) {
     try { if ((await fetch(base + '/')).ok) break; } catch (e) { if (i > 400) throw e; } // many start at once
@@ -41,6 +47,77 @@ async function mock(scenario) {
   const api = async (method, path, body) => (await fetch(base + path, {method, headers: {'X-Nami': '1'}, body: body && JSON.stringify(body)})).json();
   return {base, api, get: path => api('GET', '/api/' + path), poke: d => api('POST', '/api/mock/home', d), stop: () => p.kill()};
 }
+
+// Whether the bridge may report on itself: asked once, answered by nothing but
+// the two buttons, and changed on the Information page.
+const statistics = async (p, m, lang) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', pic = n => shot(lang, 'us-' + n), sheet = `document.querySelector('.sheet')`;
+  const now = () => m.get('usage'), sc = d => m.api('POST', '/api/mock', d), esc = () => p.run(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await m.api('PUT', '/api/lang', {lang});
+  await sc({usage: 'ask'});
+  // Not over the firmware page, nor over a device's.
+  await p.open(m.base + '/?' + lang + '#fw');
+  await sleep(700);
+  ok(!await p.run(`!!${sheet}`) && (await now()).seen === false, 'not on the firmware page');
+  await p.run(`location.hash='#devices'`);
+  await p.until(`!!${sheet}&&!!document.querySelector('.sheet [data-a=usWhat]')`, 'asked on the first visit');
+  await sleep(350);
+  const said = await p.run(`${sheet}.innerText`), was = await now();
+  ok(was.share === null && was.seen === true, 'which is no answer yet', was);
+  ok(said.includes(String(was.report.devices)) && said.includes(was.report.firmware) && said.includes(was.report.models.find(x => x.via === 'zigbee').model), 'with the numbers of this bridge', said);
+  ok(zh ? /Zigbee 裝置的廠牌型號/.test(said) && /不含你取的名稱/.test(said) : /maker and model of the Zigbee ones/.test(said) && /No names you gave/.test(said), 'what is in it, and what isn\'t', said);
+  const wide = await p.run(`[...document.querySelectorAll('.sheet .row2 button')].map(b=>{const r=b.getBoundingClientRect();return [Math.round(r.width),r.bottom<=innerHeight,b.disabled]})`);
+  ok(wide.length === 2 && Math.abs(wide[0][0] - wide[1][0]) <= 1 && wide.every(x => x[1] && !x[2]), 'both answers alike and in sight', wide);
+  ok((await p.run(`document.querySelector('.sheet a.lnk').href`)) === 'https://namibridge32.ctsite.cc/' + (zh ? 'zh-TW/' : '') + 'privacy/#statistics', 'the privacy page in its language');
+  await pic('ask');
+  await esc();
+  await p.until(`!${sheet}&&!!document.querySelector('[data-a=usAsk]')`, 'closed, a card keeps the question');
+  ok((await now()).share === null, 'closing it is no answer');
+  await sleep(300);
+  await pic('card');
+  await p.open(m.base + '/?again' + lang + '#devices');
+  await p.until(`!!document.querySelector('[data-a=usAsk]')`);
+  await sleep(500);
+  ok(!await p.run(`!!${sheet}`), 'it opens by itself only once');
+  await act('usAsk');
+  await p.until(`!!document.querySelector('.sheet [data-a=usWhat]')`);
+  await act('usWhat');
+  await p.until(`!!document.getElementById('us-rep')`, 'the whole report');
+  const whole = JSON.parse(await p.run(`document.getElementById('us-rep').value`));
+  ok(whole.id === (zh ? '開啟分享後才會產生' : 'made when sharing is turned on') && JSON.stringify({...whole, id: null}) === JSON.stringify({...was.report}), 'to the last number', whole);
+  await sleep(300);
+  await pic('whole');
+  await act('usBack');
+  await p.until(`!!document.querySelector('.sheet [data-a=usNo]')`);
+  await sc({usage_save: 'fail'});
+  await act('usYes');
+  await p.until(`!!document.querySelector('.sheet .fe')`, 'why it was not saved');
+  ok((await now()).share === null, 'and nothing is shared');
+  await sc({usage_save: 'ok'});
+  await act('usNo');
+  await p.until(`!${sheet}&&!document.querySelector('[data-a=usAsk]')`, 'answered, the card is gone');
+  ok((await now()).share === false && (await text()).includes(zh ? '不會送出任何資料' : 'Nothing will be sent'), 'with no', await now());
+  await p.run(`location.hash='#info'`);
+  await p.until(`!!document.getElementById('us-sw')`, 'the switch');
+  ok(await p.run(`document.getElementById('us-sw').getAttribute('aria-checked')`) === 'false', 'is off');
+  await p.run(`document.getElementById('us-sw').click()`);
+  await p.until(`document.getElementById('us-sw').getAttribute('aria-checked')==='true'&&!document.getElementById('us-sw').disabled`, 'on');
+  const on = await now();
+  ok(on.share === true && /^\d+\.\d+$/.test(on.report.id), 'with a number of its own', on);
+  await p.run(`document.getElementById('us-sw').scrollIntoView({block:'center'})`);
+  await pic('switch');
+  await act('usWhat');
+  await p.until(`!!document.getElementById('us-rep')`);
+  ok((await p.run(`${sheet}.innerText`)).includes('crash_at'), 'where it crashed, explained');
+  await act('close');
+  await sc({usage_save: 'fail'});
+  await p.run(`document.getElementById('us-sw').click()`);
+  await p.until(`!document.getElementById('us-sw').disabled&&document.getElementById('us-sw').getAttribute('aria-checked')==='true'`, 'a switch that was not saved goes back');
+  await sc({usage_save: 'ok'});
+  await p.run(`document.getElementById('us-sw').click()`);
+  await p.until(`document.getElementById('us-sw').getAttribute('aria-checked')==='false'&&!document.getElementById('us-sw').disabled`);
+  ok((await now()).share === false && (await now()).report.id === null, 'off again, and the number is gone');
+};
 
 // The bridge helps another network, and comes back. The mock's first search
 // finds that network closed, the second one two that are open.
@@ -3217,6 +3294,41 @@ const FLOWS = {
       ok(!await p.run(`document.querySelector('.sup')`), 'not by the hotspot');
     } finally { spot.stop(); }
   },
+  usageEn: (p, m) => statistics(p, m, 'en'),
+  usageZh: (p, m) => statistics(p, m, 'zh-Hant'),
+  // The bridge is still finding out whose version it runs, somebody else has
+  // answered, and a version without any of it.
+  async usageLater(p, m) {
+    await m.api('POST', '/api/mock', {usage: 'checking'});
+    await p.open(m.base + '/#devices');
+    await sleep(800);
+    ok(!await p.run(`!!document.querySelector('.sheet,[data-a=usAsk]')`), 'nothing before it knows');
+    await p.until(`!!document.querySelector('.sheet [data-a=usNo]')`, 'asked once it does', 30000);
+    await p.run(`document.querySelector('.scrim').click()`);
+    await p.until(`!document.querySelector('.sheet')&&!!document.querySelector('[data-a=usAsk]')`, 'a tap beside it closes it');
+    ok((await m.get('usage')).share === null, 'and is no answer');
+    await m.api('PUT', '/api/usage', {share: true});
+    await p.run(`document.querySelector('[data-a=usAsk]').click()`);
+    await p.until(`!document.querySelector('.sheet')&&!document.querySelector('[data-a=usAsk]')`, 'somebody else has answered');
+    ok((await m.get('usage')).share === true, 'which stays');
+    const none = await mock('mode=normal,admin=declined,usage=none');
+    try {
+      await p.open(none.base + '/#info');
+      await p.until(`!!document.querySelector('[data-a=erAsk]')`);
+      ok(!await p.run(`!!document.querySelector('#us-sw')`), 'no switch in a version without it');
+    } finally { none.stop(); }
+  },
+  // A report counts a device as what the page shows it as: the bridge's own
+  // test reads the same file.
+  async kinds() {
+    const any = () => new Proxy(function () {}, {get: (t, k) => k === Symbol.toPrimitive ? () => '' : any(), set: () => true, apply: any}), all = JSON.parse(readFileSync(join(ROOT, 'test/fixtures/kinds.json'), 'utf8'));
+    const js = readFileSync(join(ROOT, 'web/src/devices.js'), 'utf8'), {kindOf, guess} = new Function('V', 'A', 'I', 'F', 'S', 'SHEETS', 'POLL', 'ENTER', 'AFTER', 'BACK', 'LEAVE', 'TAB_OF', 'ICONS', js + ';return {kindOf: kindOf, guess: guess}')(...Array.from({length: 13}, any));
+    for (const {kind, ...d} of all) {
+      const x = {model: '', ...structuredClone(d)};
+      guess(x);
+      ok(kindOf(x) === kind, 'the page takes it for a ' + kind, [kindOf(x), d]);
+    }
+  },
   // Every screen at the narrowest width in both languages: nothing wider
   // than the screen, no control without a name, no key instead of a text.
   async everywhere(p, m) {
@@ -3258,7 +3370,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken'});
+    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

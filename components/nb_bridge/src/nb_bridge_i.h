@@ -86,6 +86,7 @@ const char *groups_put(const cJSON *doc, const char *resting); // groups_save() 
 bool groups_due(void);
 const char *groups_save(void);  // without the lock
 cJSON *groups_json(void);
+int groups_count(void);
 bool groups_known(uint16_t id);
 bool groups_has(uint16_t id, const uint8_t ieee[8], uint8_t ep); // by our own list
 void groups_tick(void);

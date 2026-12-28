@@ -150,7 +150,20 @@ A lamp is then in `GET devices` with `"ble": true`, `0002` before its id, and `l
 | `POST`, `DELETE admin/password`, `POST admin/decline`, `POST login`, `POST logout` | |
 | `GET logs?since=<seq>` | `lines` of `seq`, `t`, `lv`, `tag`, `msg`, 1000 at most: ask again with the last `seq` for the rest. After a restart the numbers begin at 1 again, and a `since` beyond the newest gives all lines. `mqtt`, how the connection stands, is there only while the messages of MQTT are kept (feature `mqtt_log`, MQTT on) |
 | `GET logs?of=mqtt&since=<seq>` | those messages: `lines` of `seq`, `t`, `in` (it came; else it went), `retained`, `topic`, `msg`. A longer one than 1020 bytes ends in `…`. Bytes that aren't UTF-8 are given as they came |
+| `GET`, `PUT usage` | [Usage statistics](#usage-statistics) |
 | `POST setup/finish`, `POST restart`, `POST factory-reset` | the last with `{"bridge_id","password"}` |
+
+### Usage statistics
+
+What it is about is in [usage-statistics.md](usage-statistics.md). `GET info` has `usage` for whoever is signed in: `{"share","seen"}`, or `{"ready":false}` for some seconds after a start, until the bridge knows whose version it runs. A build without them has no `usage` there and answers `not_supported`.
+
+`GET usage` answers with
+
+- `share`: `true`, `false`, or `null` while nobody has answered; `seen`: whether the question has opened by itself.
+- `host`: whom the reports go to; `last_sent`: when the last one went, UTC, or `null`.
+- `report`: the whole report as it would be sent now. Its `id` is `null` as long as there is none.
+
+`PUT usage` takes `{"share"}`, `true` or `false`, and `{"seen": true}`, each alone or both, and answers like `GET`. `bad_request`, `storage`.
 
 ### Time and place
 

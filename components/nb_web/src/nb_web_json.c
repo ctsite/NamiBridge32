@@ -21,6 +21,7 @@
 #include "nb_net.h"
 #include "nb_ota.h"
 #include "nb_settings.h"
+#include "nb_usage.h"
 #include "nb_web_priv.h"
 
 static void add_str_or_null(cJSON *o, const char *name, const char *v)
@@ -50,6 +51,10 @@ cJSON *json_info(const web_ctx_t *ctx)
     add_str_or_null(o, "lang", lang);
     if (ctx->session) {
         add_str_or_null(o, "update", ctx->update);
+        cJSON *usage = nb_usage_info_json();
+        if (usage) {
+            cJSON_AddItemToObject(o, "usage", usage);
+        }
     }
     // What this build has (nb_features.h): the page leaves out the rest.
     static const char *const HAS[] = {

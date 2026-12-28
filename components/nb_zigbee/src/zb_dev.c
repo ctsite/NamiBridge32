@@ -156,6 +156,114 @@ void zb_dev_forget_eps(zb_dev_t *d)
     }
 }
 
+// ---- What it is ----------------------------------------------------------------
+
+typedef enum { LAMP, SWITCH, PLUG, REMOTE, CURTAIN, LOCK, HEAT, MOTION, DOOR, WATER, ALARM, CLIMATE, LIGHT, PLANT, SCALE, BRUSH, RELAY, OTHER } kind_t;
+static const char *const KINDS[] = {"lamp", "switch", "plug", "remote", "curtain", "lock", "heat", "motion", "door", "water", "alarm",
+                                    "climate", "light", "plant", "scale", "brush", "relay", "other"};
+
+static bool takes(const zb_dev_t *d, uint16_t cluster)
+{
+    for (int i = 0; i < d->n_ep; i++) {
+        if (zb_ep_has(&d->ep[i], cluster, false)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Device types of the Zigbee profiles that are remotes, whatever clusters they
+// claim to serve; or a key that runs on a battery.
+static bool is_remote(const zb_dev_t *d)
+{
+    static const uint16_t TYPES[] = {0, 1, 4, 5, 6, 259, 260, 261, 2048, 2064, 2080, 2096};
+    for (int i = 0; i < d->n_ep; i++) {
+        const zb_ep_t *e = &d->ep[i];
+        for (size_t k = 0; e->profile && k < sizeof(TYPES) / sizeof(TYPES[0]); k++) {
+            if (e->device == TYPES[k]) {
+                return true;
+            }
+        }
+        if (d->sleepy && zb_ep_has(e, 6, true) && !zb_ep_has(e, 6, false)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static kind_t zone_kind(uint16_t zone)
+{
+    switch (zone) {
+    case 13:
+        return MOTION;
+    case 21:
+        return DOOR;
+    case 42:
+        return WATER;
+    case 40:
+    case 43:
+    case 45:
+    case 541:
+        return ALARM;
+    case 271:
+    case 277:
+        return REMOTE;
+    case 0x8001: // the bridge's own, for Bluetooth
+        return LOCK;
+    case 0x8002:
+        return BRUSH;
+    default:
+        return OTHER;
+    }
+}
+
+// The same order as kindOf() in web/src/devices.js; test/fixtures/kinds.json
+// holds both to it. The page also guesses by the model what one is that was
+// taken over and hasn't answered yet; here that is "other".
+static kind_t kind_of(const zb_dev_t *d)
+{
+    bool known = d->n_ep > 0;
+    for (int i = 0; i < d->n_ep; i++) {
+        known = known && d->ep[i].n_in + d->ep[i].n_out > 0;
+    }
+    if (!d->ready && !known) {
+        return OTHER;
+    }
+    if (!strncmp(d->model, "XMTZC0", 6)) {
+        return SCALE;
+    }
+    if (is_remote(d)) {
+        return REMOTE;
+    }
+    static const struct {
+        uint16_t cluster;
+        kind_t kind;
+    } FIRST[] = {{258, CURTAIN}, {257, LOCK}, {513, HEAT}, {768, LAMP}, {8, LAMP}},
+      THEN[] = {{1032, PLANT}, {1030, MOTION}, {1026, CLIMATE}, {1029, CLIMATE}, {1024, LIGHT}};
+    for (size_t i = 0; i < sizeof(FIRST) / sizeof(FIRST[0]); i++) {
+        if (takes(d, FIRST[i].cluster)) {
+            return FIRST[i].kind;
+        }
+    }
+    if (takes(d, 6)) {
+        return takes(d, 2820) || takes(d, 1794) ? PLUG : SWITCH;
+    }
+    if (zone_kind(d->zone_type) != OTHER || d->zone_type == 0x8003) {
+        return zone_kind(d->zone_type);
+    }
+    for (size_t i = 0; i < sizeof(THEN) / sizeof(THEN[0]); i++) {
+        if (takes(d, THEN[i].cluster)) {
+            return THEN[i].kind;
+        }
+    }
+    return d->type == ZB_TYPE_ROUTER && !takes(d, 1280) ? RELAY : OTHER;
+}
+
+const char *zb_dev_kind(const zb_dev_t *d)
+{
+    return KINDS[kind_of(d)];
+}
+
 const char *zb_dev_ep_name(zb_dev_t *d, uint8_t ep)
 {
     zb_ep_t *e = zb_dev_ep(d, ep);

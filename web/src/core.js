@@ -115,6 +115,11 @@ function ago(k, s) {
   s = Math.max(0, Math.floor(s));
   return s < 60 ? t(k + 'S', {n: s}) : s < 3600 ? t(k + 'M', {n: Math.floor(s / 60)}) : t(k + 'H', {n: Math.floor(s / 3600)});
 }
+// A moment, in seconds since 1970.
+function when(s) {
+  var at = new Date(s * 1000);
+  try { return at.toLocaleString(LANGS[S.lang].html, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); } catch (e) { return at.toLocaleString(); }
+}
 // Seconds since rx (ms) added to a value received then.
 function since(rx) { return (S.now - (rx || S.now)) / 1000; }
 function lvlOf(r) { return r == null ? null : r >= -50 ? 'excellent' : r >= -60 ? 'good' : r >= -70 ? 'fair' : 'weak'; }

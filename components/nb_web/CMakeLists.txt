@@ -3,7 +3,7 @@ idf_component_register(
     SRCS "src/nb_web.c" "src/nb_web_api.c" "src/nb_web_auth.c" "src/nb_web_json.c" "src/nb_web_pbkdf2.c"
          "src/nb_web_hmac.c" "src/nb_web_zigbee.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES nb_board nb_bridge nb_settings nb_log nb_net nb_mqtt nb_ota
+    PRIV_REQUIRES nb_board nb_bridge nb_settings nb_log nb_net nb_mqtt nb_ota nb_usage
                   esp_http_server esp_timer esp_system esp_app_format esp_hw_support heap mbedtls lwip log
                   freertos spi_flash)
 
@@ -44,6 +44,9 @@ if(NOT CONFIG_NB_YEELIGHT)
 endif()
 if(NOT CONFIG_NB_BLUETOOTH_KEYS)
     list(APPEND without --without keys)
+endif()
+if(CONFIG_NB_USAGE_URL STREQUAL "")
+    list(APPEND without --without usage)
 endif()
 if(CONFIG_NB_BOARD_EMULATOR)
     list(APPEND without --warn-size) # it has every part at once, which no board does

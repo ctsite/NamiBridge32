@@ -690,11 +690,6 @@ const char *nb_bridge_bluetooth_key(const cJSON *body)
     return why;
 }
 
-bool sensors_listening(void)
-{
-    return s.on;
-}
-
 #else
 
 const char *sensors_locked(const zb_dev_t *d)
@@ -800,6 +795,11 @@ cJSON *nb_bridge_bluetooth_around_json(void)
 
 #endif // USE_BLUETOOTH_AROUND
 
+bool sensors_listening(void)
+{
+    return s.on;
+}
+
 const char *nb_bridge_bluetooth_set(const cJSON *body)
 {
     const cJSON *on = cJSON_GetObjectItemCaseSensitive(body, "on");
@@ -870,6 +870,11 @@ const char *nb_bridge_bluetooth_keep(const cJSON *body)
 }
 
 #else // no USE_BLUETOOTH
+
+bool sensors_listening(void)
+{
+    return false;
+}
 
 void sensors_start(void)
 {

@@ -22,6 +22,7 @@
 #include "nb_net.h"
 #include "nb_ota.h"
 #include "nb_settings.h"
+#include "nb_usage.h"
 #include "nb_web_priv.h"
 #include "sdkconfig.h"
 
@@ -430,6 +431,28 @@ static esp_err_t put_timezone(web_ctx_t *ctx)
     return why ? web_error(ctx->req, strcmp(why, "storage") ? 400 : 500, why) : get_timezone(ctx);
 }
 
+static esp_err_t get_usage(web_ctx_t *ctx)
+{
+    cJSON *o = nb_usage_json();
+    return o ? web_json(ctx->req, 200, o) : web_error(ctx->req, 404, "not_supported");
+}
+
+// {"share": true} or {"seen": true}, or both.
+static esp_err_t put_usage(web_ctx_t *ctx)
+{
+    cJSON *b = web_read_json(ctx->req);
+    const cJSON *share = cJSON_GetObjectItemCaseSensitive(b, "share"), *seen = cJSON_GetObjectItemCaseSensitive(b, "seen");
+    const bool good = (share || seen) && (!share || cJSON_IsBool(share)) && (!seen || cJSON_IsTrue(seen));
+    const int want = share ? cJSON_IsTrue(share) : -1;
+    const bool asked = seen != NULL;
+    cJSON_Delete(b);
+    if (!good) {
+        return bad(ctx);
+    }
+    const esp_err_t err = nb_usage_set(want, asked);
+    return err == ESP_ERR_NOT_SUPPORTED ? web_error(ctx->req, 404, "not_supported") : err != ESP_OK ? web_error(ctx->req, 500, "storage") : get_usage(ctx);
+}
+
 static void erase_task(void *arg)
 {
     (void)arg;
@@ -785,6 +808,8 @@ static const route_t ROUTES[] = {
     {HTTP_PUT, "network", ACC_SESSION, put_network},
     {HTTP_GET, "timezone", ACC_SESSION, get_timezone},
     {HTTP_PUT, "timezone", ACC_SESSION, put_timezone},
+    {HTTP_GET, "usage", ACC_SESSION, get_usage},
+    {HTTP_PUT, "usage", ACC_SESSION, put_usage},
 };
 
 static esp_err_t check_access(web_ctx_t *ctx, access_t a)

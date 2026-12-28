@@ -2704,6 +2704,105 @@ def circuits(b):
     print("  the task's longest turn:", b.api("GET", "bridge")["longest_ms"], "ms")
 
 
+def usage(b):
+    """Usage statistics: nothing before somebody chose to share, then what the
+    page shows, through the relay as it is, and nothing after."""
+    relay = subprocess.Popen(["node", str(Path(__file__).resolve().parents[1] / "relay/serve.mjs")], stdout=subprocess.PIPE, text=True)
+    try:
+        at = int(relay.stdout.readline())
+
+        def ask(path):
+            c = http.client.HTTPConnection("127.0.0.1", at, timeout=5)
+            c.request("GET", path)
+            return json.loads(c.getresponse().read())
+
+        def got():
+            return ask("/got")
+        choice = b.until(lambda: "share" in b.api("GET", "info").get("usage", {}) and b.api("GET", "info")["usage"], 30, "whose version it runs")
+        check(choice == {"share": None, "seen": False}, "nobody has answered yet", choice)
+        b.api("PUT", "firmware/source", {"url": f"http://{HOST}:{at}/release.json"})
+        # The report, as the page shows it before the question.
+        b.name_all()
+        u = b.api("GET", "usage")
+        r = u["report"]
+        check(u["host"] == HOST and u["last_sent"] is None and r["id"] is None, "what it would send, and to whom", u)
+        devices = b.devices()
+        check(r["devices"] == len(devices) == sum(m["devices"] for m in r["models"]), "every device is counted", r["devices"], len(devices))
+        for m in r["models"]:
+            same = [d for d in devices.values() if (d.get("manuf") or "unknown", d.get("model") or "unknown") == (m["maker"], m["model"])]
+            check(m["via"] == "zigbee" and len(same) >= m["devices"], "by maker and model", m)
+        text = json.dumps(u, ensure_ascii=False)
+        private = [d["ieee"] for d in devices.values()] + [d["name"] for d in devices.values() if d.get("name")] + [e["name"] for d in devices.values() for e in d["eps"] if e.get("name")]
+        said = [x for x in private if x in text]
+        check(private and not said, "no address and no name is in it", said)
+        check(r["board"] == "other" or r["board"] in ("zbgw03", "zbbpro", "mr5u"), "a board's name of somebody's own stays with them", r["board"])
+        for bad in ({}, {"share": 1}, {"share": None}, {"seen": False}, {"share": "yes"}, {"seen": 1}):
+            refused(b, "PUT", "usage", bad, "bad_request")
+        b.api("PUT", "usage", {"seen": True})
+        time.sleep(6)
+        check(got() == [], "nothing is sent before the answer", got())
+        check(b.api("GET", "info")["usage"] == {"share": None, "seen": True}, "seen is no answer", b.api("GET", "info")["usage"])
+
+        # The relay knows the three boards only; a build of somebody's own is 'other'.
+        on = b.api("PUT", "usage", {"share": True})
+        number = on["report"]["id"]
+        check(on["share"] is True and re.fullmatch(r"[1-9]\d{0,9}\.[1-9]\d{0,9}", number), "a number of its own", on)
+        first = b.until(lambda: got() and got()[0], 20, "the first report")
+        sent = json.loads(first["body"])
+        check(first["status"] == 204, "the relay takes it", first["status"], first["said"], first["body"])
+        check((first["method"], first["path"], sent["report"], sent["id"]) == ("POST", "/usage/v1", "first", number), "it is the first one", first)
+        steady = ("schema", "id", "firmware", "official", "board", "channel", "layout", "psram", "network", "zigbee", "radio", "bluetooth", "mqtt", "triggers", "links",
+                  "zigbee_groups", "circuits", "devices", "models")
+        check({k: sent[k] for k in steady} == {k: on["report"][k] for k in steady} and set(sent) == set(on["report"]), "what was shown is what is sent", sent)
+        extra = set(first["headers"]) - {"host", "user-agent", "content-type", "content-length", "accept"}
+        check(not extra and first["headers"]["user-agent"] == "NamiBridge32", "and nothing beside it", first["headers"])
+        names = [e["name"] for x in first["sent"] for e in x["events"]]
+        check(names.count("bridge_report") == names.count("bridge_health") == 1 and names.count("device_group") == len(sent["models"]), "what Analytics gets", names)
+        b.until(lambda: "Usage statistics sent" in b.console(), 5, "the line in the log")
+        left = int(re.search(r"Usage statistics sent .*; (\d+) bytes of stack left", b.console())[1])
+        check(left > 1500, "the task's stack", left)
+        time.sleep(6)
+        check(len(got()) == 1, "one a day", len(got()))
+        check(b.api("GET", "usage")["last_sent"] or "clock" not in b.console(), "when it was sent", b.api("GET", "usage")["last_sent"])
+
+        # A restart: the same number, no other report that day, and one start to tell of.
+        b.restarted(lambda: b.api("POST", "restart", {}))
+        b.until(lambda: "share" in b.api("GET", "info")["usage"], 30, "whose version it runs")
+        b.online()
+        u = b.api("GET", "usage")
+        check(u["share"] is True and u["report"]["id"] == number and u["report"]["restarts"]["planned"] == 1 and sum(u["report"]["restarts"].values()) == 1, "a restart is counted", u)
+        time.sleep(8)
+        check(len(got()) == 1, "and tells nothing by itself", len(got()))
+
+        # Off: at once, and nothing is left of it.
+        off = b.api("PUT", "usage", {"share": False})
+        check(off["share"] is False and off["report"]["id"] is None and off["last_sent"] is None and sum(off["report"]["restarts"].values()) == 0, "off", off)
+        time.sleep(5)
+        check(len(got()) == 1, "nothing is sent any more", len(got()))
+        # A relay that is ill: three tries in a day. One that refuses the report: one.
+        ask("/answer?code=503")
+        again = b.api("PUT", "usage", {"share": True})
+        check(again["report"]["id"] not in (None, number), "another yes has another number", again["report"]["id"])
+        b.until(lambda: len(got()) == 4, 30, "three tries")
+        time.sleep(6)
+        check(len(got()) == 4, "and no more that day", len(got()))
+        b.api("PUT", "usage", {"share": False})
+        ask("/answer?code=400")
+        b.api("PUT", "usage", {"share": True})
+        b.until(lambda: len(got()) == 5, 20, "one that is refused")
+        time.sleep(6)
+        check(len(got()) == 5, "isn't sent again", len(got()))
+        ask("/answer?code=0")
+        # Another address than the one agreed to: sharing is off there, and on again back here.
+        b.api("PUT", "usage", {"share": False})
+        b.api("PUT", "usage", {"share": True})
+        b.until(lambda: len(got()) == 6, 20, "a last one")
+        check(json.loads(got()[5]["body"])["report"] == "first" and got()[5]["status"] == 204, "a new beginning", got()[5]["body"])
+    finally:
+        relay.terminate()
+        relay.wait()
+
+
 def the_page(b):
     """The page is sent once: a browser that has it is told so."""
     def get(**more):
@@ -2746,7 +2845,7 @@ def talk(b):
 # Each on a bridge of its own, side by side; but not "scripts" beside "wifi",
 # since Yeelight lamps have ports of their own.
 PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
-         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116)}
+         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120)}
 
 
 def run(name):

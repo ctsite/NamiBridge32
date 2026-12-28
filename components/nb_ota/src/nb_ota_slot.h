@@ -35,6 +35,10 @@ esp_err_t slot_end(void);
 // Whether the one just refused has a signature at all, and so a wrong one.
 bool slot_signed(void);
 
+// Whether the running image carries the project's signature; below 0 without the
+// memory to find out.
+int slot_official(void);
+
 // At boot, once the settings can be read: finishes a waiting update. Doesn't
 // return when there was one.
 void slot_apply(void);

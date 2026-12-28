@@ -64,6 +64,10 @@ The bootloader and the partition table of the first two boards stay Tasmota's. S
 
 The bridge looks for a new version on the project's website once a day, or when somebody presses *Check for Updates*. The page then says so, and installs it only when told to. It takes only versions signed by this project, unless **Official Versions Only** is off. A file can be uploaded as well. [docs/firmware-update.md](docs/firmware-update.md) has the rest, and how a release is made.
 
+## Usage statistics
+
+From 0.11.0 on the bridge's page asks once whether the bridge may report, once a day, its version and board, the kinds of its devices with maker and model of the Zigbee ones, and its restarts and crashes. Nothing is sent without a yes, and never a name, an address or a reading. The [privacy page](https://namibridge32.ctsite.cc/privacy/) says it all, and [docs/usage-statistics.md](docs/usage-statistics.md) how it works. A build with `CONFIG_NB_USAGE_URL=""` hasn't got it; whoever publishes builds of their own should set that.
+
 ## Building
 
 With [ESP-IDF](https://docs.espressif.com/projects/esp-idf/) v6.1.1 and its Python environment:
@@ -92,12 +96,14 @@ Without the project's signing key the image is unsigned. Tasmota takes it as it 
 | `tools/i18n.py check` | The texts of the page in both languages |
 | `node test/web/test_page.mjs` | The page, in a Chrome without a window |
 | `node test/web/test_installer.mjs` | The web installer, the same way |
+| `node test/web/test_site.mjs`, `test_demo.mjs` | The website and its demo, the same way |
+| `node --test test/relay/worker_test.mjs` | The relay for usage statistics |
 | `test/emulator/test_home.py` | The firmware in QEMU with a made-up home. After `make -C test/host fake_home && tools/build.sh emulator` |
 | `test/emulator/test_update.py` | Updates, and the way in from Tasmota and back. Needs the signing keys `tools/build.sh` looks for in `keys/`; for your own, `espsecure generate-signing-key` makes them |
 
 ## Documents
 
-[Web page](docs/web-ui.md), [HTTP API](docs/http-api.md), [MQTT](docs/mqtt.md), [triggers](docs/triggers.md), [circuits](docs/circuits.md), [drivers](docs/drivers.md), [moving in from Tasmota](docs/import.md), [updates](docs/firmware-update.md), [web installer](docs/installer.md), [boards](docs/hardware.md).
+[Web page](docs/web-ui.md), [HTTP API](docs/http-api.md), [MQTT](docs/mqtt.md), [triggers](docs/triggers.md), [circuits](docs/circuits.md), [drivers](docs/drivers.md), [moving in from Tasmota](docs/import.md), [updates](docs/firmware-update.md), [usage statistics](docs/usage-statistics.md), [web installer](docs/installer.md), [boards](docs/hardware.md).
 
 ## Licence
 

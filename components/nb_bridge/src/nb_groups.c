@@ -51,6 +51,11 @@ static const cJSON *get(const cJSON *o, const char *key)
     return cJSON_GetObjectItemCaseSensitive(o, key);
 }
 
+int groups_count(void)
+{
+    return cJSON_GetArraySize(get(s_doc, "groups"));
+}
+
 cJSON *groups_json(void)
 {
     cJSON *o = cJSON_Duplicate(s_doc, true);

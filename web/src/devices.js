@@ -446,7 +446,7 @@ function alertW(text, busy) {
 V.devices = function () {
   // Without Zigbee only what comes over Bluetooth or Wi-Fi can be added.
   var old = D.state === 'old_firmware' && !D.list.length, all = D.list;
-  var h = titled(t('tab.devices'), !btOn() && !can('yeelight') && (old || zbOff()) ? '' : t('add'), 'nav', '#add');
+  var h = titled(t('tab.devices'), !btOn() && !can('yeelight') && (old || zbOff()) ? '' : t('add'), 'nav', '#add') + (S.info.usage ? usCard() : '');
   if (!D.ok) return h + card(skel(t('loading'), 4), 'm16');
   if (old) return h + radioFirst();
   if (zbOff() && !all.length) {

@@ -46,6 +46,8 @@ jobs:
           node-version: 22
       - name: The texts, and a language added by data alone
         run: python3 tools/i18n.py check && python3 tools/i18n.py selftest
+      - name: The relay for usage statistics
+        run: node --test test/relay/worker_test.mjs
       - name: The website's pages are up to date
         run: python3 tools/build_site.py --check
       - name: The website in a browser

@@ -88,6 +88,7 @@ function hashRoute(h) {
   S.spot = trail.back || TAB_OF[p[0]] === p[0] ? SPOT[h] || 0 : 0;
   S.chg = false;
   go(p[0], p[1] ? decodeURIComponent(p[1]) : null);
+  if (S.info.usage) usAuto();
 }
 
 // ---- One history for the page's Back and the browser's ---------------------
