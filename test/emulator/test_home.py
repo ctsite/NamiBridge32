@@ -1081,6 +1081,8 @@ def sensors(b):
 
     def heard():
         return {x["id"][4:]: x for x in b.api("GET", "bluetooth")["heard"]}
+    # Heard before that, a sensor has no time it was seen at.
+    soon("the clock is set", lambda: "Clock set by SNTP" in b.console(), 30)
     b.advertise(THERMO, "D2FC40000102C40903BF13", -50)      # packet 1: 25.00 °C, 50.55 %
     b.advertise(LOCKED, "95FE58585B0510045A0038C1A41122334455667788", -70)
     b.advertise("A4C138005A09", "0F180102")                 # not a sensor
