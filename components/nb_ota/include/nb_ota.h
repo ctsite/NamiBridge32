@@ -105,6 +105,9 @@ const char *nb_ota_rescue(void);
 // Restarts and changes a board with one slot to two, which takes the place of
 // Tasmota's safeboot app. NULL, or why not.
 const char *nb_ota_split(void);
+// Whether the bridge is about to do that by itself, as the end of its
+// installation, and restarts once more for it.
+bool nb_ota_finishing(void);
 
 typedef void (*nb_ota_listener_t)(void *ctx);
 void nb_ota_set_listener(nb_ota_listener_t cb, void *ctx);

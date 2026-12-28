@@ -76,9 +76,10 @@ def place(image, symbol):
 CRASH, HANG = bytes(3), b"\x06\xff\xff"
 
 
-def make_image(work, version, board=BOARD, fault=None, pages=0):
+def make_image(work, version, board=BOARD, fault=None, pages=0, finishes=False):
     """The emulator build under another version, signed as a build is. `pages`:
-    of 64 KB, to make it as large as a board's, by its padding segment."""
+    of 64 KB, to make it as large as a board's, by its padding segment.
+    `finishes`: it makes two slots of one by itself, as a board's build does."""
     image = bytearray((BUILD / "namibridge32-unsigned.bin").read_bytes())
     at = 24 + 8             # image header, segment header: the description
     old = bytes(image)
@@ -87,6 +88,8 @@ def make_image(work, version, board=BOARD, fault=None, pages=0):
     if fault:
         code = place(image, "nb_net_init")
         image[code:code + 3] = fault
+    if finishes:
+        image[place(image, "nb_ota_finishes")] = 1
     # The checksum is the last byte before the hash, on a 16-byte boundary.
     end = 24
     for _ in range(image[1]):
@@ -704,6 +707,172 @@ def split_small(work, tasmota):
     split(work, tasmota, "small-slot", 8242, True)
 
 
+def finish(work, tasmota, port, body):
+    """Right after Tasmota's upload page wrote a version that makes two slots
+    of one by itself, as a board's build does. body(b, put, starts, info, new)"""
+    if not tasmota:
+        return
+    b = Bench(work, port=port, radio=port + 1, control=port + 2, args=["--layout", "safeboot"], log="finish.log")
+    flash, rescue = Path(work) / f"flash-{port}.bin", Path(tasmota).read_bytes()
+    new = make_image(work, "9.1.0", finishes=True).read_bytes()
+
+    def put(**parts):
+        image = bytearray(flash.read_bytes())
+        for at, data in parts.values():
+            image[at:at + len(data)] = data
+        flash.write_bytes(image)
+
+    def starts():
+        return b.console().count("on ESP32, start ")
+
+    def info():
+        try:    # soon, or a request from before the server ran would hold up the others
+            return json.loads(b.raw("GET", "/api/info", timeout=1)[1])
+        except (OSError, ValueError, http.client.HTTPException):
+            return {}
+    try:
+        b.start()
+        b.stop_qemu()
+        put(loader=(0x1000, rescue[0x1000:0x8000]), rescue=(0x10000, rescue[0x10000:0xE0000]), app=(0xE0000, new),
+            choice=(0xE000, before_otadata(1)), nvs=(0x9000, nvs_with_tasmota(work)), files=(0x3B0000, b"\xff" * 0x50000))
+        body(b, put, starts, info, new)
+        left = [int(x) for x in re.findall(r"ota: (\d+) bytes of stack left", b.console())]
+        check(left and min(left) > 700, "with room on the task's stack", left)
+        print(f"  the end of an installation leaves {left} bytes of the stack")
+    except (TimeoutError, ApiError, OSError) as e:
+        check(False, "finish: to the end", repr(e), b.console()[-1500:])
+    finally:
+        b.stop()
+
+
+def finishes(work, tasmota):
+    """An installation over Tasmota ends with two slots, also after a power cut."""
+    flash = Path(work) / "flash-8252.bin"
+
+    def body(b, put, starts, info, new):
+        last = 0x1E0000 + len(new) - 0x8000
+        was = flash.read_bytes()[last:last + 0x8000]
+        subprocess_start(b)
+        b.until(lambda: flash.read_bytes()[last:last + 0x8000] != was, 90, "the copy to begin by itself", 0.002)
+        check("Self-test passed" in b.console(), "only a version that found the network does it")
+        b.stop_qemu()
+        subprocess_start(b)
+        runs_tasmota(b, "cut off, Tasmota's rescue system starts")
+        b.stop_qemu()
+        # Its upload page would write the same version again.
+        put(app=(0xE0000, new), choice=(0xE000, before_otadata(1)))
+        b.start()
+        told = []
+        b.until(lambda: told.append(info()) or told[-1].get("finishing"), 60, "the page is told", 0.1)
+        check(told[-1]["mode"] == "setup", "before anything was set up", told[-1])
+        # The first, the one that copies and resets, the one after it.
+        b.until(lambda: starts() >= 3 and info(), 60, "the end of it", 0.4)
+        time.sleep(8)
+        check(starts() == 3 and not info().get("finishing"), "one more start, and no other", starts())
+        b.set_up()
+        fw = b.api("GET", "firmware")
+        check((fw["layout"], fw["slot"], fw["rescue"], fw["can_split"], fw["tasmota"]) == ("two", "app1", False, False, True), "two slots without being asked", fw)
+        check(b.api("GET", "restarts")[-1]["why"] == "update", "and why it started", b.api("GET", "restarts"))
+    finish(work, tasmota, 8252, body)
+
+
+def at_home(work, tasmota):
+    """A bridge that has run a home for long, on the Bridge Pro's table: an
+    update changes it by itself, not under anybody's hands, and all is kept."""
+    if not tasmota:
+        return
+    b = Bench(work, port=8272, radio=8273, control=8274, args=["--layout", "small-slot"], log="home.log")
+    flash, rescue = Path(work) / "flash-8272.bin", Path(tasmota).read_bytes()
+
+    def starts():
+        return b.console().count("on ESP32, start ")
+
+    def home():
+        """What somebody has set up, and what the devices are."""
+        devices = {i: (d["name"], d["ready"], [(e["id"], e.get("name"), e["in"]) for e in d["eps"]]) for i, d in b.devices().items()}
+        rules, groups = b.api("GET", "rules"), b.api("GET", "groups")
+        return {"devices": devices, "rules": {k: v for k, v in rules.items() if k != "rev"},
+                "groups": [(g["id"], g["name"]) for g in groups["groups"]], "drivers": b.raw("GET", "/api/drivers")[1],
+                "mqtt": {k: v for k, v in b.api("GET", "mqtt").items() if k in ("enabled", "host", "port", "topic")},
+                "network": b.api("GET", "network")["hostname"], "channel": b.api("GET", "firmware")["channel"]}
+
+    def changing():
+        try:
+            return json.loads(b.raw("GET", "/api/info", timeout=1)[1])
+        except (OSError, ValueError, http.client.HTTPException):
+            return {}
+    try:
+        b.start()
+        b.stop_qemu()
+        image = bytearray(flash.read_bytes())
+        image[0x1000:0x8000], image[0x10000:0xE0000] = rescue[0x1000:0x8000], rescue[0x10000:0xE0000]
+        flash.write_bytes(image)
+        b.start()
+        b.set_up()
+        b.online()
+        b.pair_all()
+        b.name_all()
+        lamp = next(iter(b.devices()))
+        b.api("PUT", "rules", {"rules": [{"id": "r1", "name": "Bell", "on": True, "when": [{"t": "event", "name": "bell"}], "if": [],
+                                          "do": [{"a": "mqtt", "topic": "home/bell", "payload": "rang", "retain": False}]}], "links": []})
+        b.raw("PUT", "/api/drivers/own.zb", b"#Z2Tv1\n# made up\n")
+        b.api("PUT", "firmware/channel", {"channel": "beta"})
+        b.api("PATCH", "devices/" + lamp, {"name": "The first of them"})
+        time.sleep(8)     # the files are written by then
+        was, network = home(), b.api("GET", "zigbee/network")
+        check(len(was["devices"]) > 5 and was["channel"] == "beta", "a home", was)
+
+        status, body = upload(b, make_image(work, "9.1.0", finishes=True, pages=PAGES).read_bytes())
+        check(status == 200, "the update", status, body)
+        came_back(b, "9.1.0", "runs")
+        b.online()
+        b.api("POST", "zigbee/permit", {"seconds": 200})
+        n = starts()
+        time.sleep(12)
+        now = changing()
+        check(starts() == n and now.get("finishing") and now["mode"] == "normal", "it waits while somebody pairs a device, and says so", starts() - n, now)
+        check(b.api("GET", "firmware")["layout"] == "single", "with one slot until then")
+
+        # The power goes: the version has proved itself by now, and has still to do it.
+        b.stop_qemu()
+        b.start()
+        b.until(lambda: starts() >= 3 and changing().get("version") == "9.1.0", 90, "two slots after that start", 0.4)
+        b.online()
+        time.sleep(8)
+        check(starts() == 3 and not changing().get("finishing"), "one more start, and no other", starts())
+        fw = b.api("GET", "firmware")
+        check((fw["layout"], fw["slot"], fw["version"]) == ("two", "app1", "9.1.0"), "two slots", fw)
+        now = home()
+        for k in was:
+            check(now[k] == was[k], f"the same {k}", was[k], now[k])
+        after = b.api("GET", "zigbee/network")
+        differ = [k for k in network if k != "counter" and network[k] != after.get(k)]
+        check(not differ and after["counter"] >= network["counter"], "the same network", differ)
+        some = next(i for i, d in b.devices().items() if d["ready"])
+        check(b.raw("POST", f"/api/devices/{some}/identify", b"{}")[0] < 500, "and it answers for its devices")
+    except (TimeoutError, ApiError, OSError, StopIteration, KeyError) as e:
+        check(False, "at_home: to the end", repr(e), b.console()[-1500:])
+    finally:
+        b.stop()
+
+
+def stays(work, tasmota):
+    """A board that can't have two slots: its image is damaged where nothing runs."""
+    def body(b, put, starts, info, new):
+        bad = bytearray(new)
+        bad[bad.index(b"The start stands still")] ^= 1
+        put(app=(0xE0000, bytes(bad)))
+        b.start()
+        b.until(lambda: "This board can't have two slots" in b.console(), 90, "it is refused")
+        b.until(lambda: info() and not info().get("finishing"), 60, "the bridge goes on", 0.4)
+        time.sleep(15)
+        check(starts() == 2 and not info().get("finishing"), "it isn't tried over and over", starts())
+        b.set_up()
+        fw = b.api("GET", "firmware")
+        check(fw["layout"] == "single" and fw["rescue"], "and keeps what it has", fw)
+    finish(work, tasmota, 8262, body)
+
+
 def crashes(work, tasmota):
     """A version that crashes at every start must not lock anyone out."""
     b = Bench(work, port=8092, radio=8093, control=8094, args=["--layout", "two-slot"], log="crash.log")
@@ -933,7 +1102,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as w:
         jobs = []
         for f in (two_slots, daily, single_slot, small_slot, middle_slot, own_two, own_one, own_small, crashes, hangs, no_network, nothing_known, once_more, first_install, erased,
-                  split_large, split_middle, split_small):
+                  split_large, split_middle, split_small, finishes, stays, at_home):
             if a.only and f.__name__ not in a.only or S3 and f not in (two_slots, daily, own_two, crashes, hangs, erased):
                 continue
             d = Path(w, f.__name__)

@@ -49,6 +49,9 @@ cJSON *json_info(const web_ctx_t *ctx)
     char lang[NB_LANG_MAX + 1] = "";
     nb_settings_get_str("ui", "lang", lang, sizeof(lang));
     add_str_or_null(o, "lang", lang);
+    if (nb_ota_finishing()) {
+        cJSON_AddBoolToObject(o, "finishing", true);
+    }
     if (ctx->session) {
         add_str_or_null(o, "update", ctx->update);
         cJSON *usage = nb_usage_info_json();

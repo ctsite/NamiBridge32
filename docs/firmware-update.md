@@ -56,7 +56,11 @@ The bridge asks its source by itself, so that every page can say that there is a
 
 ## From one slot to two
 
-Firmware › Remove Tasmota's Rescue System gives a board with one slot the partition table of a new installation (`partitions.csv`): two slots of 1856 KB. A version that fails then gives way to the one before it instead of Tasmota's rescue system, and an image may be larger than the one-slot limit. It is never done by itself, since it has a moment that nothing leads back from.
+A board with one slot gets the partition table of a new installation (`partitions.csv`): two slots of 1856 KB. A version that fails then gives way to the one before it instead of Tasmota's rescue system, and an image may be larger than the one-slot limit.
+
+**It is the end of every installation over Tasmota, and of an update on a board that still has one slot** (`finish()` in `nb_ota.c`). The version first has to pass its self-test. Then it waits until the network is up, nobody is on the setup hotspot, nothing is being updated, and the counters for short times of power and crashes are at rest, so that nobody is just then pulling the plug for the rescue system. `GET info` says `finishing` meanwhile, for which the page waits, and the bridge restarts once more. It is tried three times at most for one version; a board that isn't on the list below, or whose image doesn't check out, keeps its one slot. Firmware › Remove Tasmota's Rescue System is the same by hand, where a board still has one slot.
+
+**The way back to Tasmota is a backup made before the installation** ([import.md](import.md)). Whoever uploads the file on Tasmota's own page sees no reminder of that.
 
 Settings, the bootloader's choice and our files are at the same places in all of these tables, so only the running image moves. After a restart, before anything else runs, `slot_apply()` in `nb_ota_slot.c` checks that image, takes the bootloader's choice away, copies the image to where the second slot begins, from its end to its beginning since the two overlap, writes the table, and then the choice. Each sector is read back. The bootloader is never written.
 
@@ -68,8 +72,8 @@ Settings, the bootloader's choice and our files are at the same places in all of
 
 - The rescue system stays in the first slot until the next update is written over it, so a version that crashes before that still leads back to it.
 - **Only on a board that this was tried with**: the bootloader and the table are compared with a list by their checksums (`BOOTLOADERS`, `TABLES`), and `can_split` in `GET /api/firmware` says whether they are on it. A bootloader that takes such a table in another way would leave a board that can't start. Whoever adds one has to run `split_large`, `split_middle` and `split_small` of `test/emulator/test_update.py` with it first.
-- **A Tasmota file then has to fit into 1856 KB.** Tasmota's build for the Bridge Pro does (`tasmota32-zbbrdgpro.bin`, 1578 KB in 16.1.0), its `tasmota32.bin` for the ZB-GW03 doesn't any more (2190 KB).
-- Boards that haven't changed keep the one-slot limit, so official versions stay within it.
+- **A Tasmota file then has to fit into 1856 KB.** Tasmota's build for the Bridge Pro does (`tasmota32-zbbrdgpro.bin`, 1578 KB in 16.1.0), its `tasmota32.bin` for the ZB-GW03 doesn't (1872 KB in 13.2.0, 2190 KB in 16.1.0). There the way back is `flash.bin` of the backup, by a cable, or a smaller build of Tasmota.
+- A board with one slot can only install what stays within the one-slot limit, so official versions still do.
 
 ## The SLZB-MR5U
 
@@ -91,7 +95,7 @@ An ESP32-S3 with 16 MB, on which the web installer writes a bootloader and a tab
 
 ## Back to Tasmota
 
-With two slots: Firmware › Install Tasmota from a File, and a `.bin` of Tasmota's of 1856 KB at most, not a `factory` file: `tasmota32-zbbrdgpro.bin` for the Bridge Pro; the `tasmota32.bin` of today is larger. With one slot there is no room beside ours: Start Tasmota's Rescue System and upload it there. **That system takes a firmware only after its Upgrade page (`/up`) was opened**, which a browser does by itself and a script has to. `tools/tasmota_backup.py back` does all of it, files included. A board that never had Tasmota doesn't show these on its page.
+With two slots: Firmware › Install Tasmota from a File, and a `.bin` of Tasmota's of 1856 KB at most, not a `factory` file: `tasmota32-zbbrdgpro.bin` for the Bridge Pro; the `tasmota32.bin` of today is larger. A board that still has one slot has no room beside ours: Start Tasmota's Rescue System and upload it there. **That system takes a firmware only after its Upgrade page (`/up`) was opened**, which a browser does by itself and a script has to. `tools/tasmota_backup.py back` does all of it, files included. A board that never had Tasmota doesn't show these on its page.
 
 ## The Zigbee radio of the ZB-GW03 (EFR32)
 

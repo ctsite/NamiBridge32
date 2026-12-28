@@ -417,8 +417,9 @@ esp_err_t slot_end(void)
 
 #ifndef USE_TASMOTA
 
-void slot_apply(void)
+bool slot_apply(void)
 {
+    return true;
 }
 
 bool slot_can_split(void)
@@ -592,12 +593,12 @@ static void table_of_two(uint32_t *sector)
     esp_rom_md5_final(sum + ESP_PARTITION_MD5_OFFSET, &md5);
 }
 
-void slot_apply(void)
+bool slot_apply(void)
 {
     char note[40];
     unsigned base = 0, size = 0, any = 0;
     if (!nb_sys_get_str(APPLY_KEY, note, sizeof(note)) || !note[0]) {
-        return;
+        return true;
     }
     // Once only, whatever comes of it.
     nb_sys_set_str(APPLY_KEY, NULL);
@@ -607,25 +608,25 @@ void slot_apply(void)
         size = run ? running_end(run) : 0;
         if (!slot_can_split() || size > TWO[TWO_SECOND].pos.size || !intact(run, 0, size)) {
             ESP_LOGE(TAG, "This board can't have two slots; leaving it as it is");
-            return;
+            return false;
         }
     } else if (!run || sscanf(note, "%u %u %u", &base, &size, &any) < 2 || base % MMU_PAGE || base < running_end(run) ||
         size > run->size - base || !(any ? intact(run, base, size) : verified(run, base, size))) {
         ESP_LOGE(TAG, "The waiting update can't be used; staying with this version");
-        return;
+        return true;
     }
     const esp_partition_t *data = otadata();
     uint32_t *mem[4];
     for (int i = 0; i < 3 + split; i++) {
         mem[i] = heap_caps_malloc(SECTOR, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (!mem[i]) {
-            return;
+            return !split;
         }
     }
     // Only with the rescue to fall back on.
     if (!slot_has_rescue() || !data || data->size < 2 * SECTOR) {
         ESP_LOGE(TAG, "No rescue system in the flash; staying with this version");
-        return;
+        return !split;
     }
     memset(mem[0], 0xFF, SECTOR);
     const esp_ota_select_entry_t e = select_entry(split ? 2 : 1, ESP_OTA_IMG_UNDEFINED);

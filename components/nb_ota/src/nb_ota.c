@@ -345,8 +345,27 @@ static esp_timer_handle_t s_deadline;
 #define AFTER_TASMOTA "tasmota"
 #define GAVE_UP "gave_up"
 #define SECOND_START "second"
+#define SPLIT_TRIED "split"
 
 static bool s_after_tasmota;
+
+// How often this version has tried to make two slots of one (finish()). `more` are added to that.
+#define TRIES_MAX 3
+static int split_tries(int more)
+{
+    char id[17], was[32] = "", now[32];
+    esp_app_get_elf_sha256(id, sizeof(id));
+    const size_t n = strlen(id);
+    nb_sys_get_str(SPLIT_TRIED, was, sizeof(was));
+    const int tries = (strncmp(was, id, n) ? 0 : atoi(was + n)) + more;
+    if (more) {
+        snprintf(now, sizeof(now), "%s %d", id, tries);
+        if (nb_sys_set_str(SPLIT_TRIED, now) != ESP_OK) {
+            return TRIES_MAX + 1; // or it would never end
+        }
+    }
+    return tries;
+}
 
 static bool proved(bool now)
 {
@@ -460,7 +479,9 @@ void nb_ota_boot(void)
         nb_sys_set_str(GAVE_UP, NULL);
     }
     start_guard();
-    slot_apply();
+    if (!slot_apply()) {
+        split_tries(TRIES_MAX);
+    }
     once(start_too_long, NULL, START_US, &s_deadline);
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t st;
@@ -504,6 +525,65 @@ static bool may_start_again(void)
     return !s.trial && nb_net_saved_ssid(ssid, sizeof(ssid));
 }
 
+static bool (*s_idle)(void); // see nb_ota_idle()
+
+// ---- The end of an installation ------------------------------------------------
+//
+// Tasmota leaves a board with one slot, beside its rescue system. Once this
+// version has shown that it runs here and finds the network, it makes two of
+// them (slot_split()), which takes one more restart. When the power goes
+// meanwhile, Tasmota's rescue system starts, and the version that is uploaded
+// there tries again. Where it can't be done, that is so after every restart,
+// and the Firmware page has it to be done by hand.
+
+#if CONFIG_NB_BOARD_EMULATOR
+const volatile bool nb_ota_finishes = false; // the tests that are about it set this in the image
+#else
+const volatile bool nb_ota_finishes = true;
+#endif
+#define TELL_S 5    // for a page that asks how the installation went
+static bool s_to_finish;
+
+static bool at_rest(const char *key)
+{
+    char n[16] = "";
+    return !nb_sys_get_str(key, n, sizeof(n)) || !n[0];
+}
+
+bool nb_ota_finishing(void)
+{
+    return s_to_finish && nb_net_connected() && !nb_net_hotspot_clients();
+}
+
+static void finish(void)
+{
+    if (!s_to_finish) {
+        return;
+    }
+    // Not under the hands of whoever is on the hotspot, pairs a device or
+    // installs something, and not while the power goes off and on, or after
+    // crashes: that may be the way out of this version.
+    for (int quiet = 0; quiet < TELL_S; quiet++) {
+        if (!nb_ota_finishing() || s.busy || (s_idle && !s_idle()) || !at_rest("power") || !at_rest("crashes")) {
+            quiet = -1;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    const char *why = split_tries(1) <= TRIES_MAX ? nb_ota_split() : "flash";
+    if (why) {
+        ESP_LOGW(TAG, "This board keeps its one slot: %s", why);
+        s_to_finish = false;
+    }
+    ESP_LOGI(TAG, "%u bytes of stack left", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+}
+
+static void finish_task(void *arg)
+{
+    (void)arg;
+    finish();
+    vTaskDelete(NULL);
+}
+
 static void self_test_task(void *arg)
 {
     (void)arg;
@@ -531,6 +611,7 @@ static void self_test_task(void *arg)
                 s.trial = false;
                 set_phase(NB_OTA_DONE, NULL);
             }
+            finish();
             vTaskDelete(NULL);
             return;
         }
@@ -574,8 +655,11 @@ void nb_ota_started(void)
         esp_timer_delete(s_deadline);
         s_deadline = NULL;
     }
+    s_to_finish = nb_ota_finishes && slot_can_split() && split_tries(0) < TRIES_MAX;
     if (s.trial || (!proved(false) && (nb_ota_is_after_tasmota() || knows_network()))) {
         xTaskCreate(self_test_task, "nb_selftest", SELF_TEST_STACK, NULL, 3, NULL);
+    } else if (s_to_finish) {
+        xTaskCreate(finish_task, "nb_finish", SELF_TEST_STACK, NULL, 3, NULL);
     }
     look_start();
 }
@@ -1062,7 +1146,6 @@ static esp_err_t check(cJSON **result)
 // bridge's task stood still for 3 seconds.
 static SemaphoreHandle_t s_one;
 static esp_timer_handle_t s_look;
-static bool (*s_idle)(void);
 
 void nb_ota_idle(bool (*cb)(void))
 {

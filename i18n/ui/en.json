@@ -948,6 +948,7 @@
   "bh.resTitle": "Start Tasmota’s Rescue System?",
   "bh.resLead": "NamiBridge32 stops. The rescue system opens at the same address, or on its own hotspot, and takes an upload of any firmware.",
   "bh.resGo": "Start Rescue System",
+  "bh.finish": "The installation isn’t finished yet: the bridge restarts once more, to use Tasmota’s space for itself. Keep the power on; this page continues by itself, in a minute or two.",
   "bh.drop": "Remove Tasmota’s Rescue System…",
   "bh.dropTitle": "Remove Tasmota’s Rescue System?",
   "bh.dropLead": "Its space becomes a second slot for firmware: a version that doesn’t start then gives way to the one before it, and larger ones fit. Devices and settings stay. This can’t be undone, and from then on a Tasmota file can be 1856 KB at most.",

@@ -138,7 +138,7 @@ A lamp is then in `GET devices` with `"ble": true`, `0002` before its id, and `l
 
 | Request | |
 |---|---|
-| `GET info` | what the page needs before anyone signs in |
+| `GET info` | what the page needs before anyone signs in. `finishing: true` while an installation over Tasmota isn't at its end: the bridge is about to restart once more by itself ([firmware-update.md](firmware-update.md#from-one-slot-to-two)), so nothing should be set up or sent until it is gone |
 | `GET reach` | `{"via": "home", "product": "NamiBridge32", "name": "namibridge32-7f3a", "version": "0.9.8"}`. `via` is `hotspot` for a phone on the setup hotspot, and setup changes networks by it; `name` is the hostname without `.local`. Any website may read this answer (`Access-Control-Allow-Origin: *`), so that a page can list the bridges at home: no address, network or device belongs in it |
 | `GET restarts` | Only with the feature `restarts`. The last 20 starts, the newest last: `[{"boot","at","why","version"}]`, `at` in UTC and missing when the clock wasn't set |
 | `GET bridge` | the Bridge information page. `heap_…` counts the PSRAM as well; on a board with it `internal_free` and `internal_min` are what the radios have left. The lowest ones add up the low marks of several regions, reached at different times, so there was never less than they say. Before 0.9.1 `…_min` left out what joined the heap after the start, the PSRAM and 32 KB of the internal memory: it said up to 32 KB too little. `longest_ms`: the longest time since the start in which nothing went on, as while files are written |

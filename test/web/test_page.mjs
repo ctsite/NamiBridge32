@@ -3132,6 +3132,22 @@ const FLOWS = {
     await p.until(`document.body.innerText.includes('Over to Tasmota')`);
   },
   rescueGoneEn: (p, m) => rescueGone(p, m, 'en'),
+  // Whoever opens the page before the last restart of an installation.
+  async finishing(p, m) {
+    const {shot} = lampTools(p);
+    for (const lang of ['en', 'zh-Hant']) {
+      await m.api('PUT', '/api/lang', {lang});
+      await m.api('POST', '/api/mock', {flash: 'finishing'});
+      await p.open(m.base + '/?' + lang);
+      const text = lang === 'en' ? 'Keep the power on' : '請不要斷電';
+      await p.until(`document.body.innerText.includes(${JSON.stringify(text)})`, 'it says that the installation goes on');
+      ok(await p.run(`!document.querySelector('nav')&&!document.querySelector('main [data-a]')`), 'and offers nothing else', await p.run('document.body.innerText'));
+      await shot(lang, 'finishing');
+      await p.until(`!!document.querySelector('nav')`, 'then the page goes on by itself', 40000);
+      const fw = await m.get('firmware');
+      ok(fw.layout === 'two' && !fw.can_split && !(await m.get('info')).finishing, 'with two slots', fw);
+    }
+  },
   rescueGoneZh: (p, m) => rescueGone(p, m, 'zh-Hant'),
   // Drivers that come with the firmware, on the board that has them.
   async driversOwn(p, m) {

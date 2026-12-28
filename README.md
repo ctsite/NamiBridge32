@@ -43,7 +43,7 @@ Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://g
 
 ## Installing
 
-**Save the old bridge first.** A copy of Tasmota, its settings and its Zigbee network is the way back, and what the new bridge takes over from:
+**Save the old bridge first.** Installing NamiBridge32 removes Tasmota, its rescue system included. A copy of Tasmota, its settings and its Zigbee network is the only way back, and what the new bridge takes over from:
 
 ```sh
 tools/tasmota_backup.py save 192.0.2.7 --out ~/backups/bridge
@@ -58,7 +58,7 @@ The network can't be taken over on a ZB-GW03: its devices are paired anew.
 
 For a board without Tasmota, and for the SLZB-MR5U, there is a [web installer](https://namibridge32.ctsite.cc/install/) that writes the chip by USB or a serial adapter. It has the latest release, never a beta ([docs/installer.md](docs/installer.md)).
 
-The bootloader and the partition table of the first two boards stay Tasmota's. Six short times of power in a row bring back the version before, or Tasmota's rescue system ([docs/firmware-update.md](docs/firmware-update.md)).
+**Keep the power on until the page opens**: after the installation the bridge restarts once more by itself, to use Tasmota's space for its own second version. Six short times of power in a row bring back the version before (it has one after the first update). Tasmota's bootloader stays. On a ZB-GW03 today's `tasmota32.bin` is too large to go back to over the network; that takes a cable ([docs/firmware-update.md](docs/firmware-update.md)).
 
 ## Updates
 

@@ -88,7 +88,7 @@ SCENARIOS = {
     "usage": (["off", "ask", "unanswered", "on", "checking", "none"],
               "usage statistics: turned off, never asked, asked but not answered, on, the bridge still finding out "
               "whose version it runs (15 s), or a build without them"),
-    "flash": (["tasmota", "stuck", "new"], "what is in the flash: one slot beside Tasmota's rescue system; one that can't be changed to two after all; or two, and never Tasmota"),
+    "flash": (["tasmota", "stuck", "new", "finishing"], "what is in the flash: one slot beside Tasmota's rescue system; one that can't be changed to two after all; two, and never Tasmota; or one that is about to become two"),
     "usage_save": (["ok", "fail"], "saving the choice about usage statistics"),
     "groups": (["named", "old", "many"], "one group with a name; those of a bridge before as well: 20 found on its devices, 10 only in a trigger; or more, with devices in several of them"),
 }
@@ -159,6 +159,7 @@ class Bridge:
         self.reset_reason = "power_on"
         self.version, self.slot = VERSION, "ota_0"
         self.slots = 2 if sc["flash"] == "new" else 1
+        self.finishing = 0              # when somebody was first told of it
         self.ota = {"phase": "idle", "pct": None, "error": None, "version": None}
         self.signed_only = True
         self.source_url = ""            # typed in, else the build's own
@@ -265,10 +266,19 @@ class Bridge:
         }
         return dict(self.usage, host="namibridge32.ctsite.cc", last_sent=self.usage_sent, report=report)
 
+    def installing(self):
+        """The end of an installation: it restarts by itself soon after it was asked."""
+        if self.sc["flash"] != "finishing" or self.slots == 2:
+            return False
+        if not self.finishing:
+            self.finishing = now()
+            threading.Timer(3, lambda: self.restart("update", then=lambda: setattr(self, "slots", 2), down_s=6)).start()
+        return True
+
     def info(self, via, session):
         usage = self.usage_info() if session and via == "home" else None
         return {
-            **({"usage": usage} if usage else {}),
+            **({"usage": usage} if usage else {}), **({"finishing": True} if self.installing() else {}),
             "product": "NamiBridge32", "version": self.version, "bridge_id": BRIDGE_ID, "hostname": self.hostname,
             "mode": self.mode, "admin": self.admin, "session": session, "via": via, "lang": self.lang,
             "features": [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha"],
@@ -674,6 +684,8 @@ class Handler(BaseHTTPRequestHandler):
                 b.reset()
             if "usage" in changes:
                 b.usage_reset()
+            if "flash" in changes:
+                b.slots, b.finishing = 2 if b.sc["flash"] == "new" else 1, 0
         print("mock: scenario %s" % fmt_scenario(b.sc))
         return self.send(200, {"scenario": b.sc, "choices": {k: v[0] for k, v in SCENARIOS.items()}})
 

@@ -40,8 +40,9 @@ bool slot_signed(void);
 int slot_official(void);
 
 // At boot, once the settings can be read: finishes a waiting update. Doesn't
-// return when there was one.
-void slot_apply(void);
+// return when there was one. False: two slots were asked for (below), and this
+// board can't have them.
+bool slot_apply(void);
 
 // Whether a board with one slot can have two, as a new installation has, in the
 // place of Tasmota's rescue system. slot_split() has it done at the next start,

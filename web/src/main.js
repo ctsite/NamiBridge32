@@ -40,6 +40,9 @@ function boot() {
 //   normal  home     create password, login, or the settings page in the hash
 function route() {
   var i = S.info;
+  // The end of an installation: whoever opens the page now must not take the
+  // bridge that goes away for one that hangs.
+  if (i.finishing) { waitRestart(t('bh.finish')); return; }
   if (i.mode === 'setup' && i.via === 'hotspot') { wifiRoute('welcome'); return; }
   if (!signedIn()) { go(adm() === 'set' ? 'login' : i.mode === 'setup' ? 'protect' : 'create'); return; }
   syncBridge();
