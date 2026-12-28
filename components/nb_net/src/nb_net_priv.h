@@ -47,7 +47,8 @@ typedef struct {
     int64_t lost_since_us;
     uint32_t backoff_ms;
     unsigned misses;              // tries for the saved network since it was there
-    uint8_t miss_reason;          // of the last of them, a wifi_err_reason_t
+    uint8_t miss_reason;          // of the last of them, a wifi_err_reason_t, or 0: no address came
+    bool leaving;                 // the link is left for lack of an address
     esp_timer_handle_t dhcp_timer;
     esp_timer_handle_t reconnect_timer;
     esp_timer_handle_t offline_timer;

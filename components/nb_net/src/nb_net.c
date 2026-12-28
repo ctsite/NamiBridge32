@@ -41,6 +41,7 @@ static void (*s_before_wifi)(void);
 
 #define JOIN_ATTEMPTS 3
 #define DHCP_TIMEOUT_US (20 * 1000 * 1000LL)
+#define RELINK_US (30 * 1000 * 1000LL)      // on the saved network, but without an address
 #define JOIN_TIMEOUT_US (60 * 1000 * 1000LL) // all attempts; no event tells of one that never began
 #define LOST_HOTSPOT_AFTER_US (5 * 60 * 1000 * 1000LL)
 #define OFFLINE_HOTSPOT_AFTER_US (90 * 1000 * 1000LL) // with no saved network and no cable
@@ -254,6 +255,9 @@ static esp_err_t set_sta_config(const char *ssid, const char *password)
     }
     sta.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
     sta.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    // Each attempt begins with the strongest access point again. Without this
+    // one that refuses the bridge is all it ever tries, however many there are.
+    sta.sta.failure_retry_cnt = 1;
     sta.sta.threshold.authmode = WIFI_AUTH_OPEN;
     sta.sta.pmf_cfg.capable = true;
     sta.sta.pmf_cfg.required = false;
@@ -395,6 +399,8 @@ void nb_net_trouble(char *out, size_t len)
         snprintf(out, len, "none");
     } else if (g_net.linked) {
         snprintf(out, len, "on Wi-Fi without an address, %u tries before", g_net.misses);
+    } else if (g_net.misses && !g_net.miss_reason) {
+        snprintf(out, len, "%u tries for Wi-Fi, the last without an address", g_net.misses);
     } else {
         snprintf(out, len, "%u tries for Wi-Fi, the last for reason %u", g_net.misses, g_net.miss_reason);
     }
@@ -542,6 +548,17 @@ static void dhcp_timer_cb(void *arg)
     (void)arg;
     if (g_net.joining && !g_net.got_ip) {
         join_failed(g_net.phase == NB_WIFI_DHCP ? NB_WIFI_ERR_NO_IP : NB_WIFI_ERR_NOT_FOUND);
+    } else if (g_net.linked && !g_net.got_ip) {
+        if (nb_net_hotspot_clients()) { // connecting would disturb who is there to change the network
+            esp_timer_start_once(g_net.dhcp_timer, RELINK_US);
+            return;
+        }
+        if (!g_net.misses || g_net.miss_reason || g_net.misses % 20 == 0) {
+            ESP_LOGW(TAG, "On \"%s\", but without an address; connecting again", g_net.join_ssid);
+        }
+        // The event of this leaving connects again.
+        g_net.leaving = true;
+        esp_wifi_disconnect();
     }
 }
 
@@ -604,6 +621,8 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
             if (!esp_timer_is_active(g_net.offline_timer)) {
                 esp_timer_start_once(g_net.offline_timer, LOST_HOTSPOT_AFTER_US);
             }
+            esp_timer_stop(g_net.dhcp_timer);
+            esp_timer_start_once(g_net.dhcp_timer, RELINK_US);
         } else {
             g_net.phase = NB_WIFI_DHCP;
             esp_timer_stop(g_net.dhcp_timer);
@@ -614,6 +633,8 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
     case WIFI_EVENT_STA_DISCONNECTED: {
         wifi_event_sta_disconnected_t *ev = data;
         bool had_ip = g_net.got_ip;
+        const uint8_t reason = g_net.leaving ? 0 : ev->reason;
+        g_net.leaving = false;
         g_net.got_ip = false;
         g_net.linked = false;
         if (g_net.switching) {
@@ -652,10 +673,10 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         if (g_net.on_saved) {
             // The first, each new reason and every twentieth: a bridge that
             // finds no network has only this to tell why.
-            if (!had_ip && (!g_net.misses++ || ev->reason != g_net.miss_reason || g_net.misses % 20 == 0)) {
-                ESP_LOGW(TAG, "Not on \"%s\" yet, try %u: reason %d", g_net.join_ssid, g_net.misses, ev->reason);
+            if (!had_ip && (!g_net.misses++ || reason != g_net.miss_reason || g_net.misses % 20 == 0) && reason) {
+                ESP_LOGW(TAG, "Not on \"%s\" yet, try %u: reason %d", g_net.join_ssid, g_net.misses, reason);
             }
-            g_net.miss_reason = ev->reason;
+            g_net.miss_reason = reason;
             // Keep trying the saved network with a growing pause, whatever
             // `phase` still says of a change that failed before.
             uint32_t ms = g_net.backoff_ms ? g_net.backoff_ms : 1000;
@@ -692,6 +713,10 @@ static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data
             }
             net_lost();
             net_notify();
+            if (g_net.linked && !g_net.joining) {
+                esp_timer_stop(g_net.dhcp_timer);
+                esp_timer_start_once(g_net.dhcp_timer, RELINK_US);
+            }
         }
         return;
     }

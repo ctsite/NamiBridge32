@@ -69,6 +69,7 @@ An ESP32-S3 with 16 MB, on which the web installer writes a bootloader and a tab
 - **It runs and can't be reached**: cut the power 6 times in a row, each time within 10 seconds after it came on. That does the same, and needs no network.
 - **It finds no network within 3 minutes**, though it knows one: it starts once more, since one start in many doesn't find a network that is there. Not with a bootloader that has the version on trial (two slots of our own layout), which would take that for a failure.
 - **Nor within 8 minutes after that**: the previous version runs again, or with one slot Tasmota's safeboot, which has the Wi-Fi network from Tasmota's settings. This holds until a version has had a network once, and anew whenever the bridge was handed to Tasmota or its rescue system, even if the very same version comes back from there; otherwise a router that is off changes nothing. Until then the file system isn't formatted either, so Tasmota's files are still there after a failed change-over. The setup hotspot opens after 5 minutes, and while someone is on it, the 8 minutes wait.
+- **Within those minutes it doesn't lean on one access point**: each attempt starts with the strongest, and goes on to the next when that one refuses. On a network that gives no address for 30 seconds it leaves and connects again. The log says both, with the reason.
 - **By hand**, with one slot: Firmware › Start Tasmota's Rescue System.
 
 ## Back to Tasmota
