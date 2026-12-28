@@ -227,6 +227,7 @@
   "mqErr.dns": "找不到主機名稱",
   "mqErr.auth": "使用者名稱或密碼被拒絕",
   "mqErr.refused": "伺服器拒絕連線",
+  "ha.on": "Home Assistant 自動探索",
   "mf.en": "MQTT",
   "mf.host": "伺服器",
   "mf.port": "連接埠",

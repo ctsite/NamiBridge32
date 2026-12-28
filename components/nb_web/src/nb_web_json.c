@@ -100,6 +100,9 @@ cJSON *json_info(const web_ctx_t *ctx)
 #ifdef USE_MQTT_LOG
         "mqtt_log",
 #endif
+#ifdef USE_HA_DISCOVERY
+        "ha",
+#endif
 #ifdef USE_YEELIGHT
         "yeelight",
 #endif

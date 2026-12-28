@@ -24,6 +24,7 @@ import traceback
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import ha_entities
 import lamp_codec
 from bench import GUEST, HOST, NAMES, ApiError, Bench, ieee
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
@@ -1269,6 +1270,7 @@ def mi(b):
     n = len(m.messages)
     b.advertise(LOCK, "95FE40449E064D0B000920020001807C442F61")
     soon("the lock opens", lambda: value_of(b, LOCK, "LockState") == 2)
+    check(m.wait("tele/gw/+/SENSOR", lambda p: '"LockState":2' in p, since=n), "and is told", m.messages[n:])
     check(not re.search(r"0001807C|7C442F61|80010002", json.dumps(m.messages[n:], default=str) + json.dumps(b.devices()), re.I), "whose finger it was is told to nobody")
     n = len(m.messages)
     b.advertise(WALL, "95FE4040FD0D02011003050002", times=3)  # the left and the right one, twice
@@ -2704,6 +2706,204 @@ def circuits(b):
     print("  the task's longest turn:", b.api("GET", "bridge")["longest_ms"], "ms")
 
 
+class HomeAssistant:
+    """What Home Assistant would have made of the broker's messages."""
+
+    def __init__(self, broker):
+        self.m, self.home, self.at, self.wrong = broker, ha_entities.Home(), 0, []
+        self.longest = 0
+
+    def look(self):
+        with self.m.lock:
+            new, self.at = self.m.messages[self.at:], len(self.m.messages)
+        for _, topic, payload, retained in new:
+            self.longest = max(self.longest, len(payload.encode()))
+            try:
+                self.home.message(topic, payload, retained)
+            except (ha_entities.Wrong, ValueError, KeyError, TypeError) as e:
+                self.wrong.append((type(e).__name__, str(e), topic, payload[:300]))
+        return self.home
+
+    def of(self, node, key):
+        return self.look().of(node if isinstance(node, str) else ieee(node), key)
+
+    def state(self, node, key):
+        e = self.of(node, key)
+        return e and self.home.available(e) and e.state
+
+    def do(self, node, key, payload, channel="cmd_t"):
+        e = self.of(node, key)
+        self.m.publish(e.c[channel], payload if isinstance(payload, str) else json.dumps(payload))
+
+    def quiet(self, seconds=1.2):
+        """Until nothing about it has come for a while."""
+        n, since = self.at, time.monotonic()
+        while time.monotonic() - since < seconds:
+            time.sleep(0.1)
+            self.look()
+            if any(t.startswith("homeassistant/") for _, t, _, _ in self.m.messages[n:self.at]):
+                since = time.monotonic()
+            n = self.at
+
+
+def ha(b):
+    """Home Assistant finds the devices, sees how they are and switches them."""
+    names(b)
+    check("ha" in b.api("GET", "info")["features"] and b.api("GET", "mqtt")["ha_discovery"] is True, "it can, and does unless told otherwise")
+    refused(b, "PUT", "mqtt", {"ha_discovery": "yes"}, "bad_request")
+    m = Broker()
+    h = HomeAssistant(m)
+    begin = time.monotonic()
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT connects")
+    soon("the devices come", lambda: len(h.look().devices) >= 16, 20)
+    h.quiet()
+    took = time.monotonic() - begin - 1.2
+    d = b.devices()
+    of = lambda x: [e for e in h.home.entities.values() if e.device.endswith("_" + x)]
+    print(f"  {len(h.home.devices)} devices and {len(h.home.entities)} entities in {took:.1f} s, the longest message {h.longest} bytes", flush=True)
+    check(len(h.home.devices) == 16, "the bridge and every device but the repeater", list(h.home.devices))
+    check(not of(ieee(0x1A05)), "which has nothing to say")
+    check(all(h.home.available(e) for e in h.home.entities.values()), "all can be reached")
+    check(h.longest > 1536, "a message larger than MQTT's buffer comes whole", h.longest)
+    first = [t for _, t, p, _ in m.messages if t.startswith("homeassistant/") and t.endswith("/config")][0]
+    check(first.count("_") == 1, "the bridge comes before its devices", first)
+
+    # Each by its name, and as it is.
+    def same():
+        for x in b.devices().values():
+            for e in x["eps"]:
+                it = h.of(x["ieee"], str(e["id"]))
+                if it and it.platform in ("switch", "light") and it.state != (e["values"]["Power"] == 1 if "Power" in e["values"] else None):
+                    return False
+        return True
+    soon("each is as the page has it", same)
+    check(h.of(0x1A0A, "3").name == "Fan" and h.of(0x1A04, "1").name is None, "keys have their names", h.of(0x1A0A, "3").name)
+    b.ask("set 2b03 temperature 2150")
+    soon("a thermometer", lambda: h.state(0x2B03, "1_Temperature") == 21.5)
+    soon("a key pressed by hand", lambda: (b.ask("flip 1a02 2"), time.sleep(0.4), h.state(0x1A02, "2") == bool(powers(b, 0x1A02)[1]))[2])
+
+    # Home Assistant's own hands.
+    for v in ("ON", "OFF", "ON"):
+        h.do(0x1A02, "3", v)
+        soon(f"a key is switched {v}", lambda: powers(b, 0x1A02)[2] == (v == "ON") and h.state(0x1A02, "3") is (v == "ON"))
+    lamp = lambda: [int(x) for x in b.ask("state 1a04").split()[0].split(":")[1:]]
+    h.do(0x1A04, "1", {"state": "ON", "brightness": 100, "color_temp": 300})
+    soon("a lamp is dimmed and white", lambda: lamp()[:2] == [1, 100] and h.state(0x1A04, "1") is True and
+         (h.of(0x1A04, "1").attributes.get("brightness"), h.of(0x1A04, "1").attributes.get("mireds")) == (100, 300))
+    h.do(0x1A04, "1", {"state": "OFF"})
+    soon("and off", lambda: lamp()[0] == 0 and h.state(0x1A04, "1") is False)
+    n = len(m.messages)
+    m.publish("cmnd/gw/" + ieee(0x1A04) + "_1", "nonsense")
+    r = m.wait("stat/gw/RESULT", since=n)
+    check(r and json.loads(r[1]) == {ieee(0x1A04) + "_1": "value"}, "nonsense is refused", r)
+    m.publish("cmnd/gw/ZbSend", '{"Device":"Porch light","Send":{"Power":2}}')
+    soon("Tasmota's commands work beside it", lambda: any(p == '{"ZbSend":"Done"}' for _, _, p, _ in m.messages[n:]))
+
+    # Presses are events, and aren't kept.
+    b.ask("press 2b01 3 double")
+    soon("a remote", lambda: h.of(0x2B01, "3").fired and h.of(0x2B01, "3").fired[-1]["event_type"] == "double")
+    check(not [t for t in m.retained if t.endswith("/event")], "which nobody hears of later")
+
+    # One without power is away, and comes back.
+    b.ask("mute 1a06 1")
+    h.do(0x1A06, "1", "ON")
+    soon("one that doesn't answer can't be reached", lambda: not h.look().available(h.of(0x1A06, "1")), 30)
+    b.ask("mute 1a06 0")
+    b.ask("flip 1a06 1")
+    soon("until it does", lambda: h.look().available(h.of(0x1A06, "1")), 10)
+
+    # A name goes along; what Home Assistant knows it by stays.
+    was = set(h.home.entities)
+    b.api("PATCH", "devices/" + ieee(0x1A06), {"name": "Büro \"eins\" 書房"})
+    soon("a new name", lambda: h.look().devices[of(ieee(0x1A06))[0].device]["dev"]["name"] == "Büro \"eins\" 書房")
+    check(set(h.home.entities) == was, "is the same device")
+
+    # The server goes away while a device is removed.
+    gone = ieee(0x1A07)
+    m.away(True)
+    time.sleep(0.5)
+    b.api("DELETE", "devices/" + gone)
+    soon("a device is removed", lambda: gone not in b.devices(), 15)
+    check([t for t in m.retained if gone in t], "of which the broker doesn't hear yet")
+    n = len(m.messages)
+    m.away(False)
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online", n, 25), "the broker is back")
+    h2 = HomeAssistant(m)
+    h2.at = n
+    h2.quiet(2)
+    check(not [t for t in m.retained if gone in t], "and what it kept of the device goes", [t for t in m.retained if gone in t])
+    check(len(h2.home.devices) == 15 and not h2.wrong, "everything is told once more", len(h2.home.devices), h2.wrong)
+
+    # Off and on.
+    n = len(m.messages)
+    b.api("PUT", "mqtt", {"ha_discovery": False})
+    soon("switched off, all of it goes", lambda: not [t for t in m.retained if t.startswith("homeassistant/")], 15)
+    check(m.retained.get("tele/gw/LWT") == b"Online", "but nothing else")
+    b.ask("set 2b03 temperature 2250")
+    got = m.wait("tele/gw/+/SENSOR", lambda p: "22.5" in p, n)
+    check(got and not [t for t in m.retained if t.startswith("homeassistant/")], "Tasmota's messages go on, and only those", got)
+    b.api("PUT", "mqtt", {"ha_discovery": True})
+    soon("and on again", lambda: len([t for t in m.retained if t.endswith("/config")]) == 15, 15)
+
+    # After a restart the broker had everything all the time.
+    h3 = HomeAssistant(m)
+    h3.at = 0
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.online()
+    h3.quiet(2)
+    check(len(h3.home.devices) == 15 and all(h3.home.available(e) for e in h3.home.entities.values()), "a restart", len(h3.home.devices))
+    b.ask("set 2b03 temperature 2350")
+    soon("and it goes on", lambda: h3.state(0x2B03, "1_Temperature") == 23.5)
+
+    # The power goes. The file has the 22.5 of the restart, the broker 23.5.
+    b.stop_qemu()
+    n = len(m.messages)
+    b.start()
+    b.online()
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online", n, 25), "without a word it starts anew")
+    h4 = HomeAssistant(m)
+    h4.at = n
+    soon("everything is told again", lambda: len(h4.look().devices) == 15, 20)
+    h4.quiet()
+    check(b.devices()[ieee(0x2B03)]["eps"][0]["values"]["Temperature"] == 22.5, "with older values", b.devices()[ieee(0x2B03)]["eps"][0]["values"])
+    check(h3.state(0x2B03, "1_Temperature") == 23.5, "which don't take the place of newer ones", h3.state(0x2B03, "1_Temperature"))
+    check(h3.state(0x1A02, "3") is bool(powers(b, 0x1A02)[2]) and h4.state(0x1A02, "3") is None, "nor does a switch's", h3.state(0x1A02, "3"), h4.state(0x1A02, "3"))
+    b.ask("flip 1a02 3")
+    soon("until somebody presses it", lambda: h4.state(0x1A02, "3") is bool(powers(b, 0x1A02)[2]))
+    b.ask("set 2b03 temperature 2450")
+    soon("and what is said from then on counts", lambda: h3.state(0x2B03, "1_Temperature") == 24.5)
+    if "circuits" in b.api("GET", "info")["features"]:
+        h = h3
+        if not powers(b, 0x1A01)[1]:
+            b.ask("flip 1a01 2")
+        b.ask("fed 1a04 1a01 2 900")
+        b.api("PATCH", "devices/" + ieee(0x1A04), {"fed": {"dev": ieee(0x1A01), "ep": 2}})
+        h.do(0x1A04, "1", {"state": "ON"})
+        soon("a lamp behind a wall switch is on", lambda: h.state(0x1A04, "1") is True)
+        b.ask("flip 1a01 2")
+        soon("cut off it is off, not away", lambda: h.state(0x1A04, "1") is False and h.home.available(h.of(0x1A04, "1")))
+        h.do(0x1A04, "1", {"state": "ON", "brightness": 60})
+        soon("and is given its power, then its brightness", lambda: powers(b, 0x1A01)[1] == 1 and h.state(0x1A04, "1") is True and lamp()[:2] == [1, 60], 12)
+    if "bluetooth" in b.api("GET", "info")["features"]:
+        mac = "A4C138005A01"
+        b.advertise(mac, "D2FC40000102C40903BF13", -50)
+        soon("Bluetooth is heard", lambda: b.api("GET", "bluetooth")["heard"])
+        b.api("POST", "bluetooth/keep", {"id": "0000" + mac})
+        soon("a Bluetooth sensor", lambda: h3.state("0000" + mac, "1_Temperature") == 25 and h3.state("0000" + mac, "1_Humidity") == 50.55)
+        b.api("DELETE", "devices/0000" + mac)
+        soon("which goes as well", lambda: not [t for t in m.retained if mac in t])
+    check(not h.wrong and not h3.wrong, "Home Assistant takes every message", h.wrong[:3], h3.wrong[:3])
+    i = b.api("GET", "bridge")
+    print("  memory", {k: i[k] for k in i if k.startswith("heap") or k.startswith("internal")}, "unsent", b.api("GET", "mqtt")["unsent"], flush=True)
+
+    # All settings are erased, and nothing of it stays behind.
+    check([t for t in m.retained if t.startswith("homeassistant/")], "the broker has it")
+    b.restarted(lambda: b.api("POST", "factory-reset", {"bridge_id": b.api("GET", "info")["bridge_id"]}))
+    left = [t for t in m.retained if t.startswith("homeassistant/")]
+    check(not left, "a bridge that is erased takes it all back", len(left), left[:3])
+
+
 def usage(b):
     """Usage statistics: nothing before somebody chose to share, then what the
     page shows, through the relay as it is, and nothing after."""
@@ -2845,7 +3045,7 @@ def talk(b):
 # Each on a bridge of its own, side by side; but not "scripts" beside "wifi",
 # since Yeelight lamps have ports of their own.
 PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
-         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120)}
+         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128)}
 
 
 def run(name):

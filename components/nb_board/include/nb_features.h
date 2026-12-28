@@ -44,6 +44,9 @@
 //   USE_CIRCUITS          lamps that a wall switch cuts off from power
 //                         (nb_circuits.c)
 //   USE_RESTART_LOG       the last starts and why each happened (nb_restarts.c)
+//   USE_HA_DISCOVERY      Home Assistant finds the devices by itself, over MQTT
+//                         (zb_ha.c, nb_ha.c); not on the Bridge Pro, whose one
+//                         slot has no room for it
 //   USE_MQTT_LOG          the messages MQTT brought and took, for the page
 //                         (nb_mqtt_log.c)
 //
@@ -113,6 +116,10 @@
 
 #if CONFIG_NB_TUYA_SETTINGS
 #define USE_TUYA_SETTINGS
+#endif
+
+#if CONFIG_NB_HA_DISCOVERY
+#define USE_HA_DISCOVERY
 #endif
 
 #if CONFIG_NB_TUYA_DEVICES

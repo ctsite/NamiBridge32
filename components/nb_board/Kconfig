@@ -108,6 +108,11 @@ menu "NamiBridge32 board"
         bool
         default y if !NB_BOARD_ZBGW03
 
+    # A Bridge Pro's one slot has no room for it.
+    config NB_HA_DISCOVERY
+        bool
+        default y if !NB_BOARD_ZBBPRO
+
     config NB_DEVICE_UPDATES
         bool "Update the firmware of Zigbee devices over the air"
         depends on !NB_BOARD_ZBGW03

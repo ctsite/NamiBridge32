@@ -50,6 +50,14 @@ void topics_now(topics_was_t *was, zb_dev_t *d); // NULL: it is gone
 void topics_drop(topics_was_t *was);        // nothing came of it
 void topics_tick(void);
 
+// The devices for Home Assistant (nb_ha.c); with the lock held.
+void ha_tick(void);
+void ha_gone(const zb_dev_t *d);    // before it goes
+void ha_leave(void);                // all settings are being erased
+void ha_press(const zb_dev_t *d, uint8_t ep, const char *press, double amount);
+// cmnd/<topic>/<ieee>_<endpoint>. False when the command is another one.
+bool ha_command(const char *command, const char *payload, const char **why);
+
 // Lamps that a wall switch cuts off from power (nb_circuits.c); with the lock held.
 #ifdef USE_CIRCUITS
 // As zb_host_t.route.

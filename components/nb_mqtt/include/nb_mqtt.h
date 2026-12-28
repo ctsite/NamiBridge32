@@ -44,6 +44,13 @@ void nb_mqtt_topic(char *out, size_t len);
 bool nb_mqtt_publish(const char *prefix, const char *leaf, const char *payload, bool retain);
 bool nb_mqtt_publish_raw(const char *topic, const char *payload, bool retain);
 
+// For what tells much at once (nb_ha.c). A number for each connection, 0 while
+// there is none or the bridge hasn't said "Online" yet.
+uint32_t nb_mqtt_session(void);
+// Whether next to nothing waits to be sent, and memory is left beside `bytes`.
+bool nb_mqtt_room(size_t bytes);
+bool nb_mqtt_ha(void);          // "ha_discovery" in the settings
+
 // cmnd/<device topic>/<command>, from the MQTT task: the answer for
 // stat/<device topic>/RESULT (freed by the caller), or NULL for a command
 // it doesn't know.

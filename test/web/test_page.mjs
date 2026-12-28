@@ -2811,6 +2811,40 @@ const FLOWS = {
       // Until the bridge has answered nothing is said to be wrong.
       await p.run(`window.was0=fetch;window.fetch=async(u,o)=>{if(/api.logs/.test(u))await new Promise(r=>setTimeout(r,500));return was0(u,o)};document.querySelector('[data-v="#logs/mqtt"]').click()`);
       await sleep(250);
+  // Home Assistant's discovery is one switch among MQTT's settings.
+  async discovery(p, m) {
+    const wide = (dark, width) => Promise.all([p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true}), p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]})]);
+    const on = () => p.run(`document.getElementById('mq-ha').getAttribute('aria-checked')`), tap = () => p.run(`document.getElementById('mq-ha').click()`);
+    for (const lang of ['en', 'zh-Hant']) {
+      await m.api('POST', '/api/mock/reset', {});
+      await m.api('PUT', '/api/lang', {lang});
+      for (const [look, w] of [['light', 390], ['dark', 390], ['light', 320]]) {
+        await wide(look === 'dark', w);
+        await p.open(m.base + '/?' + lang + look + w + '#mqtt');
+        await p.until(`!!document.getElementById('mq-ha')`, 'a switch');
+        ok(await p.run(`document.documentElement.scrollWidth<=innerWidth`), `${lang} fits ${w}`);
+        if (SHOTS) { await sleep(300); await p.shot(join(SHOTS, `discovery-${lang}-${look}-${w}.png`)); }
+      }
+      await wide(false, 390);
+      ok(await on() === 'true' && await p.run(`document.getElementById('mq-ha').closest('.f').innerText.trim()`) === (lang === 'en' ? 'Home Assistant discovery' : 'Home Assistant 自動探索'), 'on from the start, and by its name');
+      await tap();
+      await p.until(`document.getElementById('mq-ha').getAttribute('aria-checked')==='false'`, 'switched off');
+      ok((await m.get('mqtt')).ha_discovery === true, 'it waits for Save');
+      await p.run(`location.hash='#devices'`);
+      await p.until(`!!document.querySelector('[data-a=drGo]')`, 'and asks before it is lost');
+      await p.run(`document.querySelector('[data-a=close].b').click()`);
+      await p.until(`!document.querySelector('.sheet')`);
+      await p.run(`document.querySelector('[data-a=mqSave]').click()`);
+      for (let i = 0; i < 60 && (await m.get('mqtt')).ha_discovery; i++) await sleep(80);
+      ok((await m.get('mqtt')).ha_discovery === false, 'saved');
+      await p.until(`!document.querySelector('[data-a=mqSave]').disabled`);
+      await p.open(m.base + '/?again' + lang + '#mqtt');
+      await p.until(`!!document.getElementById('mq-ha')`);
+      ok(await on() === 'false', 'and still off when it is opened again');
+      const was = await m.get('mqtt');
+      ok(was.enabled && was.host === '192.0.2.10' && was.password.set, 'with everything else as it was', was);
+    }
+  },
       ok(await p.run(`location.hash==='#logs/mqtt'&&!document.querySelector('.st.bad')`), 'no false alarm meanwhile');
       await p.run('window.fetch=was0');
       await p.until(`document.querySelectorAll('.ml').length===8`, 'what came and went');
@@ -3370,7 +3404,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh'});
+    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^updates/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

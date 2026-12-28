@@ -229,6 +229,7 @@
   "mqErr.dns": "the host name wasn’t found",
   "mqErr.auth": "user name or password rejected",
   "mqErr.refused": "the broker refused the connection",
+  "ha.on": "Home Assistant discovery",
   "mf.en": "MQTT",
   "mf.host": "Broker",
   "mf.port": "Port",

@@ -23,6 +23,7 @@ class Broker:
         self.retained = {}
         self.clients = {}           # socket -> [patterns]
         self.cut = None             # (bytes, seconds): messages come in two parts
+        self.gone = False           # nobody gets in; see away()
         self.lock = threading.Lock()
         self.server = socket.create_server(("127.0.0.1", port))
         self.port = self.server.getsockname()[1]
@@ -32,6 +33,12 @@ class Broker:
         self.server.close()
         for c in list(self.clients):
             c.close()
+
+    def away(self, gone):
+        """Out of reach for a while; what is retained stays."""
+        self.gone = gone
+        for c in list(self.clients) if gone else ():
+            c.shutdown(socket.SHUT_RDWR)
 
     def publish(self, topic, payload, retain=False):
         if isinstance(payload, str):
@@ -84,6 +91,9 @@ class Broker:
                 c, _ = self.server.accept()
             except OSError:
                 return
+            if self.gone:
+                c.close()
+                continue
             threading.Thread(target=self._serve, args=(c,), daemon=True).start()
 
     def _serve(self, c):

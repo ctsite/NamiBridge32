@@ -23,6 +23,8 @@
 # test_radios covers which radios run together.
 # test_ring covers the ring that keeps the log and MQTT's messages; test_topics
 # the values that are sent alone, and what a new name does to them.
+# test_ha covers what Home Assistant is told of the devices, and what it asks of
+# them; its messages are read by test/emulator/ha_entities.py as Home Assistant would.
 # test_circuits covers lamps that a wall switch cuts off from power, with the
 # code that tells Bluetooth lamps (nb_lamps.c).
 # test_usage covers what a report of the usage statistics holds and when it goes
@@ -50,7 +52,7 @@ WEB_DIR := $(ROOT)/components/nb_web/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_circuits test_usage
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -59,7 +61,7 @@ all: $(TESTS) $(SCRIPTS)
 $(SCRIPTS): %: %.py
 	python3 -B $<
 
-$(TESTS): %: $(BUILD)/%
+$(filter-out test_ha,$(TESTS)): %: $(BUILD)/%
 	./$(BUILD)/$@
 
 $(BUILD)/test_ota_rules: test_ota_rules.c $(OTA_DIR)/nb_ota_rules.c $(OTA_DIR)/nb_ota_rules.h
@@ -139,6 +141,14 @@ TOPICS := $(ZB_ATTR) $(ZB)/src/zb_dev.c $(ZB)/src/zb_util.c
 $(BUILD)/test_topics: test_topics.c check.h esp_err.h nb_features.h $(BR_DIR)/nb_topics.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ROOT)/components/nb_bridge/include -I$(ROOT)/components/nb_mqtt/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_topics.c $(TOPICS) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_ha: test_ha.c check.h esp_err.h nb_features.h nb_net.h esp_app_desc.h $(BR_DIR)/nb_ha.c $(ZB)/src/zb_ha.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ROOT)/components/nb_bridge/include -I$(ROOT)/components/nb_mqtt/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_ha.c $(ZB)/src/zb_ha.c $(TOPICS) $(BUILD)/cJSON.o -lm
+
+test_ha: %: $(BUILD)/%
+	./$(BUILD)/$@ --dump $(BUILD)/ha.txt
+	python3 -B ../emulator/ha_entities.py $(BUILD)/ha.txt
 
 $(BUILD)/test_circuits: test_circuits.c sim.c sim.h fake_ncp.c fake_ncp.h odd.h check.h esp_err.h nb_features.h esp_log.h esp_random.h $(wildcard freertos/*.h) $(BR_DIR)/nb_circuits.c $(BR_DIR)/nb_lamps.c $(BLE)/src/lamp_codec.c $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h $(RULES)/src/*.c $(RULES)/include/*.h)
 	@mkdir -p $(dir $@)

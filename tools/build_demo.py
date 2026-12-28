@@ -32,6 +32,7 @@ IP = "192.0.2.57"
 TESTS = ("Coat rack spot", "Shed lamp")     # lamps that don't answer, for the page's tests
 SOURCE = re.search(r'default "(https://[^"]+/release\.json)"', (ROOT / "components/nb_ota/Kconfig").read_text("utf8"))[1]
 WITHOUT = ("keys", "updates",               # switched off in the releases, too
+           "ha",                            # the Bridge Pro's hasn't it
            "usage")                         # a demo has nothing to report
 
 

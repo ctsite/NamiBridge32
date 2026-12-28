@@ -146,7 +146,7 @@ A lamp is then in `GET devices` with `"ble": true`, `0002` before its id, and `l
 | `POST wifi/scan`, `GET wifi/scan`, `POST wifi/connect`, `GET wifi/status` | |
 | `GET`, `PUT timezone`, `PUT time` | [Time and place](#time-and-place) |
 | `GET`, `PUT lang` | |
-| `GET`, `PUT mqtt` | `enabled`, `host`, `port`, `user`, `password`, `topic`, `telemetry_s`. The password is never given back. Since the start: `unsent`, messages there was no memory for; `queued_max`, the most bytes that waited to be sent; `free_min`, the least internal memory that was free when a message was queued, 0 before the first |
+| `GET`, `PUT mqtt` | `enabled`, `host`, `port`, `user`, `password`, `topic`, `telemetry_s`, and with the feature `ha` also `ha_discovery` ([mqtt.md](mqtt.md#home-assistant)). The password is never given back. Since the start: `unsent`, messages there was no memory for; `queued_max`, the most bytes that waited to be sent; `free_min`, the least internal memory that was free when a message was queued, 0 before the first |
 | `POST`, `DELETE admin/password`, `POST admin/decline`, `POST login`, `POST logout` | |
 | `GET logs?since=<seq>` | `lines` of `seq`, `t`, `lv`, `tag`, `msg`, 1000 at most: ask again with the last `seq` for the rest. After a restart the numbers begin at 1 again, and a `since` beyond the newest gives all lines. `mqtt`, how the connection stands, is there only while the messages of MQTT are kept (feature `mqtt_log`, MQTT on) |
 | `GET logs?of=mqtt&since=<seq>` | those messages: `lines` of `seq`, `t`, `in` (it came; else it went), `retained`, `topic`, `msg`. A longer one than 1020 bytes ends in `…`. Bytes that aren't UTF-8 are given as they came |

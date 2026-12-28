@@ -314,7 +314,7 @@ function mqForm(d) {
   S.v['mq-pass'] = '';
   S.v['mq-topic'] = d.topic || '';
   S.v['mq-tele'] = String(d.telemetry_s || 300);
-  S.mqOn = {en: !!d.enabled};
+  S.mqOn = {en: !!d.enabled, ha: d.ha_discovery};
   S.mqClear = false;
   S.mqErr = null;
   S.dropped = false;
@@ -363,7 +363,7 @@ V.mqtt = function () {
     mqField('mq-user', t('mf.user'), {ac: 'off', max: 63}) +
     mqField('mq-pass', t('mf.pass'), {pw: 1, ac: 'new-password', max: 63, ph: pwSet ? t('mqPwSaved') : S.mqClear ? t('mqPwCleared') : ''}) +
     mqField('mq-topic', t('mf.topic'), {flt: 'pfx', max: 32, ac: 'off', ph: m.topic_default || '', bad: badTp || e === 'topic'}) +
-    mqField('mq-tele', t('mf.tele'), {mode: 'numeric', flt: 'd4'}) + '</div>';
+    mqField('mq-tele', t('mf.tele'), {mode: 'numeric', flt: 'd4'}) + (can('ha') ? haRow() : '') + '</div>';
   // Characters the field took out say why, though what is left is valid.
   var bad = badTp || (S.dropped && !e) ? 'topic' : e;
   if (bad) h += errLine(t(mqWhy(bad)));
@@ -401,7 +401,7 @@ A.mqSave = function () {
   var tele = Math.min(3600, Math.max(10, +v['mq-tele'] || 60));
   v['mq-tele'] = String(tele);
   var body = {enabled: o.en, host: v['mq-host'].trim(), port: port, user: v['mq-user'], topic: v['mq-topic'] || null,
-    telemetry_s: tele};
+    telemetry_s: tele, ha_discovery: o.ha};
   if (v['mq-pass']) body.password = v['mq-pass']; else if (S.mqClear) body.password = null;
   S.mqSaving = S.busy.mq = true;
   S.mqSaveUntil = Date.now() + 15000;

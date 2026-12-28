@@ -60,6 +60,18 @@ typedef struct {
 } zb_fed_t;
 #endif
 
+#ifdef USE_HA_DISCOVERY
+// What Home Assistant was told of it (nb_ha.c): numbers made of the messages.
+typedef struct {
+    uint16_t round;             // of telling everything; 0: nothing yet
+    uint32_t rev, shape, state[ZB_EP_MAX];
+    uint8_t ep[ZB_EP_MAX];      // whose state is on the server, 0: none
+    int8_t there;               // -1 while untold
+    bool waits;                 // there was no room for its config
+    uint32_t tried_ms;
+} zb_ha_told_t;
+#endif
+
 typedef struct zb_dev {
     struct zb_dev *next;
     uint8_t ieee[8];            // little-endian, as on the air
@@ -104,6 +116,9 @@ typedef struct zb_dev {
     uint8_t vacant_ep;          // its occupancy ends at vacant_ms; 0: no
     uint32_t vacant_ms;
     uint32_t rev;               // the host's
+#ifdef USE_HA_DISCOVERY
+    zb_ha_told_t ha;
+#endif
 } zb_dev_t;
 
 zb_dev_t *zb_dev_new(const uint8_t ieee[8]);

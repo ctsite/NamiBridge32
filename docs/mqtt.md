@@ -98,6 +98,31 @@ What a broker is too slow to take waits in 16 KB. Beyond that, or when memory ru
 
 With MQTT on, the page has a second tab under *Logs* with the messages that came and went, on the Bridge Pro (`nb_mqtt_log.c`). It holds the latest 64 KB, some 250 messages of a home, in memory only: a restart or switching MQTT off clears them. A message that was dropped because the broker is too slow isn't among them, since it never went. What the bridge logs there is what it hands to the MQTT client; without a connection nothing is sent, so nothing appears.
 
+## Home Assistant
+
+Since 0.11.0, on the ZB-GW03 and the SLZB-MR5U (feature `ha` in `GET info`, `CONFIG_NB_HA_DISCOVERY`). The Bridge Pro has no room for it. Home Assistant 2024.11 or newer finds the bridge and its devices by itself once both use the same MQTT server. It is on from the start; the switch is among the MQTT settings, `ha_discovery` in `PUT mqtt`. What this document says elsewhere is the same with it and without.
+
+| Topic | Retained | |
+|---|---|---|
+| `homeassistant/device/nami_<bridge id>/config` | yes | the bridge itself, with a diagnostic value for its connection |
+| `homeassistant/device/nami_<bridge id>_<IEEE>/config` | yes | a device with all it has, in one message. Some are longer than 2 KB |
+| `…/availability` | yes | `online` or `offline`. The bridge's own says whether Zigbee runs; a device's, whether it answers |
+| `…/<endpoint>` | yes | how that endpoint is, and with the first one the battery |
+| `…/<endpoint>/event` | no | a key was pressed: `{"event_type":"double"}` |
+| `cmnd/<topic>/<IEEE>_<endpoint>` | | what Home Assistant sends back |
+
+- **Nothing goes by names or short addresses**, so a device that is renamed or gets another short address stays what it was in Home Assistant, with the room and the automations somebody gave it.
+- **What a device is there**: a key of a wall switch or a relay is a switch, a socket an outlet, a lamp a light with what it can do (brightness, white, colour), a curtain a cover, a key of a remote an event, and what is measured a sensor: temperature, humidity, pressure, light, power, voltage, current, energy, doors, motion, water, smoke, locks, batteries and what Bluetooth's sensors tell. A key's name is the one given on the page. A key without one is called *Key 1*, in English whatever the language.
+- **A thermostat only shows** its temperatures and its valve, and a lock whether it is locked. Neither can be set from Home Assistant.
+- **Payloads of the command topic**: `ON`, `OFF`; `OPEN`, `CLOSE`, `STOP` or a position from 0, closed, to 100; for a lamp also `{"state":"ON","brightness":100,"color_temp":300,"color":{"h":120,"s":80}}`, each part by itself or together. The answer on `stat/<topic>/RESULT` is `{"<IEEE>_<endpoint>":"Done"}`, or the reason in place of `Done`.
+- **A lamp on a key of a wall switch** ([circuits.md](circuits.md)) is off when the key is off, not away, and is given its power first.
+- **When a device is removed, or discovery is switched off**, what was kept of it is taken back with empty messages. That waits while the server is away, but in memory only: what is removed then and followed by a restart of the bridge stays on the server until somebody deletes it there. The same goes for what is taken back in the moment the network breaks down. While Zigbee is switched off its devices aren't told, nor taken back. Erasing all settings takes everything back in the two seconds before it, as far as the server is there.
+- **After a power cut** the bridge has the values of up to an hour ago, and the server newer ones. So it tells none of its own until the device has spoken again, and Home Assistant goes on with what the server kept; where that has nothing either, it shows *unknown* until then. The devices aren't asked, since every answer may set off a trigger. A restart that was meant stores the values first.
+- **When memory is short** a device with many keys is announced later, and the log says so once. The others don't wait for it.
+- After each new connection everything is told once more, a few messages at a time, behind the bridge's own.
+
+It was tested against Home Assistant's documented rules for these messages (`test/emulator/ha_entities.py`), in the emulator and on the host. It has not met a real Home Assistant yet.
+
 ## Differences from Tasmota
 
 - `Read` waits behind commands and goes to a few devices at a time, so many at once take a while. Each is tried up to three times, and one that is still waiting isn't sent a second time.
@@ -109,7 +134,7 @@ With MQTT on, the page has a second tab under *Logs* with the messages that came
 - `TS0601` devices of makers the Bridge Pro knows (since 0.8.0) have names for their data points where Tasmota has `EF00/0101`, and an endpoint for each key ([drivers.md](drivers.md)). A `.zb` file brings the old names back. None of the old bridge's devices is changed by it but the blind, which keeps its names and gets `CurrentPositionLiftPercentage` beside them.
 - Lamps that were set to hang on a key of a wall switch (Bridge Pro, since 0.9.0, Bluetooth lamps since 0.9.2, [circuits.md](circuits.md)) are told with `"Power":0` when that key goes off, and a command that switches one on goes to the key first. Brightness and white of all of them also go by the key's name, in both directions: `ZbSend` with `Dimmer` or `CT` to the key, and `{"ZbReceived":{"Porch light":{…,"Dimmer":140,"Endpoint":2,…}}}` from it. Without such a setting nothing differs.
 - `ZbGroupSwitch` and `ZbBindTwoWaySwitch`, the console commands of two Berry scripts for Tasmota, don't exist. Triggers and links on the page took their place (`docs/triggers.md`).
-- There is no Home Assistant discovery. Tasmota announces nothing for Zigbee devices either.
+- The ZB-GW03 and the SLZB-MR5U announce their devices to Home Assistant ([below](#home-assistant)), on topics of its own. Tasmota announces nothing for Zigbee devices, nor does the Bridge Pro.
 - `SeaPressure` and the `RGB` computed from lamp colours are left out.
 - `ZbStatus2` and `3` have no `Config`, `RGB` or `RGBb`; `ZbSend` has no `Config`, `ReadConfig`, `Report` or `Response`.
 - `"Occupancy":0` is made up after 90 s only for Lumi's motion sensors and Xiaomi's MUE4094RT, which never send it. Tasmota does it for all of them unless told otherwise with `ZbOccupancy`.

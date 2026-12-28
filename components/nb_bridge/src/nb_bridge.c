@@ -22,6 +22,7 @@
 #include "nb_rules.h"
 #include "nb_settings.h"
 #include "zb_cmnd.h"
+#include "zb_ha.h"
 #include "zb_router.h"
 
 static const char *TAG = "bridge";
@@ -607,6 +608,11 @@ static bool load_list(const char *path, bool zigbee, bool ble)
     FILE *f = fopen(path, "r");
     char *line = f ? malloc(LINE_BYTES) : NULL;
     int bad = 0;
+#ifdef USE_HA_DISCOVERY
+    // Values are stored before a restart that was meant, and else once an hour.
+    const char *why = nb_sys_recorded_restart_reason();
+    const bool saved = *why && strcmp(why, "zigbee_silent") && strcmp(why, "rollback") && strcmp(why, "wifi_needed");
+#endif
     while (line && fgets(line, LINE_BYTES, f)) {
         cJSON *o = cJSON_Parse(line);
         if (o && !(cJSON_IsTrue(get(o, "ble")) || get(o, "lan") ? ble : zigbee)) {
@@ -618,6 +624,11 @@ static bool load_list(const char *path, bool zigbee, bool ble)
             zb_dev_free(d);
             bad++;
         } else {
+#ifdef USE_HA_DISCOVERY
+            if (!saved) {
+                zb_ha_stale(d);
+            }
+#endif
             touch(d);
         }
         cJSON_Delete(o);
@@ -713,6 +724,7 @@ bool nb_bridge_erase(void)
 {
     lock();
     s.erased = true;
+    ha_leave();
     zb_net_leave();
     unlock();
     vTaskDelay(pdMS_TO_TICKS(2000)); // the radio leaves
@@ -787,6 +799,7 @@ static void h_values(void *c, zb_dev_t *d, uint8_t ep, uint16_t group, const cJS
             strlcpy(s.press[s.press_at].dev, ieee, sizeof(s.press[0].dev));
             strlcpy(s.press[s.press_at].press, p, sizeof(s.press[0].press));
             s.press_at = (uint8_t)((s.press_at + 1) % PRESSES);
+            ha_press(d, ep, p, amount);
         }
     }
     topics_alone(d, values);
@@ -866,6 +879,7 @@ static void h_event(void *c, zb_event_t ev, zb_dev_t *d)
         topics_drop(&s.was);
         s.was = topics_was(d);
         topics_now(&s.was, NULL);
+        ha_gone(d);
         s.full_rev = ++s.rev;
         store_soon();
         break;
@@ -1010,8 +1024,12 @@ static cJSON *cmnd_yeelight(const char *payload)
 static cJSON *on_command(const char *command, const char *payload)
 {
     lock();
+    const char *why;
     cJSON *o = zb_cmnd(command, payload);
-    if (!o && !strcasecmp(command, "Event")) {
+    if (!o && ha_command(command, payload, &why)) {
+        o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, command, why ? why : "Done");
+    } else if (!o && !strcasecmp(command, "Event")) {
         char name[64];
         const char *eq = strchr(payload, '=');
         snprintf(name, sizeof(name), "%.*s", (int)(eq ? eq - payload : (int)strlen(payload)), payload);
@@ -1232,6 +1250,7 @@ static void bridge_task(void *arg)
         }
         circuits_tick();
         topics_tick();
+        ha_tick();
         sensors_tick();
         lamps_tick();
         yeelights_tick();
@@ -1741,6 +1760,7 @@ const char *nb_bridge_device_remove(const char *ieee)
     if (d && d->ble) {
         ESP_LOGI(TAG, "Removing %s", d->name);
         topics_was_t was = topics_was(d);
+        ha_gone(d);
         sensors_remove(d);
         topics_now(&was, NULL);
         s.full_rev = ++s.rev;

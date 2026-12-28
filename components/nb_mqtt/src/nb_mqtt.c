@@ -29,6 +29,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nb_features.h"
 #include "nb_mqtt_log.h"
 #include "nb_mqtt_rules.h"
 #include "nb_net.h"
@@ -50,6 +51,7 @@ typedef struct {
     char pass[64];
     char topic[MQR_TOPIC_MAX + 1];
     int tele_s;
+    bool ha;
 } cfg_t;
 
 typedef enum {
@@ -100,6 +102,7 @@ static void load_cfg(cfg_t *c)
     strlcpy(c->pass, nb_json_str(d, "pass", ""), sizeof(c->pass));
     mqr_topic(nb_json_str(d, "topic", ""), nb_net_bridge_id(), c->topic, sizeof(c->topic));
     c->tele_s = (int)nb_json_num(d, "tele", 300);
+    c->ha = nb_json_bool(d, "ha", true);
     cJSON_Delete(d);
     if (c->tele_s < 10) {
         c->tele_s = 10;
@@ -172,6 +175,9 @@ cJSON *nb_mqtt_config_json(void)
     mqr_topic(NULL, nb_net_bridge_id(), def, sizeof(def));
     cJSON_AddStringToObject(o, "topic_default", def);
     cJSON_AddNumberToObject(o, "telemetry_s", c.tele_s);
+#ifdef USE_HA_DISCOVERY
+    cJSON_AddBoolToObject(o, "ha_discovery", c.ha);
+#endif
     cJSON_AddNumberToObject(o, "unsent", s.unsent); // all three since the start
     cJSON_AddNumberToObject(o, "queued_max", s.queued_max);
     cJSON_AddNumberToObject(o, "free_min", s.free_min);
@@ -254,6 +260,14 @@ esp_err_t nb_mqtt_config_put(const cJSON *b, char *err, size_t err_len)
         }
         nb_json_set_num(d, "tele", v->valueint);
     }
+#ifdef USE_HA_DISCOVERY
+    if ((v = cJSON_GetObjectItemCaseSensitive(b, "ha_discovery"))) {
+        if (!cJSON_IsBool(v)) {
+            FAIL("bad_request");
+        }
+        nb_json_set_bool(d, "ha", cJSON_IsTrue(v));
+    }
+#endif
     if (nb_json_bool(d, "enabled", false) && !nb_json_str(d, "host", "")[0]) {
         FAIL("bad_host");
     }
@@ -356,6 +370,29 @@ bool nb_mqtt_publish_raw(const char *topic, const char *payload, bool retain)
     xSemaphoreGive(s.gate);
     return ok;
 }
+
+#ifdef USE_HA_DISCOVERY
+#define LITTLE_BYTES 2048
+
+uint32_t nb_mqtt_session(void)
+{
+    return s.state == NB_MQTT_CONNECTED && !s.unsaid && !s.deaf ? (uint32_t)s.connects : 0;
+}
+
+bool nb_mqtt_room(size_t bytes)
+{
+    xSemaphoreTake(s.gate, portMAX_DELAY);
+    const bool ok = s.open && esp_mqtt_client_get_outbox_size(s.client) < LITTLE_BYTES &&
+                    heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > SPARE_BYTES + bytes;
+    xSemaphoreGive(s.gate);
+    return ok;
+}
+
+bool nb_mqtt_ha(void)
+{
+    return s.cfg.ha;
+}
+#endif
 
 bool nb_mqtt_publish(const char *prefix, const char *leaf, const char *payload, bool retain)
 {
