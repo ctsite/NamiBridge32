@@ -992,6 +992,7 @@ static void on_join(void *ctx, zb_join_t how, uint16_t node, const uint8_t ieee[
         if (d && known && how == ZB_JOIN_NEW) {
             // Paired again: its bindings are gone. Its names stay.
             iv_begin(d, 4000);
+            d->paired_again++;
             zn_event(ZB_EV_JOINED, d);
         }
     }

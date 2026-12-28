@@ -475,8 +475,9 @@ V.devices = function () {
 
 // ---- Adding one ----------------------------------------------------------------
 
-// S.add: known, who was here before. order, who was found, as they came: a row
-// never changes its place. st, how far each was shown: 1 as a drop, 2 as what
+// S.add: known, who was here before, as it was then. back, those of them that
+// were paired again meanwhile. order, who was found, as they came: a row
+// never changes its place. st, how far each was shown: 1 while it is asked, 2 as what
 // it is, 9 gone. near, the Bluetooth sensors heard so far. was, its last name, for one that left. said and asked: it was
 // announced, its names were asked for. late, it came behind a sheet. next,
 // whom the dock offers to name. until, when the search ends. done, the person
@@ -486,7 +487,7 @@ ENTER.add = function () {
   // is still listed, and the search goes on for what is left of its time.
   var ad = S.add, back = trail.back && ad && ad.known;
   if (back) ad.base = ad.wait = true;
-  else ad = S.add = {known: null, base: true, wait: true, order: [], st: {}, was: {}, said: {}, asked: {}, late: {}, next: '', until: 0, done: false, moved: 0, dock: '', dockAt: 0, say: ''};
+  else ad = S.add = {known: null, back: {}, base: true, wait: true, order: [], st: {}, was: {}, said: {}, asked: {}, late: {}, next: '', until: 0, done: false, moved: 0, dock: '', dockAt: 0, say: ''};
   loadNames().then(R);
   loadBt().then(R);
   loadRules().then(R); // for what a found device is used by already
@@ -534,12 +535,20 @@ function adSync() {
   if (!D.permit && !ad.wait) ad.until = 0; // over, by its time or by somebody else: coming back doesn't open it again
   if (!ad.known) {
     ad.known = {};
-    D.list.forEach(function (d) { if (d.ready || d.name || !d.seen) ad.known[d.ieee] = d.seen || 1; });
+    D.list.forEach(function (d) { if (d.ready || d.name || !d.seen) ad.known[d.ieee] = d; });
   }
+  // One that was removed meanwhile is new when it comes again.
+  Object.keys(ad.known).forEach(function (id) { if (!D.by[id]) delete ad.known[id]; });
   D.list.forEach(function (d) {
-    if (ad.known[d.ieee] || ad.order.indexOf(d.ieee) >= 0) return;
-    ad.order.push(d.ieee);
-    if (!ad.base) ad.say = t('adSayNew');
+    var id = d.ieee, k = ad.known[id], n = d.paired_again || 0, was = k && k.paired_again || 0;
+    if (ad.order.indexOf(id) >= 0) return;
+    if (k && n <= was) {
+      if (n < was) ad.known[id] = d; // the bridge has restarted, and counts anew
+      return;
+    }
+    ad.order.push(id);
+    if (k) ad.back[id] = k;
+    if (!ad.base) ad.say = k ? adTitle(d) + t('sep') + t('adBackAsk') : t('adSayNew');
   });
   ad.order.forEach(function (id) {
     var d = D.by[id];
@@ -552,17 +561,35 @@ function adSync() {
     if (ad.base) ad.st[id] = d.ready ? 2 : 1;
     if (d.ready && !ad.said[id]) {
       ad.said[id] = 1;
-      if (!ad.base) ad.say = t('adSayIs', {kind: t('kind.' + kindOf(d))});
+      if (!ad.base) ad.say = ad.back[id] ? devName(d) + t('sep') + adBack(d) : t('adSayIs', {kind: t('kind.' + kindOf(d))});
     }
   });
   ad.base = false;
 }
+// What was here before and was paired again: its names and triggers go by its
+// address, so nothing has to be set up once more. What the device itself had
+// stored may be gone, which the bridge can't know.
+function adBack(d) { return t(d.name ? 'adBackKept' : 'adBack'); }
+// It has just joined, so what failed before says nothing: only when the bridge
+// has given up asking it doesn't answer.
+function adMute(d) { return mute(d) && (!S.add.back[d.ieee] || d.ready || !!d.asleep); }
+// Its mark until it was read again: as it was, since the bridge forgets for
+// that time what it can do, but dark. '' for one that never said what it is.
+function adWas(id) {
+  var k = S.add.back[id];
+  return k && k.known ? devMark(Object.assign({}, k, {sleepy: false, failed: true})) : '';
+}
+// One without a name is called by its kind, which only its old self knows by now.
+function adTitle(d) {
+  var k = S.add.back[d.ieee];
+  return d.ready || d.name ? devName(d) : k && k.known ? devName(Object.assign({}, k, {node: d.node})) : t('adNewDev');
+}
 // Whom the dock offers to name: the first that is ready and has no name. It
 // keeps to that one until its names were asked for, and must not become
-// another under a thumb.
+// another under a thumb. One that was here before has what its owner gave it.
 function adPick() {
   var ad = S.add, d = D.by[ad.next];
-  if (!d || d.name || ad.asked[ad.next]) ad.next = ad.order.filter(function (id) { var x = D.by[id]; return x && x.ready && !x.name && !ad.asked[id]; })[0] || '';
+  if (!d || d.name || ad.asked[ad.next]) ad.next = ad.order.filter(function (id) { var x = D.by[id]; return x && x.ready && !x.name && !ad.asked[id] && !ad.back[id]; })[0] || '';
   return D.by[ad.next];
 }
 
@@ -577,13 +604,15 @@ V.add = function () {
   if (zbOff()) {
     return titled(t('addDev')) + (!btOn() ? zbOffCard() + btNote() : (S.bt.heard.length ? '' : wait(t('bl.on'))) + nearby()) + lanRow() + (btOn() ? zbOffLine() : '');
   }
-  var ad = S.add, left = D.permit, ids = ad.order, n = ids.filter(function (id) { return D.by[id]; }).length, open = !ad.done && (!!left || ad.wait || !ad.known), sum = !open && n;
+  var ad = S.add, left = D.permit, ids = ad.order, here = ids.filter(function (id) { return D.by[id]; }), n = here.length, open = !ad.done && (!!left || ad.wait || !ad.known);
+  // At the end only what is new was added; what came back counts by itself, once it was read.
+  var news = here.filter(function (id) { return !ad.back[id]; }).length, backs = here.filter(function (id) { return ad.back[id] && D.by[id].ready; }).length, sum = !open && (news || backs);
   if (open && !left) left = ad.until > S.now ? Math.round((ad.until - S.now) / 1000) : 180; // until the bridge has said so itself
-  var h = sum ? '<div class="hero okc">' + ic('check', 40) + '</div><h1>' + Tn('adSum', n) + '</h1>' :
+  var h = sum ? '<div class="hero okc">' + ic('check', 40) + '</div><h1>' + (news ? Tn('adSum', news) : Tn('adBackSum', backs)) + '</h1>' :
     '<div class="hero ripple' + (open ? ' on' : '') + '"><i></i><b>' + (open ? Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2) : ic('d.relay', 36)) + '</b></div><h1>' + T(open ? 'adOpen' : 'adShut') + '</h1>';
   h += '<p class="lead">' + T(open ? 'adLead' : sum ? 'adSumLead' : 'adShutLead') + '</p>' + radioNote() + '<p class="vh" role="status">' + esc(ad.say || '') + '</p>';
   // Always there, so that nothing below it is taken for something else when the first one comes.
-  h += '<div class="fnd" id="ad-f">' + (ids.length || open ? hd(t('adNew')) + '<div class="card t0">' + (ids.length ? ids.map(adRow).join('') + (sum ? link(t('adMore'), 'permit', 180) : '') :
+  h += '<div class="fnd" id="ad-f">' + (ids.length || open ? hd(t('adNew')) + '<div class="card t0">' + (ids.length ? ids.map(adRow).join('') + (!open && n ? link(t('adMore'), 'permit', 180) : '') :
     '<div class="r" data-k="slot"><span class="tile slot"></span><span class="tx">' + T('adSlot') + '</span></div>') + '</div>' : '') + '</div>';
   h += sum ? adThen() : open ? '<div class="card tips m16">' + tips().map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</div>' : '';
   h += nearby() + lanRow();
@@ -598,13 +627,14 @@ function adRow(id) {
   if (!d) {
     return '<div class="r gone" data-k="' + id + '"><span class="tile dv">' + ic('d.other', 24) + '</span><span class="tx"><span class="t1 el2">' + esc(S.add.was[id] || t('adNewDev')) + '</span><span class="t2">' + T('adGone') + '</span></span></div>';
   }
-  var ks = keysOf(d), named = ks.map(function (e) { return e.name; }).filter(Boolean);
-  var line = !d.ready ? mute(d) ? t('tr.failed') : t(d.asleep ? 'st.asleep' : 'st.asking') : d.name && named.length ? named.join(t('sep')) :
+  var ks = keysOf(d), named = ks.map(function (e) { return e.name; }).filter(Boolean), back = S.add.back[id], was = !d.ready && adWas(id);
+  var line = !d.ready ? adMute(d) ? t('tr.failed') : t(d.asleep ? 'st.asleep' : back ? 'adBackAsk' : 'st.asking') : back ? adBack(d) : d.name && named.length ? named.join(t('sep')) :
     [d.name ? t('kind.' + kindOf(d)) : '', d.model, ks.length > 1 ? tn('keys', ks.length) : ''].filter(Boolean).join(t('sep')) || t('kind.' + kindOf(d));
   // Under every mark the water it came out of, and the ring around it: adDrop() and adReveal() move them.
-  return '<div class="r" data-k="' + id + '">' + (d.ready ? devMark(d).replace('>', '><i class="wt"></i><i class="rg"></i>') : '<span class="tile drp' + (d.asleep || mute(d) ? ' zz' : '') + '"><i class="wt"></i><i class="rg"></i></span>') +
-    '<span class="tx"><span class="t1 el2"' + langAttr(devName(d)) + '>' + esc(d.ready || d.name ? devName(d) : t('adNewDev')) + '</span><span class="t2' + (d.ready ? '' : mute(d) ? ' bad' : d.asleep ? ' warn' : '') + '">' + esc(line) + '</span></span>' +
-    (d.ready ? '<button type="button" class="pill" data-a="names" data-v="' + id + '">' + T(d.name ? 'adRename' : 'adName') + '</button>' : '') + '</div>';
+  // The ring goes on around one that is asked again (.bk), as around a drop.
+  return '<div class="r' + (was && !d.asleep ? ' bk' : '') + '" data-k="' + id + '">' + (d.ready || was ? (was || devMark(d)).replace('>', '><i class="wt"></i><i class="rg"></i>') : '<span class="tile drp' + (d.asleep || adMute(d) ? ' zz' : '') + '"><i class="wt"></i><i class="rg"></i></span>') +
+    '<span class="tx"><span class="t1 el2"' + langAttr(devName(d)) + '>' + esc(adTitle(d)) + '</span><span class="t2' + (d.ready ? back ? ' ok' : '' : adMute(d) ? ' bad' : d.asleep ? ' warn' : '') + '">' + esc(line) + '</span></span>' +
+    (d.ready && !(back && d.name) ? '<button type="button" class="pill" data-a="names" data-v="' + id + '">' + T(d.name ? 'adRename' : 'adName') + '</button>' : '') + '</div>';
 }
 // The one next step, where the thumb is: name what waits for it, or end the
 // search; afterwards leave, or look on. data-s says which of these it is, so
@@ -621,7 +651,7 @@ function adDock(open, n) {
     h = n ? btn(t('adList'), 'nav', {v: '#devices'}) : btn(t('adMore'), 'permit', {v: 180, off: D.state !== 'online'}) + btn(t('adList'), 'nav', {v: '#devices', cls: 'b3'});
   } else {
     // While one is still being asked, or sleeps, there is nothing to press: no button stands out.
-    var busy = ad.order.some(function (id) { var d = D.by[id]; return d && !d.ready && !mute(d); });
+    var busy = ad.order.some(function (id) { var d = D.by[id]; return d && !d.ready && !adMute(d); });
     s = n ? busy ? 'w' : 'd' : 's';
     h = n ? btn(t('adDone'), 'adDone', {cls: busy ? 'b2' : ''}) : btn(t('adStop'), 'nav', {v: '#devices', cls: 'b2'});
   }
@@ -629,13 +659,14 @@ function adDock(open, n) {
 }
 // What the found devices still lack to be of use, three at most, each said of
 // one device and gone once it is done: a remote that does nothing, a lamp that
-// may be behind a wall switch, a switch that could have a second one.
+// may be behind a wall switch, a switch that could have a second one. One that
+// was here before is as its owner wanted it.
 function adThen() {
   if (!TR.ok) return ''; // not known yet what uses them
   var rows = [], many = D.list.filter(function (d) { return d.known && keysOf(d).length; }).length > 1;
   var walls = can('circuits') && D.list.some(function (d) { return ciKeys(d).length; });
   S.add.order.forEach(function (id) {
-    var d = D.by[id], k = d && d.ready ? kindOf(d) : '', used = k && usesOf(id).length;
+    var d = D.by[id], k = d && d.ready && !S.add.back[id] ? kindOf(d) : '', used = k && usesOf(id).length;
     var w = k === 'remote' && !used ? ['trigWith', 'adDoKey', 'adDoKeyL'] : k === 'lamp' && walls && !d.fed && ciLamp(d) ? ['ciPick', 'adDoFed', 'adDoFedL'] : k === 'switch' && many && !used ? ['linkWith', 'adDoLink', 'adDoLinkL'] : 0;
     // A sheet in its place is an action in blue, a page of its own has the arrow.
     if (w && rows.length < 3) rows.push('<button type="button" class="r' + (w[0] === 'ciPick' ? ' lnk' : '') + '" data-a="' + w[0] + '" data-v="' + id + '"><span class="tx"><span class="t1 el2">' + T(w[1], {name: devName(d)}) + '</span><span class="t2">' + T(w[2]) + '</span></span>' + (w[0] === 'ciPick' ? '' : CHEV) + '</button>');
@@ -666,6 +697,9 @@ AFTER.add = function () {
     if (!was && i) ad.moved = Date.now(); // what is below went down by a row; the first one took the empty place
     if (away) ad.late[id] = 1;
     // Where each will stand is measured before any of them moves: a row that opens pushes those after it.
+    // One that was here before isn't a drop, which is for what nobody knows yet:
+    // its own mark comes up, and once it was read again a last ring spreads.
+    else if (!quiet && adWas(id)) { if (!was) comesUp(rows[i]); if (!was || now > 1) adRing(rows[i], 0); }
     else if (!quiet) todo.push([rows[i], was, now, i, was ? 0 : rows[i].querySelector('.tile').getBoundingClientRect()]);
   }
   todo.forEach(function (x) {
@@ -686,12 +720,15 @@ function adHold(el) {
 // up, once. base: what was there already stands still.
 function comesIn(box, seen, base) {
   [].forEach.call(box ? box.querySelectorAll('.r[data-k]') : [], function (row) {
-    var id = row.getAttribute('data-k'), was = seen[id], o = {duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)'};
+    var id = row.getAttribute('data-k'), was = seen[id];
     seen[id] = 1;
-    if (was || base || S.sheet || document.hidden || still() || !row.animate) return;
-    row.firstChild.animate([{opacity: 0, transform: 'scale(.5)'}, {opacity: 1, transform: 'none'}], o);
-    row.querySelector('.tx').animate([{opacity: 0}, {opacity: 1}], o);
+    if (!was && !base && !S.sheet && !document.hidden && !still() && row.animate) comesUp(row);
   });
+}
+function comesUp(row) {
+  var o = {duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)'};
+  row.firstChild.animate([{opacity: 0, transform: 'scale(.5)'}, {opacity: 1, transform: 'none'}], o);
+  row.querySelector('.tx').animate([{opacity: 0}, {opacity: 1}], o);
 }
 // Heard: an answer runs in to the disc, a drop leaves it below and falls to its
 // place in the list, which waits for it as an empty ring; where it lands a ring

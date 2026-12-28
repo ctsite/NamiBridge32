@@ -442,6 +442,96 @@ const guide = async (p, m, lang) => {
   await sleep(600);
   ok((await m.get('zigbee')).permit === 0, 'until one leaves');
 };
+// One that was here before is paired again, as a sensor may want after its
+// battery was changed: it comes back as itself, and nothing is asked of anybody.
+const guideBack = async (p, m, lang) => {
+  const {act, has} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b;
+  const asks = w('已加入過，正在重新確認功能…', 'Was here before. Checking what it can do…'), kept = w('已重新連上，名稱和觸發都還在', 'Connected again, names and triggers kept');
+  const pic = async n => {
+    for (const [tag, width, dark] of [['', 390, false], ['-dark', 390, true], ['-320', 320, false], ['-wide', 1100, false]]) {
+      await p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true});
+      await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]});
+      await sleep(250);
+      ok(await p.run(`document.documentElement.scrollWidth<=innerWidth`), `${lang} back ${n} fits in ${width}`);
+      if (SHOTS) await p.shot(join(SHOTS, `back-${lang}-${n}${tag}.png`));
+    }
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'light'}]});
+  };
+  const row = (n, x) => p.run(`(r=>r&&(${x}))(document.querySelector('.fnd [data-k$="${n}"]'))`), dock = () => p.run(`document.querySelector('.dock').innerText`);
+  const at = async (n, s) => p.until(`(document.querySelector('.fnd [data-k$="${n}"]')?.innerText||'').includes(${JSON.stringify(s)})`, n + ': ' + s);
+  await m.api('PUT', '/api/lang', {lang});
+  await lookOn(p, m, lang, 'back' + lang);
+  await sleep(1300);
+  ok((await p.run(ROWS)).join() === 'slot', 'those that are only here are not found');
+  const was = (await m.get('devices')).devices.find(d => d.ieee === HALL);
+  await m.poke({again: 0x1A01});
+  await at('1A01', asks);
+  ok(await p.run(`window.drops`) === 0, 'it is no drop');
+  ok(await row('1A01', `r.querySelector('.t1').innerText`) === was.name && await row('1A01', `!!r.querySelector('.tile.plt')&&!r.querySelector('.drp')&&!r.querySelector('.pill')`), 'its own name and mark, though the bridge asks it anew');
+  ok(await row('1A01', `r.classList.contains('bk')&&getComputedStyle(r.querySelector('.rg')).animationName==='drp'`), 'and a ring goes on around it');
+  ok((await p.run(`document.querySelector('[role=status].vh').innerText`)).includes(asks), 'which is said as well');
+  ok((await dock()).trim() === w('完成', 'Done'), 'nothing to name');
+  await sleep(700);
+  await pic('asked');
+  await m.poke({asleep: 0x1A01});
+  await at('1A01', w('沒有回應', 'Not responding'));
+  ok(await row('1A01', `!r.classList.contains('bk')&&!!r.querySelector('.t2.bad')`), 'given up on, it says so and stands still');
+  await m.poke({known: 0x1A01});
+  await at('1A01', kept);
+  ok(await row('1A01', `!r.querySelector('.pill')&&!!r.querySelector('.t2.ok')&&!r.classList.contains('bk')`), 'and is as it was: nothing to press');
+  ok((await dock()).trim() === w('完成', 'Done'), 'no name is asked for');
+  const now = (await m.get('devices')).devices.find(d => d.ieee === HALL);
+  ok(now.name === was.name && now.eps.map(e => e.name).join() === was.eps.map(e => e.name).join(), 'names as before', now);
+  // Once more in the same visit: the same row.
+  await m.poke({again: 0x1A01});
+  await at('1A01', asks);
+  await m.poke({known: 0x1A01});
+  await at('1A01', kept);
+  // Beside a new one, which is still a drop, and the one that is named next.
+  await m.poke({found: [['lamp', 0x3D02]]});
+  await p.until(ROWS + `.join()==='1A01,3D02'&&window.drops===1`, 'a new one comes as ever');
+  await m.poke({again: 0x2B05});
+  await at('2B05', asks);
+  await m.poke({known: 0x3D02});
+  await p.until(`document.querySelector('.dock [data-a=names]')?.innerText.includes(${JSON.stringify(w('燈', 'Lamp'))})`, 'the new one is named');
+  await sleep(1300);
+  await pic('both');
+  await m.poke({asleep: 0x2B05});
+  await at('2B05', w('它睡著了', 'fell asleep'));
+  ok(await row('2B05', `!r.classList.contains('bk')&&!!r.querySelector('.tile.dv')`), 'one with a battery is to be woken');
+  await m.poke({known: 0x2B05});
+  await at('2B05', kept);
+  await act('adDone');
+  await has(w('加入了 1 個裝置', '1 Device Added'));
+  ok(await p.run(`document.querySelectorAll('[data-a=linkWith],[data-a=ciPick],[data-a=trigWith]').length`) === 1, 'only the new one lacks something');
+  await pic('end');
+  // Taken over from another bridge and never read to the end, as many with a
+  // battery are: the flag that it is ready was down all the while.
+  await m.poke({taken: 1});
+  await lookOn(p, m, lang, 'taken' + lang);
+  await sleep(1300);
+  ok((await p.run(ROWS)).join() === 'slot', 'one that was never read is not found either');
+  await m.poke({again: 0x2B01});
+  await at('2B01', asks);
+  await m.poke({known: 0x2B01});
+  await at('2B01', kept);
+  // Only such ones, and the time is over.
+  await m.api('POST', '/api/zigbee/permit', {seconds: 0});
+  await has(w('1 個裝置已重新連上', '1 Device Connected Again'));
+  ok(await p.run(`!!document.querySelector('.fnd [data-a=permit]')&&!document.querySelector('.fnd ~ .hd [data-a]')`) && (await dock()).trim() === w('回到裝置清單', 'Back to Devices'), 'which weren’t added', await dock());
+  await pic('only');
+  // Removed on another phone, it is new when it comes again.
+  await act('permit');
+  await p.until(`/[23]:\\d\\d/.test(document.body.innerText)`);
+  await m.api('DELETE', '/api/devices/' + STUDY);
+  // Until the page has asked twice more: the first of these may have been under way.
+  await p.run(`performance.clearResourceTimings()`);
+  await p.until(`performance.getEntriesByType('resource').filter(e=>/\\/api\\/devices(\\?|$)/.test(e.name)).length>1`, 'the page sees it go');
+  await m.poke({found: [['switch', 0x1A0A]]});
+  await at('1A0A', w('新裝置', 'New device'));
+  ok(await p.run(`window.drops`) === 1, 'as a drop');
+};
 // Tasmota's rescue system gives way to a second slot, once and only when asked.
 const rescueGone = async (p, m, lang) => {
   const {shot} = lampTools(p), zh = lang !== 'en', row = `document.querySelector('[data-a=bhDrop]')`;
@@ -2242,6 +2332,8 @@ const FLOWS = {
   },
   guideEn: (p, m) => guide(p, m, 'en'),
   guideZh: (p, m) => guide(p, m, 'zh-Hant'),
+  guideBackEn: (p, m) => guideBack(p, m, 'en'),
+  guideBackZh: (p, m) => guideBack(p, m, 'zh-Hant'),
   // Nothing moves for whoever asked for that, nor in a browser that can't.
   async guideStill(p, m) {
     await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
@@ -2252,6 +2344,10 @@ const FLOWS = {
     await p.until(`!!document.querySelector('.fnd .pill')`, 'and say what they are');
     ok(await p.run(`window.drops===0&&!document.getAnimations().length`), 'and nothing moves');
     if (SHOTS) await p.shot(join(SHOTS, 'guide-calm.png'));
+    await m.poke({again: 0x1A01});
+    await p.until(`!!document.querySelector('.fnd [data-k$="1A01"].bk')`, 'one that comes back is there as well');
+    ok(await p.run(`window.drops===0&&!document.getAnimations().length`), 'as still');
+    await m.poke({known: 0x1A01});
     await m.poke({known: 0x3D02}); // or it would be in the list when the page is opened again
     await p.call('Emulation.setEmulatedMedia', {features: []});
     await p.call('Page.addScriptToEvaluateOnNewDocument', {source: 'delete Element.prototype.animate'});

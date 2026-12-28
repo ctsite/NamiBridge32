@@ -106,6 +106,7 @@ typedef struct zb_dev {
     uint32_t heard_ms;
     zb_report_t report;
     zb_iv_t iv;
+    uint16_t paired_again;      // how often it joined though it was here already
     uint8_t last_seq, last_ep;  // of its last command, to drop repeats
     uint16_t last_cluster;
     uint32_t last_ms;

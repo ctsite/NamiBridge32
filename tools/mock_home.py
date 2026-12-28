@@ -445,6 +445,11 @@ class Home:
                 x.update(ready=True, eps=x.pop("full"))
                 x.pop("step"), x.pop("asleep")
                 return self.touch(x)
+            if "again" in d:    # one that is here already is paired again: until "known" the bridge has only its name and those of its keys
+                x = self.at(d["again"])
+                x.update(ready=False, step=2, asleep=False, full=x.get("full") or x["eps"], paired_again=x.get("paired_again", 0) + 1)
+                x["eps"] = [{"id": e["id"], "name": e["name"]} for e in x["eps"] if e.get("name")]
+                return self.touch(x)
             if "asleep" in d:
                 x = self.at(d["asleep"])
                 x["asleep"] = True

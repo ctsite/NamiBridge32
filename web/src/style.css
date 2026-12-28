@@ -507,7 +507,7 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 /* Heard, and not known yet: a drop of the water that looks for it. Still when the device sleeps. */
 .tile.drp { border-radius: 50%; background: none; }
 .drp .wt { opacity: 1; }
-.drp .rg { animation: drp 3s ease-out infinite; }
+.drp .rg, .bk .rg { animation: drp 3s ease-out infinite; }
 .drp.zz .wt { background: var(--fill); } .drp.zz .rg { animation: none; }
 @keyframes drp { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(1.45); opacity: 0; } }
 /* Where the first one will stand. */
@@ -531,7 +531,7 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 @media (prefers-reduced-motion: reduce) {
   .hero.ripple.on::before, .hero.ripple.on::after, .mpan, .listen .dot.on { animation: none; } .hero.ripple.on::before { opacity: .3; transform: scale(1.18); }
   .rk, .rk > i { transition: none; }
-  .drp .rg { animation: none; opacity: .3; transform: scale(1.18); } .drp.zz .rg { opacity: 0; }
+  .drp .rg, .bk .rg { animation: none; opacity: .3; transform: scale(1.18); } .drp.zz .rg { opacity: 0; }
   .scr, .sheet, .menu, .st .dot.on, .sk i { animation: none; }
   .pwr, .prog i, .chev, .sw, .sw i, .dz::after { transition: none; }
   .prog.ind i { animation: none; width: 100%; opacity: .45; }

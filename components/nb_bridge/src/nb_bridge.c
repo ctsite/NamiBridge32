@@ -1583,6 +1583,9 @@ void nb_bridge_devices(uint32_t since, nb_sink_t out, void *ctx)
         if (d && (all || d->rev > since)) {
             o = zb_dev_json(d, true);
             cJSON_AddBoolToObject(o, "failed", d->failed);
+            if (d->paired_again) {
+                cJSON_AddNumberToObject(o, "paired_again", d->paired_again);
+            }
 #ifdef USE_DEVICE_UPDATES
             if (zb_net_ota_can(d)) {
                 cJSON_AddTrueToObject(o, "firmware");

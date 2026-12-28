@@ -186,7 +186,7 @@ static void joining(void)
     zb_dev_t *z = join(d);
     CHECK(ncp.permit == 60 && permit_all == 60 && zb_net_permit_left() > 40);
     CHECK(got.events[ZB_EV_JOINED] == 1 && got.events[ZB_EV_READY] == 1);
-    CHECK(z && z->ready && z->n_ep == 2 && z->type == ZB_TYPE_ROUTER && !z->sleepy && z->manuf_code == 0x1141);
+    CHECK(z && !z->paired_again && z->ready && z->n_ep == 2 && z->type == ZB_TYPE_ROUTER && !z->sleepy && z->manuf_code == 0x1141);
     if (!z) {
         return;
     }
@@ -204,7 +204,7 @@ static void joining(void)
     CHECK(zb_name_set(&z->name, "Attic switch") && zb_name_set(&z->ep[1].name, "Attic lamp"));
     d->node = 0x2B3C;
     CHECK(join(d) == z && zb_net_count() == 1);
-    CHECK(z->ready && z->node == 0x2B3C && d->binds == 4 && got.events[ZB_EV_JOINED] == 2);
+    CHECK(z->ready && z->node == 0x2B3C && d->binds == 4 && got.events[ZB_EV_JOINED] == 2 && z->paired_again == 1);
     CHECK_STR(z->name, "Attic switch");
     CHECK_STR(zb_dev_ep_name(z, 2), "Attic lamp");
     CHECK_STR(zb_dev_ep_name(z, 1), "Attic switch");

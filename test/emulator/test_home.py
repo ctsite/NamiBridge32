@@ -730,6 +730,13 @@ def old_names(b):
     b.ask("join 1a02")
     soon("it is paired again", lambda: b.devices().get(ieee(0x1A02), {}).get("ready"), 20)
     check(b.devices()[ieee(0x1A02)]["name"] == "#舊客廳" and b.api("GET", "zigbee/names")["waiting"] == 1, "and has its name at once")
+    check(not any("paired_again" in x for x in b.devices().values()), "which is as new")
+    # One that was never removed joins again, as after a new battery: the page is told, and nothing of it is lost.
+    b.ask("join 1a01")
+    soon("one that was here is paired again", lambda: b.devices()[ieee(0x1A01)].get("paired_again") == 1, 5)
+    soon("and read again", lambda: b.devices()[ieee(0x1A01)]["ready"], 20)
+    now = b.devices()[ieee(0x1A01)]
+    check((now["name"], [e.get("name") for e in now["eps"]]) == (one["name"], [e.get("name") for e in one["eps"]]) and now["paired_again"] == 1, "with its names", now)
     b.api("DELETE", "zigbee/names")
     check(b.api("GET", "zigbee/names?list=1") == {"running": False, "done": 3, "total": 3, "waiting": 0, "error": None, "names": []}, "names can be forgotten")
 
