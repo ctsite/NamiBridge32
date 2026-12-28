@@ -1,6 +1,6 @@
 # Firmware updates
 
-The ZB-GW03 and the Bridge Pro have no USB, so every way in and out goes through a web page. The bootloader and the partition table on them are Tasmota's and stay as they are, but for one change of the table that somebody has to ask for: [from one slot to two](#from-one-slot-to-two). The other exception is a board that doesn't run Tasmota or doesn't start: with its case open and a serial adapter, [the web installer](installer.md) writes everything anew. The SLZB-MR5U never ran Tasmota: [below](#the-slzb-mr5u).
+The ZB-GW03 and the Bridge Pro have no USB, so every way in and out goes through a web page. The bootloader and the partition table on them are Tasmota's and stay as they are, but for one change of the table at the end of the installation: [from one slot to two](#from-one-slot-to-two). The other exception is a board that doesn't run Tasmota or doesn't start: with its case open and a serial adapter, [the web installer](installer.md) writes everything anew. The SLZB-MR5U never ran Tasmota: [below](#the-slzb-mr5u).
 
 ## From Tasmota
 

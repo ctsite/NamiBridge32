@@ -29,7 +29,7 @@ Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://g
 
 ## What it does
 
-- **Devices.** Switches and lamps are run from the list, key by key. Every device has a name, and so has every key of a wall switch. Readings are shown as Tasmota's list has them.
+- **Devices.** Switches and lamps are run from the list, key by key. Every device has a name, and so has every key of a wall switch. One that has to be paired again, after a new battery for example, keeps its names and triggers. Readings are shown as Tasmota's list has them.
 - **Triggers.** When something happens, do something: switch a device, call a webhook, send a message over MQTT. By a device, the time, sunrise and sunset, or a start.
 - **Links** for two-way switches, which don't set each other off for ever.
 - **Circuits.** Lamps that a wall switch cuts off from power are bound to its key: whoever turns the lamp on turns on the key first ([docs/circuits.md](docs/circuits.md)).
@@ -38,8 +38,8 @@ Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://g
 - **Bluetooth**, on boards with room for it: sensors of Xiaomi, Qingping, BTHome, ATC and pvvx, and LampSmart Pro lamps.
 - **Yeelight lamps** on Wi-Fi, beside the Zigbee ones.
 - **Tuya devices**, the `TS0601` family included, by the definitions of zigbee-herdsman-converters. Tasmota's `.zb` files can be uploaded for others ([docs/drivers.md](docs/drivers.md)).
-- **New firmware for Zigbee devices**, from 0.12.0 on: when a device is read again, the page looks in Zigbee2MQTT's public list and asks before it installs anything.
-- **MQTT** as Tasmota has it ([docs/mqtt.md](docs/mqtt.md)). The devices show up in Home Assistant by themselves: on the ZB-GW03 and the SLZB-MR5U from 0.11.0 on, on the Bridge Pro from 0.12.0 on, where it is switched on among the MQTT settings.
+- **New firmware for Zigbee devices**: when a device is read again, the page looks in Zigbee2MQTT's public list and asks before it installs anything.
+- **MQTT** as Tasmota has it ([docs/mqtt.md](docs/mqtt.md)). The devices show up in Home Assistant by themselves. On the Bridge Pro that is switched on among the MQTT settings.
 - **The web page** is in English and 繁體中文, and comes from the bridge.
 
 ## Installing
@@ -63,7 +63,7 @@ For a board without Tasmota, and for the SLZB-MR5U, there is a [web installer](h
 
 ## Updates
 
-The bridge looks for a new version on the project's website once a day, or when somebody presses *Check for Updates*. The page then says so, and installs it only when told to. It takes only versions signed by this project, unless **Official Versions Only** is off. A file can be uploaded as well. [docs/firmware-update.md](docs/firmware-update.md) has the rest, and how a release is made.
+The bridge looks for a new version on the project's website once a day, or when somebody presses *Check for Updates*. The page then says so, and installs it only when told to. It takes only versions signed by this project, unless **Official Versions Only** is off. A file can be uploaded as well. **A Bridge Pro with 0.10.0 or older installs 0.11.0 first**, which makes the room for later versions. [docs/firmware-update.md](docs/firmware-update.md) has the rest, and how a release is made.
 
 ## Usage statistics
 

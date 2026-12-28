@@ -348,6 +348,7 @@ class Page:
   <div class="grid three">
   {dl('safe')}
   </div>
+  <p>{T('safe_after')}</p>
 </section>
 
 <section class="wrap" id="docs" aria-labelledby="docs-h">

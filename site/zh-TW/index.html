@@ -27,7 +27,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="../assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
 <link rel="preload" href="../assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=c34f4ccbf5">
+<link rel="stylesheet" href="../assets/site.css?v=848c111a5f">
 <script src="../assets/site.js?v=e7fe563dba" defer></script>
 <script src="../assets/analytics.js?v=e37b8994a3" data-id="G-4CPXP3PELD" data-host="namibridge32.ctsite.cc" data-lang="zh-TW" data-page="home" defer></script>
 </head>
@@ -148,9 +148,9 @@
   <h2 id="more-h">還接得上這些</h2>
   <div class="grid">
   <div><h3>藍牙感應器</h3><p>小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。</p></div>
-<div><h3>不是 Zigbee 的燈</h3><p><span class="nb">Wi-Fi</span> 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。<span class="nb">ZB-GW03</span> 從 0.12.0 起支援 Yeelight，沒有藍牙。</p></div>
-<div><h3>塗鴉</h3><p>TS0601 系列也可以，依照 <span class="nb">zigbee-herdsman-converters</span> 的定義（<span class="nb">ZB-GW03</span> 從 0.12.0 起）。缺少的裝置可以自己上傳驅動檔。</p></div>
-<div><h3>MQTT</h3><p>每個讀數都以 JSON 送出，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 從 0.12.0 起）。</p></div>
+<div><h3>不是 Zigbee 的燈</h3><p><span class="nb">Wi-Fi</span> 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。<span class="nb">ZB-GW03</span> 沒有藍牙，只能接 Yeelight。</p></div>
+<div><h3>塗鴉</h3><p>TS0601 系列也可以，依照 <span class="nb">zigbee-herdsman-converters</span> 的定義。缺少的裝置可以自己上傳驅動檔。</p></div>
+<div><h3>MQTT</h3><p>每個讀數都以 JSON 送出，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 要先在 MQTT 設定裡打開）。</p></div>
   </div>
 </section>
 
@@ -172,6 +172,7 @@
 <div><h3>先試跑</h3><p>新版本如果每次開機都當機，會自動換回前一版，或進入救援系統。連續斷電六次也有同樣的效果。</p></div>
 <div><h3>換得回去</h3><p>安裝的第一步是備份原本的韌體。備份留著，隨時可以裝回去。</p></div>
   </div>
+  <p>Zigbee 裝置本身也有韌體。重新讀取一個裝置時，網頁會順便查有沒有新版，有就先問你要不要更新。裝置更新後不能退回舊版。</p>
 </section>
 
 <section class="wrap" id="docs" aria-labelledby="docs-h">

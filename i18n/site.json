@@ -71,9 +71,9 @@
     "more_h2": "What else it speaks",
     "more": [
       ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth."],
-      ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. The ZB-GW03 has Yeelight from 0.12.0 on, and no Bluetooth."],
-      ["Tuya", "The TS0601 family too, by the definitions of zigbee-herdsman-converters, on the ZB-GW03 from 0.12.0 on. For anything missing, upload a driver file."],
-      ["MQTT", "Every reading goes out as JSON, and every device takes commands. Home Assistant finds them by itself, with a Bridge Pro from 0.12.0 on."]
+      ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. The ZB-GW03 has no Bluetooth, so it runs the Yeelight ones."],
+      ["Tuya", "The TS0601 family too, by the definitions of zigbee-herdsman-converters. For anything missing, upload a driver file."],
+      ["MQTT", "Every reading goes out as JSON, and every device takes commands. Home Assistant finds them by itself. On a Bridge Pro, switch that on among the MQTT settings."]
     ],
 
     "inst_h2": "Two ways to install it",
@@ -92,6 +92,7 @@
       ["On trial", "A version that crashes at every start gives way to the one before, or to a rescue system. Cutting the power six times in a row does the same by hand."],
       ["The way back", "Installing begins with a backup of the firmware that was there. Keep it, and you can put that back whenever you like."]
     ],
+    "safe_after": "Zigbee devices have firmware of their own. When you have one read again, the page looks for a newer version and asks before it installs it. A device can’t go back to its older one.",
 
     "docs_h2": "Read on",
     "docs": [
@@ -130,12 +131,13 @@
     "pv_title": "Privacy: what the bridge and this site send | NamiBridge32",
     "pv_desc": "What a NamiBridge32 bridge and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you agree.",
     "pv_h1": "Privacy",
-    "pv_date": "Last changed on 28 December 2026, for version 0.11.0.",
+    "pv_date": "Last changed on 29 December 2026, for version 0.12.0.",
     "pv_lead": "What the bridge in your home and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you say yes.",
     "pv_bridge_h2": "The bridge",
     "pv_bridge": [
       "**What stays on it.** Your Wi-Fi password, the sign-in for your MQTT server, the admin password, the keys of your Zigbee network and the names you gave are stored on the bridge. It talks to your MQTT server, and to addresses you entered in a trigger, because you told it to. A backup of the Zigbee network has its keys in it, so keep that file somewhere safe.",
       "**Updates.** The bridge looks on namibridge32.ctsite.cc for a new version: shortly after each start, then once a day, and when you check or install one yourself. The request says nothing about you or your devices. Cloudflare delivers this site and sees the IP address of every request, as with any website. If you entered another update source, the bridge asks that one instead.",
+      "**Firmware for your Zigbee devices.** When you tap *{ui:dvAsk}* on a device’s page or check there for an update, your browser reads Zigbee2MQTT’s public list from GitHub, and the file as well if you choose to install it. Nothing about your devices is sent, but GitHub sees your IP address and which file was fetched. Without that tap nothing is asked.",
       "**Time.** It sets its clock from public time servers, pool.ntp.org and time.google.com."
     ],
     "pv_stats_h": "Usage statistics, only if you agree",
@@ -272,9 +274,9 @@
     "more_h2": "還接得上這些",
     "more": [
       ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。"],
-      ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。ZB-GW03 從 0.12.0 起支援 Yeelight，沒有藍牙。"],
-      ["塗鴉", "TS0601 系列也可以，依照 zigbee-herdsman-converters 的定義（ZB-GW03 從 0.12.0 起）。缺少的裝置可以自己上傳驅動檔。"],
-      ["MQTT", "每個讀數都以 JSON 送出，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 從 0.12.0 起）。"]
+      ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。ZB-GW03 沒有藍牙，只能接 Yeelight。"],
+      ["塗鴉", "TS0601 系列也可以，依照 zigbee-herdsman-converters 的定義。缺少的裝置可以自己上傳驅動檔。"],
+      ["MQTT", "每個讀數都以 JSON 送出，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 要先在 MQTT 設定裡打開）。"]
     ],
 
     "inst_h2": "兩種安裝方式",
@@ -293,6 +295,7 @@
       ["先試跑", "新版本如果每次開機都當機，會自動換回前一版，或進入救援系統。連續斷電六次也有同樣的效果。"],
       ["換得回去", "安裝的第一步是備份原本的韌體。備份留著，隨時可以裝回去。"]
     ],
+    "safe_after": "Zigbee 裝置本身也有韌體。重新讀取一個裝置時，網頁會順便查有沒有新版，有就先問你要不要更新。裝置更新後不能退回舊版。",
 
     "docs_h2": "看更多文件",
     "docs": [
@@ -331,12 +334,13 @@
     "pv_title": "隱私權：橋接器和網站會送出什麼｜NamiBridge32",
     "pv_desc": "NamiBridge32 橋接器和這個網站各會送出什麼、送給誰，以及怎麼停止。沒有你的同意，兩者都不會把統計送給 Google。",
     "pv_h1": "隱私權",
-    "pv_date": "2026 年 12 月 28 日修改，配合 0.11.0 版",
+    "pv_date": "2026 年 12 月 29 日修改，配合 0.12.0 版",
     "pv_lead": "你家裡的橋接器和這個網站各會送出什麼、送給誰，以及怎麼停止。沒有你的同意，兩者都不會把統計送給 Google。",
     "pv_bridge_h2": "橋接器",
     "pv_bridge": [
       "**留在橋接器上的資料。**Wi-Fi 密碼、MQTT 伺服器的登入資料、管理密碼、Zigbee 網路的金鑰，以及你取的名稱，都存在橋接器上。橋接器會連到你的 MQTT 伺服器，以及你在觸發裡填的網址，因為那是你設定的。Zigbee 網路的備份檔裡有金鑰，請妥善保管。",
       "**更新。**橋接器會到 namibridge32.ctsite.cc 查有沒有新版：每次啟動後不久一次，之後每天一次，你自己檢查或安裝更新時也會。這個請求不含你或裝置的任何資訊。網站由 Cloudflare 傳送，它會看到每個請求的 IP 位址，和任何網站一樣。如果你填了別的更新來源，橋接器只會問那裡。",
+      "**Zigbee 裝置的韌體。**在裝置頁點「{ui:dvAsk}」或檢查更新時，你的瀏覽器會到 GitHub 讀取 Zigbee2MQTT 的公開韌體清單；你決定更新時，也從那裡下載檔案。不會送出裝置的資料，但 GitHub 會看到你的 IP 位址，以及下載了哪個檔案。沒有點就不會連過去。",
       "**時間。**橋接器向公開的時間伺服器 pool.ntp.org 和 time.google.com 對時。"
     ],
     "pv_stats_h": "使用統計：你同意才送",

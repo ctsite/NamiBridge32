@@ -136,6 +136,7 @@ td:last-child{padding-right:0}
 .grid>div{border-top:3px solid var(--sea);padding-top:14px}
 .grid p{margin:0}
 p+.grid{margin-top:1.8em}
+.grid+p:not(.act){margin-top:1.8em}
 
 .docs{list-style:none;margin:0;padding:0;columns:2;column-gap:clamp(36px,7vw,96px)}
 .docs li{padding:7px 0;break-inside:avoid;display:grid;grid-template-columns:minmax(0,12.5em) minmax(0,1fr);gap:0 16px}

@@ -27,7 +27,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
 <link rel="preload" href="assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/site.css?v=c34f4ccbf5">
+<link rel="stylesheet" href="assets/site.css?v=848c111a5f">
 <script src="assets/site.js?v=e7fe563dba" defer></script>
 <script src="assets/analytics.js?v=e37b8994a3" data-id="G-4CPXP3PELD" data-host="namibridge32.ctsite.cc" data-lang="en" data-page="home" defer></script>
 </head>
@@ -148,9 +148,9 @@
   <h2 id="more-h">What else it speaks</h2>
   <div class="grid">
   <div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth.</p></div>
-<div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. The <span class="nb">ZB-GW03</span> has Yeelight from 0.12.0 on, and no Bluetooth.</p></div>
-<div><h3>Tuya</h3><p>The TS0601 family too, by the definitions of <span class="nb">zigbee-herdsman-converters</span>, on the <span class="nb">ZB-GW03</span> from 0.12.0 on. For anything missing, upload a driver file.</p></div>
-<div><h3>MQTT</h3><p>Every reading goes out as JSON, and every device takes commands. Home Assistant finds them by itself, with a Bridge Pro from 0.12.0 on.</p></div>
+<div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. The <span class="nb">ZB-GW03</span> has no Bluetooth, so it runs the Yeelight ones.</p></div>
+<div><h3>Tuya</h3><p>The TS0601 family too, by the definitions of <span class="nb">zigbee-herdsman-converters</span>. For anything missing, upload a driver file.</p></div>
+<div><h3>MQTT</h3><p>Every reading goes out as JSON, and every device takes commands. Home Assistant finds them by itself. On a Bridge Pro, switch that on among the MQTT settings.</p></div>
   </div>
 </section>
 
@@ -172,6 +172,7 @@
 <div><h3>On trial</h3><p>A version that crashes at every start gives way to the one before, or to a rescue system. Cutting the power six times in a row does the same by hand.</p></div>
 <div><h3>The way back</h3><p>Installing begins with a backup of the firmware that was there. Keep it, and you can put that back whenever you like.</p></div>
   </div>
+  <p>Zigbee devices have firmware of their own. When you have one read again, the page looks for a newer version and asks before it installs it. A device can’t go back to its older one.</p>
 </section>
 
 <section class="wrap" id="docs" aria-labelledby="docs-h">

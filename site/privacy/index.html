@@ -27,7 +27,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="../assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
 <link rel="preload" href="../assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=c34f4ccbf5">
+<link rel="stylesheet" href="../assets/site.css?v=848c111a5f">
 <script src="../assets/site.js?v=e7fe563dba" defer></script>
 <script src="../assets/analytics.js?v=e37b8994a3" data-id="G-4CPXP3PELD" data-host="namibridge32.ctsite.cc" data-lang="en" data-page="privacy" defer></script>
 </head>
@@ -46,13 +46,14 @@
 <div class="wrap say">
   <h1>Privacy</h1>
   <p class="lede">What the bridge in your home and this website send, to whom, and how to stop it. Neither sends statistics to Google unless you say yes.</p>
-  <p class="rel">Last changed on 28 December 2026, for version 0.11.0.</p>
+  <p class="rel">Last changed on 29 December 2026, for version 0.12.0.</p>
 </div>
 </div>
 <main id="main" class="wrap doc">
 <h2 id="bridge">The bridge</h2>
 <p><strong>What stays on it.</strong> Your <span class="nb">Wi-Fi</span> password, the sign-in for your MQTT server, the admin password, the keys of your Zigbee network and the names you gave are stored on the bridge. It talks to your MQTT server, and to addresses you entered in a trigger, because you told it to. A backup of the Zigbee network has its keys in it, so keep that file somewhere safe.</p>
 <p><strong>Updates.</strong> The bridge looks on namibridge32.ctsite.cc for a new version: shortly after each start, then once a day, and when you check or install one yourself. The request says nothing about you or your devices. Cloudflare delivers this site and sees the IP address of every request, as with any website. If you entered another update source, the bridge asks that one instead.</p>
+<p><strong>Firmware for your Zigbee devices.</strong> When you tap <em>Ask It Again What It Can Do</em> on a device’s page or check there for an update, your browser reads Zigbee2MQTT’s public list from GitHub, and the file as well if you choose to install it. Nothing about your devices is sent, but GitHub sees your IP address and which file was fetched. Without that tap nothing is asked.</p>
 <p><strong>Time.</strong> It sets its clock from public time servers, pool.ntp.org and time.google.com.</p>
 <h3 id="statistics">Usage statistics, only if you agree</h3>
 <p>From version 0.11.0 on, its betas included, the bridge’s page asks once whether the bridge may share usage statistics. Until you choose <em>Share</em>, nothing is sent. The answer stays on the bridge, so an update doesn’t ask again. Your yes is for reports to this project only: a version that would send them elsewhere sends nothing until you say yes there.</p>
