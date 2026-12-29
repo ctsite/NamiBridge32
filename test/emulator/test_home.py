@@ -2309,6 +2309,10 @@ def scripts(b):
     check({"topics", "messages", "restarts"} <= set(b.api("GET", "info")["features"]), "this board can")
     first = b.api("GET", "restarts")
     check(len(first) == 1 and first[0]["boot"] >= 1 and first[0]["why"] and first[0]["version"], "the first start is noted", first)
+    soon("with its time, once the clock is right", lambda: b.api("GET", "restarts")[0].get("at"), 20)
+    time.sleep(1)       # until that is written, and the list only in the file
+    again = b.api("GET", "restarts")
+    check(len(again) == 1 and again[0].pop("at") > 1.7e9 and again == [{k: v for k, v in first[0].items() if k != "at"}], "and read from the file as it was", again)
 
     b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
     check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT")

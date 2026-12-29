@@ -18,7 +18,9 @@
 #define KEEP 20
 
 static const char *TAG = "restarts";
-static cJSON *s_list;           // [{"boot","at","why","version"}], the newest last
+// [{"boot","at","why","version"}], the newest last. NULL once all of it is in the
+// file: twenty starts take 6 KB, which a board without PSRAM has other uses for.
+static cJSON *s_list;
 static bool s_dated, s_write;
 
 void restarts_note(void)
@@ -65,6 +67,13 @@ void restarts_write(char *text)
 {
     if (nb_fs_write(RESTARTS_FILE, text, strlen(text)) != ESP_OK) {
         ESP_LOGW(TAG, "Not written");
+    } else {
+        bridge_lock();
+        if (s_dated && !s_write) { // nothing is added to it before the next start
+            cJSON_Delete(s_list);
+            s_list = NULL;
+        }
+        bridge_unlock();
     }
     cJSON_free(text);
 }
@@ -72,8 +81,17 @@ void restarts_write(char *text)
 cJSON *nb_bridge_restarts_json(void)
 {
     bridge_lock();
-    cJSON *o = s_list ? cJSON_Duplicate(s_list, true) : cJSON_CreateArray();
+    cJSON *o = s_list ? cJSON_Duplicate(s_list, true) : NULL;
     bridge_unlock();
+    if (!o) {
+        char *text = nb_fs_read(RESTARTS_FILE, 8192, NULL);
+        o = text ? cJSON_Parse(text) : NULL;
+        free(text);
+    }
+    if (!cJSON_IsArray(o)) {
+        cJSON_Delete(o);
+        o = cJSON_CreateArray();
+    }
     return o;
 }
 
