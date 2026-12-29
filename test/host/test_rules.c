@@ -922,7 +922,7 @@ static void no_memory(void)
 static void full(void)
 {
     enum { ROOM = 1 << 16 };
-    char *doc = malloc(ROOM), topic[16], where[40];
+    char *doc = malloc(ROOM), topic[24], where[40];
     for (int n = 64; n >= 0; n -= 32) {
         size_t at = (size_t)snprintf(doc, ROOM, "{\"rules\":[");
         for (int i = 0; i < n; i++) {
