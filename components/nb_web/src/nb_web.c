@@ -408,14 +408,26 @@ static esp_err_t api_handler(httpd_req_t *req)
     return err;
 }
 
-static esp_err_t answer(httpd_req_t *req)
+web_ctx_t *web_who(httpd_req_t *req, bool *bad_host)
 {
-    web_ctx_t ctx = {.req = req};
+    static web_ctx_t ctx;
+    ctx = (web_ctx_t){.req = req};
     ctx.client_ip = web_client_ip(req);
     ctx.hotspot = nb_net_is_hotspot_client(ctx.client_ip);
     ctx.setup = web_setup_mode();
+    ctx.session = web_signed_in(req, ctx.hotspot, bad_host);
+    // Whoever is signed in hears with every answer whether there is a newer
+    // version, so a page that is open needs no request of its own for it.
+    if (ctx.session) {
+        nb_ota_update(ctx.update, sizeof(ctx.update));
+    }
+    return &ctx;
+}
+
+static esp_err_t answer(httpd_req_t *req)
+{
     bool bad_host;
-    ctx.session = web_signed_in(req, ctx.hotspot, &bad_host);
+    web_ctx_t *ctx = web_who(req, &bad_host);
     if (bad_host) {
         return web_error(req, 403, "host");
     }
@@ -429,7 +441,7 @@ static esp_err_t answer(httpd_req_t *req)
     }
     memcpy(path, req->uri + 5, n);
     path[n] = '\0';
-    ctx.path = path;
+    ctx->path = path;
 
     if (req->method != HTTP_GET && req->method != HTTP_OPTIONS) {
         char hdr[4] = "";
@@ -437,13 +449,10 @@ static esp_err_t answer(httpd_req_t *req)
             return web_error(req, 403, "csrf");
         }
     }
-    // Whoever is signed in hears with every answer whether there is a newer
-    // version, so a page that is open needs no request of its own for it.
-    if (ctx.session) {
-        nb_ota_update(ctx.update, sizeof(ctx.update));
-        httpd_resp_set_hdr(req, "X-Nami-Update", ctx.update);
+    if (ctx->session) {
+        httpd_resp_set_hdr(req, "X-Nami-Update", ctx->update);
     }
-    return api_dispatch(&ctx);
+    return api_dispatch(ctx);
 }
 
 static esp_err_t on_open(httpd_handle_t hd, int fd)
@@ -488,6 +497,7 @@ esp_err_t nb_web_start(void)
     // A line for every page that was closed while it still asked for something.
     esp_log_level_set("httpd_txrx", ESP_LOG_ERROR);
     esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
+    web_wait_start();
     ESP_LOGI(TAG, "Web server on port 80");
     return ESP_OK;
 }

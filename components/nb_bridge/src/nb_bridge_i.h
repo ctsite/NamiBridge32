@@ -16,6 +16,7 @@ void bridge_unlock(void);
 // A device is not what it was: the page asks for it again, and it is stored.
 void bridge_touch(zb_dev_t *d);
 void bridge_shown(zb_dev_t *d);     // only the page
+void bridge_heard(zb_dev_t *d);     // the same, but it may only be when it was heard, and how well
 uint32_t bridge_ms(void);
 int64_t bridge_utc(void);           // 0 while unknown
 bool bridge_free_name(const char *name);

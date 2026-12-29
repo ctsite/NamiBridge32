@@ -128,6 +128,14 @@ def upload(b, data, other=False):
     return status, json.loads(body)
 
 
+def waiting(b):
+    """Two who wait for news of the devices, as some always will while a bridge is updated."""
+    rev, two = b.api("GET", "devices")["rev"], [http.client.HTTPConnection("127.0.0.1", b.port, timeout=90) for _ in range(2)]
+    for c in two:
+        c.request("GET", f"/api/devices?since={rev}&wait=25", headers={"Host": GUEST})
+    return two
+
+
 def came_back(b, want, what, timeout=60):
     try:
         b.until(lambda: version(b) == want, timeout, what, 0.4)
@@ -251,8 +259,9 @@ def two_slots(work, tasmota):
         check(fw["layout"] == "two" and fw["room"] == ROOM and not fw["rescue"], "two slots", fw)
         new = make_image(work, "9.0.1")
         refuse(b, new.read_bytes(), work)
+        two = waiting(b)
         status, body = upload(b, new.read_bytes())
-        check(status == 200, "an update by upload", status, body)
+        check(status == 200, "an update by upload, though two wait for news", status, body)
         if came_back(b, "9.0.1", "the new version runs"):
             check(slot(b) == "app1", "from the other slot", slot(b))
             check(b.api("GET", "restarts")[-1]["why"] == "update", "and why it started", b.api("GET", "restarts"))
@@ -535,8 +544,9 @@ def single_slot(work, tasmota, layout="safeboot", port=8082):
         new = make_image(work, "9.0.1", pages=PAGES).read_bytes()
         status, body = upload(b, new, other=True)
         check((status, body["error"]) == (400, "no_slot"), "no room for another firmware beside ours", status, body)
+        two = waiting(b)
         status, body = upload(b, new)
-        check(status == 200, "an update by upload", status, body)
+        check(status == 200, "an update by upload, though two wait for news", status, body)
         if came_back(b, "9.0.1", "the new version runs"):
             check(slot(b) == "app0" and flash.read_bytes()[0xE0000:0xE0000 + len(new)] == new, "copied whole")
             check(b.api("GET", "mqtt")["port"] == 1884, "the settings stay")

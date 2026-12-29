@@ -36,7 +36,7 @@ It only reads: every other command answers `{"Command":"Unknown"}`, and so do th
 
 | Request | |
 |---|---|
-| `GET devices?since=<rev>` | `rev`, `all`, `state`, `permit`, `presses` and the `devices` that changed since, were heard (told at most once a minute) or stopped answering; all of them without `since` |
+| `GET devices?since=<rev>` | `rev`, `all`, `state`, `permit`, `presses` and the `devices` that changed since, were heard (told at most once a minute) or stopped answering; all of them without `since`. With `&wait=<seconds>` it waits until there is something new: [Waiting for news](#waiting-for-news) |
 | `PATCH devices/<ieee>` | `{"name","eps":{"2":"Fan"}}`, an empty name removes it. `name_taken`. `mqtt`, with the feature `topics`: what is sent alone, under what name, and what the server keeps ([mqtt.md](mqtt.md)); it replaces the whole object, `null` removes it. `topic` for a name that can't be one, `too_many`. With the feature `circuits` ([circuits.md](circuits.md)): `{"fed":{"dev","ep"}}` for a lamp, the key of a wall switch that cuts it off from power, `{"fed":{"plain":true}}` for a switch the bridge doesn't know, `null` for none; `{"others":[1]}` for a switch, its keys that have ordinary bulbs as well. Refused with `fed` |
 | `DELETE devices/<ieee>` | asks it to leave and forgets it |
 | `POST devices/<ieee>/interview` | asks it again what it can do |
@@ -50,6 +50,21 @@ It only reads: every other command answers `{"Command":"Unknown"}`, and so do th
 | `DELETE devices/<ieee>/firmware` | stops it, until the device installs. `not_running` |
 
 A device has `ieee`, `node`, `name`, `model`, `manuf`, `type`, `sleepy`, `ready`, `battery` with `battery_at`, `seen` (both times UTC), `lqi` (of the last hop to the bridge; missing while unknown) and `eps`, each with `id`, `name`, `in`, `out` (clusters) and `values` under Tasmota's attribute names. While it is asked, `step` and `asleep`. `paired_again`, how often it joined though it was in the list already, since the bridge started; missing for not once (since 0.12.0). With the feature `circuits` `fed` and `others` as they were set, and for a lamp on a key `power`, `off` or `waking`, while it has none or starts, and `held`, the `Dimmer` and `CT` it will be told then. A Bluetooth sensor has `"ble": true`, `rssi`, no `node`, and `0000` before its address; it answers `receive_only` to commands. A Bluetooth lamp has `lamp` instead of `rssi`, the number of apps and remotes it follows, and `0001` before a made-up address; it takes `Power`, `Dimmer`, `CT` and the `Dimmer…` steps, and its values are what it was last told. A lamp with `lan` is [one of Yeelight's](#yeelight-lamps). With the feature `tuya_devices` a `TS0601` device may have more `eps` than it says itself ([drivers.md](drivers.md)).
+
+### Waiting for news
+
+For programs that show the devices elsewhere and shouldn't ask every second. Since 0.13.0, where `features` of `GET info` has `devices_wait`; a version without it ignores `wait` and answers at once.
+
+`GET devices?since=<rev>&wait=<seconds>` is answered as soon as there is news after `since`, or when the time is up, with what `GET devices?since=<rev>` would say at that moment. Then ask again with the `rev` of the answer. More than 25 seconds count as 25; without `wait`, or with 0, nothing waits.
+
+- **What is news**: a device said a value, whether or not it is another one; a key was pressed; a device stopped answering or answers again; one was added, removed, renamed or set up differently; `state` changed; the network was opened for new devices or closed.
+- **What isn't**: that a device was heard and said nothing of that. Its `seen` and `lqi` are in the next answer, 25 seconds later at the most. Nor do the seconds left of `permit` count.
+- A press is told at once, everything else 0.1 seconds after the first of it, so that what comes together is told together. The bridge keeps the last 12 presses.
+- **At once** as well with `since=0`, or when `since` is from before a restart or before a device was removed: `all` is true then, and `devices` is the whole list, which replaces the old one.
+- **Two may wait at a time.** For a third, or when the bridge is short of memory, the answer comes at once with `"waited": false`, which is there only then. Ask again a second later, with `wait` as before: there may be room again.
+- Whoever closes the connection makes room within a second or two. One connection can be used for one request after the other. Commands need one of their own, since the bridge reads nothing from a connection whose request waits.
+- 401 `login_required` when a password was set meanwhile. When the bridge restarts there is no answer, so give a request up after some 40 seconds, or better, let TCP find out (keep-alive).
+- Somebody who waits doesn't count as somebody who looks: Yeelight lamps, which only answer when they are asked, are asked every 30 seconds and not every 3.
 
 ### In place of a Tasmota bridge
 

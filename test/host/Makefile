@@ -29,6 +29,7 @@
 # code that tells Bluetooth lamps (nb_lamps.c).
 # test_usage covers what a report of the usage statistics holds and when it goes
 # out, and what kind of device the bridge takes one for.
+# test_news covers when somebody who waits for news of the devices gets it.
 # test_time covers time zones, when their offset changes, and the sun there.
 # test_ble_adv covers what Bluetooth sensors say, and arbitrary bytes;
 # test_lamp what goes to and from the LampSmart Pro lamps, test_yeelight to and
@@ -52,7 +53,7 @@ WEB_DIR := $(ROOT)/components/nb_web/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -126,6 +127,10 @@ $(BUILD)/test_rules: test_rules.c odd.h check.h $(BUILD)/cJSON.o $(wildcard $(RU
 
 BLE := $(ROOT)/components/nb_ble
 BR_DIR := $(ROOT)/components/nb_bridge/src
+$(BUILD)/test_news: test_news.c check.h esp_err.h $(WEB_DIR)/nb_web_news.c $(WEB_DIR)/nb_web_news.h $(ROOT)/components/nb_bridge/include/nb_bridge.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(CJSON) -o $@ test_news.c $(WEB_DIR)/nb_web_news.c -lm
+
 $(BUILD)/test_radios: test_radios.c check.h $(BR_DIR)/nb_radios.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(BR_DIR) -o $@ test_radios.c -lm

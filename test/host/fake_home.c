@@ -19,6 +19,7 @@
 //   turn <node> <steps>       the knob; negative turns it back
 //   set <node> temperature|humidity|battery|watts|zone <value>
 //   mute <node> 0|1           no power
+//   quiet 0|1                 no sensor says anything by itself
 //   deaf <node> 0|1           says what it has to, and answers nothing
 //   group <node> <ep> <id>    another bridge had put it into this group
 //   groups <node>             which its endpoints are in
@@ -267,6 +268,7 @@ static void set(sim_t *d, const char *what, long v)
 
 // The key of the network the devices were paired in: no other hears them.
 static uint8_t home_key[16];
+static bool quiet;
 
 static void command(char *line, char *out, size_t max)
 {
@@ -289,6 +291,10 @@ static void command(char *line, char *out, size_t max)
             }
             k += (size_t)snprintf(out + k, max - k, " %s\n", sim[i].model);
         }
+        return;
+    }
+    if (!strcmp(arg[0], "quiet") && n > 1) {
+        quiet = atoi(arg[1]) != 0;
         return;
     }
     if (!strcmp(arg[0], "join") && n > 1 && !strcmp(arg[1], "all")) {
@@ -482,7 +488,7 @@ static void live(uint32_t now)
 {
     static uint32_t next;
     static int turn;
-    if (!ncp.joined || memcmp(home_key, ncp.net.key, 16) || (int32_t)(now - next) < 0) {
+    if (quiet || !ncp.joined || memcmp(home_key, ncp.net.key, 16) || (int32_t)(now - next) < 0) {
         return;
     }
     next = now + 9000;

@@ -380,6 +380,7 @@ static void said(kept_t *k, const ble_adv_t *a)
         }
     }
     const ble_value_t *b = ble_adv_value(a, "BatteryPercentage");
+    const int16_t battery = d->battery;
     if (b && (due || d->battery < 0)) {
         d->battery = (int16_t)b->value;
         d->battery_at = t;
@@ -394,7 +395,11 @@ static void said(kept_t *k, const ble_adv_t *a)
     if (due) {
         k->told = true;
         k->told_ms = bridge_ms();
-        bridge_shown(d); // when it was heard, and how well
+    }
+    if (d->battery != battery) {
+        bridge_shown(d);
+    } else if (due) {
+        bridge_heard(d);
     }
     cJSON_Delete(o);
 }

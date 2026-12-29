@@ -69,6 +69,13 @@ CONFIG_LWIP_IRAM_OPTIMIZATION=n
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_HTTPD_MAX_URI_LEN=512
 CONFIG_HTTPD_PURGE_BUF_LEN=128
+# When all connections are taken, the one used least lately is closed there and
+# then. Without this the server asks itself to by its own short queue, and
+# where nb_web_wait.c has something in there as well it asks twice: by the
+# second time another connection may be there, one that has just come in or one
+# that waits. Nobody ever waits for room in that queue: it has six places, and
+# three are all we use.
+CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y
 
 CONFIG_MDNS_MAX_SERVICES=6
 CONFIG_MDNS_TASK_STACK_SIZE=4096

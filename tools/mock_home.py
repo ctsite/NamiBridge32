@@ -153,6 +153,7 @@ class Home:
         self.rp = None      # as a repeater: what the radio does
         self.url, self.still = url, still
         self.lock = threading.RLock()
+        self.places, self.waiting = 2, 0    # for those who wait for news (nb_web_wait.c), and how many do; None: a version without
         self.rev = 1000
         self.changed, self.presses = {}, []
         self.with_bluetooth = board != "zbgw03"
@@ -509,16 +510,48 @@ class Home:
             d = json.loads(body) if body and not path.startswith(("drivers/", "zigbee/firmware", "zigbee/move/file")) and not path.endswith("/firmware") else {}
         except ValueError:
             return 400, {"error": "bad_request"}
+        waited = (method, path) != ("GET", "devices") or self.wait(query)
         with self.lock:
             why = self.answer(method, path, query, d, body)
+            if not waited and isinstance(why, dict):
+                why["waited"] = False
         return (400 if why not in ("no_device", "no_rule", "no_driver") else 404, {"error": why}) if isinstance(why, str) else (200, why or {})
+
+    def wait(self, query):
+        """GET devices?since=&wait=: until there is news or its time is up. False when there is no room for one more."""
+        try:
+            since, seconds = (int(query.get(k, ["0"])[-1]) for k in ("since", "wait"))
+        except ValueError:
+            return True
+        if not since or seconds <= 0 or self.places is None:
+            return True
+        with self.lock:
+            if self.waiting >= self.places:
+                return False
+            self.waiting += 1
+        is_now = lambda: (self.zb_on, self.radio, bool(self.rp), self.permit_until > time.time())
+        begun, was, news = time.time(), is_now(), None
+        try:
+            while time.time() < begun + min(seconds, 25):
+                with self.lock:
+                    if since < self.full or since > self.rev or any(p["rev"] > since for p in self.presses):
+                        return True
+                    if news is None and (self.rev > since or is_now() != was):
+                        news = time.time()
+                if news and time.time() >= news + 0.1:
+                    return True
+                time.sleep(0.02)
+            return True
+        finally:
+            with self.lock:
+                self.waiting -= 1
 
     def forward(self, method, path, query, body):
         q = "?" + "&".join("%s=%s" % (k, v[-1]) for k, v in query.items()) if query else ""
         r = urllib.request.Request(self.url.rstrip("/") + "/api/" + path + q, data=body or None, method=method,
                                    headers={"X-Nami": "1", "Host": "10.0.2.15" if "127.0.0.1" in self.url else self.url.split("/")[2]})
         try:
-            with urllib.request.urlopen(r, timeout=15) as a:
+            with urllib.request.urlopen(r, timeout=45) as a:
                 return a.status, json.loads(a.read() or b"{}")
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read() or b"{}")

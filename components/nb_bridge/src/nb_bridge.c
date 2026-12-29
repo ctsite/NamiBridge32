@@ -71,6 +71,8 @@ static struct {
     char leave;                 // LEAVE, or 0
     char after[72];             // AFTER, or ""
     uint32_t rev, full_rev;     // of the device list; everything is sent below full_rev
+    uint32_t news, pressed;     // of the last change worth waking somebody for, and the last press
+    void (*on_turn)(const nb_bridge_news_t *news);
     struct {
         uint32_t rev;
         char dev[17], press[16];
@@ -151,7 +153,8 @@ static const cJSON *get(const cJSON *o, const char *key)
 
 static void touch(zb_dev_t *d)
 {
-    d->rev = ++s.rev;
+    d->rev = s.news = ++s.rev;
+    d->told_failed = d->failed;
 }
 
 static void store_soon(void)
@@ -181,6 +184,17 @@ void bridge_touch(zb_dev_t *d)
 void bridge_shown(zb_dev_t *d)
 {
     touch(d);
+}
+
+// In a large home that is every second: nobody is woken for it, but when the
+// device stopped or began to answer.
+void bridge_heard(zb_dev_t *d)
+{
+    if (d->failed != d->told_failed) {
+        touch(d);
+    } else {
+        d->rev = ++s.rev;
+    }
 }
 
 uint32_t bridge_ms(void)
@@ -795,7 +809,7 @@ static void h_values(void *c, zb_dev_t *d, uint8_t ep, uint16_t group, const cJS
         const char *p = command || !strcmp(v->string, "Click") ? nb_rules_press(v->string, v, &amount) : NULL;
         if (p) {
             // The page shows it: "this is the button you just pressed".
-            s.press[s.press_at].rev = s.rev;
+            s.press[s.press_at].rev = s.pressed = s.rev;
             s.press[s.press_at].ep = ep;
             strlcpy(s.press[s.press_at].dev, ieee, sizeof(s.press[0].dev));
             strlcpy(s.press[s.press_at].press, p, sizeof(s.press[0].press));
@@ -844,7 +858,7 @@ static void h_event(void *c, zb_event_t ev, zb_dev_t *d)
             s.said = (int)zb_net_state() + 1;
             ESP_LOGI(TAG, "Zigbee: %s", zb_radio_state_name(zb_net_state()));
         }
-        s.rev++;
+        s.news = ++s.rev;
         if (zb_net_state() == ZB_RADIO_ONLINE) {
             s.online_ms = now_ms();
             s.form_wait = false;
@@ -873,7 +887,10 @@ static void h_event(void *c, zb_event_t ev, zb_dev_t *d)
         store_soon();
         break;
     case ZB_EV_HEARD:
-        touch(d);
+        bridge_heard(d);
+        break;
+    case ZB_EV_PERMIT:
+        s.news = ++s.rev;
         break;
     case ZB_EV_REMOVED:
         s.was_of = NULL;
@@ -1277,10 +1294,19 @@ static void bridge_task(void *arg)
                 lock();
             }
         }
+        const nb_bridge_news_t news = {.rev = s.rev, .full = s.full_rev, .news = s.news, .press = s.pressed};
         unlock();
+        if (s.on_turn) {
+            s.on_turn(&news);
+        }
         form_tick();
         yeelights_poll();
     }
+}
+
+void nb_bridge_on_turn(void (*f)(const nb_bridge_news_t *news))
+{
+    s.on_turn = f;
 }
 
 uint32_t nb_bridge_longest_ms(void)
@@ -1554,7 +1580,7 @@ static bool send_line(void *ctx, const char *line)
     return l->ok;
 }
 
-void nb_bridge_devices(uint32_t since, nb_sink_t out, void *ctx)
+void nb_bridge_devices(uint32_t since, nb_bridge_asked_t how, nb_sink_t out, void *ctx)
 {
     char head[160];
     lock();
@@ -1570,9 +1596,12 @@ void nb_bridge_devices(uint32_t since, nb_sink_t out, void *ctx)
             cJSON_AddItemToArray(presses, p);
         }
     }
-    yeelights_looked();
-    snprintf(head, sizeof(head), "{\"rev\":%u,\"all\":%s,\"state\":\"%s\",\"permit\":%d,\"presses\":", (unsigned)s.rev,
-             all ? "true" : "false", s.repeater ? "repeater" : state_name(), zb_net_permit_left());
+    if (how == NB_LOOKS) {
+        yeelights_looked();
+    }
+    snprintf(head, sizeof(head), "{\"rev\":%u,\"all\":%s,%s\"state\":\"%s\",\"permit\":%d,\"presses\":", (unsigned)s.rev,
+             all ? "true" : "false", how == NB_NOT_WAITED ? "\"waited\":false," : "", s.repeater ? "repeater" : state_name(),
+             zb_net_permit_left());
     unlock();
     bool ok = send_json(out, ctx, head, presses) && out(ctx, ",\"devices\":[", 12);
     bool first = true;

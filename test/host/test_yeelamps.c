@@ -267,6 +267,7 @@ void bridge_lock(void) {}
 void bridge_unlock(void) {}
 void bridge_touch(zb_dev_t *d) { (void)d; }
 void bridge_shown(zb_dev_t *d) { (void)d; }
+void bridge_heard(zb_dev_t *d) { (void)d; }
 void bridge_values(zb_dev_t *d, uint8_t ep, const cJSON *v, bool command) { (void)d; (void)ep; (void)v; (void)command; }
 void sensors_name(zb_dev_t *d, const char *name) { (void)d; (void)name; }
 bool sensors_add(zb_dev_t *d) { return yeelights_add(d); }

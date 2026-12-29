@@ -8,6 +8,7 @@
 
 #include "cJSON.h"
 #include "esp_http_server.h"
+#include "nb_bridge.h"
 
 #define WEB_MAX_JSON_BODY 4096
 #define WEB_MAX_BACKUP (48 * 1024)
@@ -77,6 +78,15 @@ cJSON *json_bridge_info(void);
 
 // The API (nb_web_api.c).
 esp_err_t api_dispatch(web_ctx_t *ctx);
+// Who asks, and whether that is still so when an answer comes later
+// (nb_web_wait.c). There is one of these, for the request that is served now;
+// its headers' texts stay where they are, since such an answer has them, too.
+web_ctx_t *web_who(httpd_req_t *req, bool *bad_host);
 void web_restart_later(const char *reason); // once the answer is out
+// nb_web_wait.c: keeps a request for the devices until there is news. False
+// when there is no room for it: it has to be answered at once.
+bool web_wait(httpd_req_t *req, uint32_t since, uint32_t seconds);
+void web_wait_start(void);
+esp_err_t web_devices(httpd_req_t *req, uint32_t since, nb_bridge_asked_t how);
 // nb_web_zigbee.c: true when the path is one of its own, answered then.
 bool api_zigbee(web_ctx_t *ctx, esp_err_t *result);

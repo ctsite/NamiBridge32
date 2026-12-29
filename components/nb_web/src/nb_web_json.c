@@ -61,6 +61,7 @@ cJSON *json_info(const web_ctx_t *ctx)
     }
     // What this build has (nb_features.h): the page leaves out the rest.
     static const char *const HAS[] = {
+        "devices_wait",
 #ifdef USE_ETHERNET
         "ethernet",
 #endif

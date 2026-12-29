@@ -88,6 +88,7 @@ SCENARIOS = {
     "usage": (["off", "ask", "unanswered", "on", "checking", "none"],
               "usage statistics: turned off, never asked, asked but not answered, on, the bridge still finding out "
               "whose version it runs (15 s), or a build without them"),
+    "waits": (["yes", "full", "no"], "requests for the devices that wait for news; full: there is never room for one; no: a version from before 0.13.0"),
     "flash": (["tasmota", "stuck", "new", "finishing"], "what is in the flash: one slot beside Tasmota's rescue system; one that can't be changed to two after all; two, and never Tasmota; or one that is about to become two"),
     "usage_save": (["ok", "fail"], "saving the choice about usage statistics"),
     "groups": (["named", "old", "many"], "one group with a name; those of a bridge before as well: 20 found on its devices, 10 only in a trigger; or more, with devices in several of them"),
@@ -281,7 +282,7 @@ class Bridge:
             **({"usage": usage} if usage else {}), **({"finishing": True} if self.installing() else {}),
             "product": "NamiBridge32", "version": self.version, "bridge_id": BRIDGE_ID, "hostname": self.hostname,
             "mode": self.mode, "admin": self.admin, "session": session, "via": via, "lang": self.lang,
-            "features": [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp", "ha"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha"],
+            "features": ["devices_wait"] * (self.sc["waits"] != "no") + [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp", "ha"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha"],
                                      "zbgw03": [x for x in FULL if x not in ("bluetooth", "lamps", "around", "mqtt_log")] + ["ethernet", "repeater", "tasmota", "ezsp", "ha"],
                                      "cable": ["ethernet", "bluetooth", "lamps", "repeater", "tasmota", "ezsp"]}[self.sc["board"]]
                          + ["keys"] * (self.sc["keys"] == "on" and self.sc["board"] in WHOLE) + ["device_updates"] * (self.sc["updates"] == "on")
@@ -602,13 +603,7 @@ class Handler(BaseHTTPRequestHandler):
         # the connection for the next request to trip over.
         self._body = self.rfile.read(n) if n > 0 else b""
         if self.b.is_down() and not path.startswith("/api/mock"):
-            # Act like a bridge that is restarting: no answer at all.
-            self.close_connection = True
-            try:
-                self.connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            return
+            return self.vanish()
         if not path.startswith("/api/"):
             return self.page()
         if path.startswith("/api/mock"):
@@ -619,7 +614,14 @@ class Handler(BaseHTTPRequestHandler):
             with self.b.lock:
                 if not self.allowed("session"):
                     return
+            self.server.home.places = {"yes": 2, "full": 0, "no": None}[self.b.sc["waits"]]
             status, data = self.server.home.request(method, path[5:], parse_qs(url.query), self._body)
+            if "wait=" in url.query:    # much may have happened meanwhile
+                if self.b.is_down():
+                    return self.vanish()
+                with self.b.lock:
+                    if not self.allowed("session"):
+                        return
             self.send(status, data)
             if path in ("/api/zigbee", "/api/zigbee/move") and data.get("restart"):
                 self.b.restart("restart")
@@ -637,6 +639,14 @@ class Handler(BaseHTTPRequestHandler):
                     getattr(self, name)(*[unquote(g) for g in match.groups()], query=parse_qs(url.query))
             return
         self.err(405 if known else 404, "bad_method" if known else "not_found")
+
+    def vanish(self):
+        """Acts like a bridge that is restarting: no answer at all."""
+        self.close_connection = True
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     def allowed(self, access):
         setup, hotspot = self.b.mode == "setup", self.via() == "hotspot"

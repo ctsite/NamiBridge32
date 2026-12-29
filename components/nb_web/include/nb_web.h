@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// nb_web: the web UI, the JSON API and the WebSocket on port 80
-// (docs/http-api.md).
+// nb_web: the web UI and the JSON API on port 80 (docs/http-api.md).
 
 #pragma once
 

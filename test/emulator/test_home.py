@@ -1899,10 +1899,13 @@ def roles(b):
     b.ask("air 0 5511 15 open")
     role(b, True)
     soon("out again", state("no_network"), 20)
+    kept(b, "as a repeater without a network")
     b.ask("air 1 5522 25 closed")
     b.api("POST", "zigbee/repeater", {"do": "search"})
     soon("the only open one needs no question", state("online"), 12)
     check(net()["pan"] == 0x5511, "it is that one")
+    time.sleep(1)
+    kept(b, "as a repeater")
     role(b, False)
     # It is online for a moment in the other network, until it has left that.
     soon("back in its own", lambda: zb().get("pan") == z["pan"] and zb()["state"] == "online", 40)
@@ -2233,6 +2236,14 @@ def wifi(b):
     asked = lamp.asked
     time.sleep(9)
     check(lamp.asked - asked <= 1, "and it is left alone when nobody does", lamp.asked - asked)
+    r = b.api("GET", "devices")
+    time.sleep(5.5)
+    waits, asked = Waiter(b), lamp.asked
+    for since in (0, r["rev"] + 1000) * 2:
+        waits.ask(since, 25).told()
+        time.sleep(2)
+    check(lamp.asked - asked <= 1, "or somebody only waits for news", lamp.asked - asked)
+    waits.close()
 
     # Triggers and commands of before, by its address or name.
     b.api("PUT", "rules", {"rules": [
@@ -2966,6 +2977,230 @@ def ha(b):
     check(not left, "a bridge that is erased takes it all back", len(left), left[:3])
 
 
+class Waiter:
+    """Somebody who shows the devices elsewhere: one connection, which asks for news and waits for it."""
+    def __init__(self, b):
+        self.b = b
+        self.c = http.client.HTTPConnection("127.0.0.1", b.port, timeout=40)
+        self.c.connect()
+        self.sock = self.c.sock
+
+    def ask(self, since, wait):
+        self.at = time.monotonic()
+        self.c.request("GET", f"/api/devices?since={since}&wait={wait}", headers={"Host": GUEST, **({"Cookie": self.b.cookie} if self.b.cookie else {})})
+        return self
+
+    def told(self):
+        """The answer; `took` seconds, `status`, and `update`, the header."""
+        r = self.c.getresponse()
+        got = json.loads(r.read())
+        self.took, self.status, self.update = time.monotonic() - self.at, r.status, r.getheader("X-Nami-Update")
+        return got
+
+    def meanwhile(self, do, after=0.4):
+        """What the answer is, and how long it took from what was done on."""
+        time.sleep(after)
+        at = time.monotonic()
+        do()
+        got = self.told()
+        self.since = time.monotonic() - at
+        return got
+
+    def close(self):
+        self.c.close()
+
+
+def kept(b, what):
+    """Whatever the radio does, nobody is left waiting: their places would be gone for good."""
+    rev = b.api("GET", "devices")["rev"]
+    two = [Waiter(b).ask(rev, 2) for _ in range(2)]
+    got = [("waited" not in x.told(), round(x.took, 1)) for x in two]
+    check(all(ok and 1.9 < t < 3.5 for ok, t in got), "two who wait are answered in time " + what, got)
+    for x in two:
+        x.close()
+
+
+def news(b):
+    """Requests for the devices that wait until there is something to tell."""
+    check("devices_wait" in b.api("GET", "info")["features"], "whoever asks is told that it can")
+    ble = "bluetooth" in b.api("GET", "info")["features"]
+    b.name_all()
+    b.ask("quiet 1")
+    rev = lambda: b.api("GET", "devices")["rev"]
+    w = Waiter(b)
+    # Everything, or something from before: at once.
+    for since in (0, 1, rev() + 1000):
+        r = w.ask(since, 20).told()
+        check(w.took < 1 and r["all"] and len(r["devices"]) == 16 and "waited" not in r, f"all of them, for somebody who has {since}", w.took, len(r["devices"]))
+    # Nothing happens.
+    plain = set(b.api("GET", f"devices?since={rev()}"))
+    r = w.ask(rev(), 3).told()
+    check(2.9 < w.took < 4 and not r["all"] and set(r) == plain, "without news, when the time is up", w.took, r)
+    check(w.update == "", "with the headers of any other answer", w.update)
+    # A key, and what somebody does to a lamp.
+    r = w.ask(rev(), 20).meanwhile(lambda: b.ask("press 2b01 1 double"))
+    check(r["presses"] == [{"dev": ieee(0x2B01), "ep": 1, "press": "double"}] and w.since < 0.8, "a press", w.since, r["presses"])
+    r = w.ask(r["rev"], 20).meanwhile(lambda: b.ask("flip 1a03"))
+    check([d["ieee"] for d in r["devices"]] == [ieee(0x1A03)] and "Power" in r["devices"][0]["eps"][0]["values"] and w.since < 0.8, "a plug switched by hand", w.since, r["devices"])
+    # Several at once come together.
+    r = w.ask(r["rev"], 20).meanwhile(lambda: [b.ask("flip " + n) for n in ("1a06", "1a01 1", "1a01 2")])
+    check({d["ieee"] for d in r["devices"]} == {ieee(0x1A06), ieee(0x1A01)}, "what comes together is told together", [d["name"] for d in r["devices"]])
+    r = w.ask(r["rev"], 20).meanwhile(lambda: b.api("POST", "devices/" + ieee(0x1A04) + "/command", {"ep": 1, "cmd": "Power", "v": [2]}))
+    check(r["devices"] and r["devices"][0]["ieee"] == ieee(0x1A04) and w.since < 2, "a lamp says that it did what it was told", w.since, r["devices"])
+    time.sleep(1.5)
+    r = w.ask(rev(), 20).meanwhile(lambda: b.api("PATCH", "devices/" + ieee(0x1A04), {"name": "Bed lamp"}))
+    check([d["name"] for d in r["devices"]] == ["Bed lamp"] and w.since < 0.8, "a new name", w.since)
+    # The network opens and closes; the seconds that are left are no news.
+    r = w.ask(rev(), 20).meanwhile(lambda: b.api("POST", "zigbee/permit", {"seconds": 60}))
+    check(r["permit"] > 55 and w.since < 0.8, "it looks for devices", w.since, r["permit"])
+    time.sleep(1)
+    r = w.ask(rev(), 3).told()
+    check(w.took > 2.9 and 40 < r["permit"] < 57, "and goes on", w.took, r["permit"])
+    r = w.ask(rev(), 20).meanwhile(lambda: b.api("POST", "zigbee/permit", {"seconds": 0}))
+    check(r["permit"] == 0 and w.since < 2, "and stops", w.since, r["permit"])
+    # One that doesn't answer any more, and does again.
+    time.sleep(1)
+    tell = lambda: b.api("POST", "devices/" + ieee(0x1A03) + "/command", {"ep": 1, "cmd": "Power", "v": [2]})
+    b.ask("mute 1a03 1")
+    r = w.ask(rev(), 25).meanwhile(tell)
+    check([d["failed"] for d in r["devices"] if d["ieee"] == ieee(0x1A03)] == [True], "a plug without power", w.since, r["devices"])
+    b.ask("mute 1a03 0")
+    r = w.ask(rev(), 25).meanwhile(tell)
+    check([d["failed"] for d in r["devices"] if d["ieee"] == ieee(0x1A03)] == [False], "which is back", w.since, r["devices"])
+    check(w.c.sock is w.sock, "all of it on one connection")
+    if ble:
+        soon("the clock is set", lambda: "Clock set by SNTP" in b.console(), 30)
+        b.advertise("A4C138005A01", "D2FC4400011A00")
+        soon("a door is heard", lambda: b.api("GET", "bluetooth")["heard"])
+        b.api("POST", "bluetooth/keep", {"id": "0000A4C138005A01"})
+        time.sleep(1)
+        r = w.ask(rev(), 20).meanwhile(lambda: b.advertise("A4C138005A01", "D2FC4400F11A01", times=2))
+        check(w.since < 0.8 and [d["eps"][0]["values"]["Contact"] for d in r["devices"]] == [1], "it opens", w.since, r["devices"])
+        r = w.ask(r["rev"], 20).meanwhile(lambda: b.api("DELETE", "devices/0000A4C138005A01"))
+        check(r["all"] and w.since < 0.5 and len(r["devices"]) == 16, "one is gone: all the others", w.since, len(r["devices"]))
+    # The radio goes away.
+    r = w.ask(rev(), 25).meanwhile(b.stop_home)
+    check(r["state"] != "online" and w.took < 24, "the radio is gone", w.since, r["state"])
+    time.sleep(1)
+    kept(b, "without a radio")
+    w.close()
+
+
+def waits(b):
+    """Those who wait for news cost the others nothing, and leave nothing behind."""
+    ble = "bluetooth" in b.api("GET", "info")["features"]
+    b.name_all()
+    b.ask("quiet 1")
+    rev = lambda: b.api("GET", "devices")["rev"]
+    w = Waiter(b)
+    plain = set(b.api("GET", f"devices?since={rev()}"))
+    # Two wait, and everybody else is served as before. A third is told that there is no room.
+    memory = lambda: b.api("GET", "bridge")["heap_free"]
+    free = min(memory() for _ in range(5))
+    two = [Waiter(b).ask(rev(), 20) for _ in range(2)]
+    time.sleep(0.3)
+    held = free - max(memory() for _ in range(5))
+    print(f"  two that wait take {held} bytes")
+    check(held < 12000, "they take little memory", held)
+    at = time.monotonic()
+    for _ in range(20):
+        b.api("GET", "info")
+    check(time.monotonic() - at < 4, "the page is served meanwhile", time.monotonic() - at)
+    r = w.ask(rev(), 20).told()
+    check(w.took < 1 and r["waited"] is False and not r["all"] and set(r) - {"waited"} == plain, "a third gets its answer at once", w.took, r)
+    # Far more connections than there is room for, each of which stays open: one that wasn't used for long goes, never the
+    # new one nor those who wait, also while the server has other things to do between its own steps. The last twelve only:
+    # a hundred closed in the same moment are more than the emulated network card takes, again at each new try.
+    many, lost = [], 0
+    for i in range(120):
+        c = http.client.HTTPConnection("127.0.0.1", b.port, timeout=10)
+        many.append(c)
+        if len(many) > 12:
+            many.pop(0).close()
+        if i % 8 == 4:
+            b.ask("flip 1a06")
+        try:
+            c.request("GET", "/api/reach", headers={"Host": GUEST})
+            lost += c.getresponse().status != 200
+        except OSError:
+            lost += 1
+        if i % 8 == 4:
+            got = [x.told() for x in two]
+            check(all([d["ieee"] for d in r["devices"]] == [ieee(0x1A06)] for r in got) and all(x.c.sock is x.sock for x in two), "those who wait keep their connection", got)
+            for x, r in zip(two, got):
+                x.ask(r["rev"], 20)
+    check(not lost, "every new connection gets its answer", lost)
+    for c in many + two:
+        c.close()
+    # Whoever went away without a word makes room for the next.
+    for _ in range(3):
+        two = [Waiter(b).ask(rev(), 25) for _ in range(2)]
+        time.sleep(0.2)
+        for x in two:
+            x.close()
+        time.sleep(1.5)
+    w = Waiter(b)
+    r = w.ask(rev(), 2).told()
+    check("waited" not in r and 1.9 < w.took < 3.5, "places are free again", w.took, r)
+    # Not for somebody who couldn't ask any more.
+    now = rev()
+    w.ask(now, 25)
+    time.sleep(0.2)
+    b.api("POST", "admin/password", {"password": "made-up p&w"})
+    b.ask("flip 1a06")
+    r = w.told()
+    check(w.status == 401 and r == {"error": "login_required"}, "a password was set meanwhile", w.status, r)
+    r = w.ask(now, 25).told()
+    check(r["devices"] and w.c.sock is w.sock, "with it, news again", r)
+    b.api("DELETE", "admin/password", {"password": "made-up p&w"})
+    b.cookie = None
+    # Over and over, for hours: nothing is left behind.
+    time.sleep(1)
+    r = w.ask(rev(), 1).told()
+    free = min(memory() for _ in range(5))
+    for i in range(60):
+        b.ask("press 2b01 1 single" if i % 2 else "flip 1a06")
+        r = w.ask(r["rev"], 20).told()
+        check(w.took < 1 and "waited" not in r and r["devices"] + r["presses"], "one of sixty", w.took, r)
+    time.sleep(1.5)
+    left = free - max(memory() for _ in range(5))
+    check(left < 1500, "no memory is lost", left)
+
+    # Never longer than 25 seconds. That a device was heard, and said nothing new, wakes nobody.
+    heard, was = [], rev()
+    if ble:
+        b.advertise("A4C138005A01", "D2FC40000102C40903BF13")
+        soon("a sensor is heard", lambda: b.api("GET", "bluetooth")["heard"])
+        b.api("POST", "bluetooth/keep", {"id": "0000A4C138005A01"})
+        time.sleep(9)       # half a minute after it was told, it is again
+        was = rev()
+    w.ask(was, 999)
+    while time.monotonic() < w.at + 24:
+        if ble:
+            b.advertise("A4C138005A01", "D2FC4000%02X02C40903BF13" % (2 + len(heard)))
+        heard.append(b.api("GET", f"devices?since={was}"))
+        time.sleep(2)
+    r = w.told()
+    check(24.5 < w.took < 27 and "waited" not in r, "not longer than 25 seconds", w.took)
+    if ble:
+        check(any(d["ieee"] == "0000A4C138005A01" for x in heard for d in x["devices"]), "though a sensor was heard", [len(x["devices"]) for x in heard])
+        check(any(d["ieee"] == "0000A4C138005A01" for d in r["devices"]), "which is told then", r["devices"])
+    w.close()
+    # The bridge starts anew while two wait. What they knew counts for nothing after that.
+    was = rev()
+    two = [Waiter(b).ask(was, 25) for _ in range(2)]
+    time.sleep(0.3)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    for x in two:
+        x.close()
+    w = Waiter(b)
+    r = w.ask(was, 25).told()
+    check(w.took < 1 and r["all"] and "waited" not in r and len(r["devices"]) == 16 + ble, "all of them after a restart", w.took, r["all"], len(r["devices"]))
+    w.close()
+    b.restarted(lambda: b.api("PUT", "zigbee", {"on": False}))
+    kept(b, "with Zigbee off")
+
+
 def usage(b):
     """Usage statistics: nothing before somebody chose to share, then what the
     page shows, through the relay as it is, and nothing after."""
@@ -3110,7 +3345,7 @@ def talk(b):
 # Each on a bridge of its own, side by side; but not "scripts" beside "wifi",
 # since Yeelight lamps have ports of their own.
 PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
-         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128)}
+         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156)}
 
 
 def run(name):
@@ -3127,10 +3362,11 @@ def run(name):
             log = b.console()
             crash = re.search(r"assert failed|Guru Meditation|Stack canary|Out of memory|Backtrace", log)
             check(not crash, "no crash", crash and log[max(0, crash.start() - 1500):crash.start() + 1500])
-            # Writing the devices took 4 seconds once. Forming a network may wait for the radio, and taking over ends in a restart.
+            # Writing the devices took 4 seconds once. Forming a network may wait for the radio, so does whatever is asked of one
+            # that is gone, and taking over ends in a restart.
             # What says so may come before or after it: another task writes that line.
             stood = [x for x in re.findall(r"(.*\n.*Nothing went on for (\d+) ms.*\n(?!(?:.*\n){0,3}?.*(?: move: |Forming a new|Zigbee: (?:forming|online|no_network|leaving))).*)", log)
-                     if int(x[1]) >= 3000 and " move: This bridge takes the place of" not in x[0].split("\n")[0]]
+                     if int(x[1]) >= 3000 and " move: This bridge takes the place of" not in x[0].split("\n")[0] and "Link lost: no answer" not in x[0]]
             check(not stood, "it goes on while files are written", stood)
             held = sorted(set(re.findall(r"(\S+) was opened with the lock held", log)))
             check(not held, "nobody waits for a file with the bridge's lock", held)

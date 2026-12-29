@@ -40,7 +40,21 @@ const char *nb_bridge_zigbee_set(const cJSON *body, bool *restart);
 // {"do":"leave"}.
 const char *nb_bridge_repeater(const cJSON *body);
 // What changed after revision `since`; everything when that is 0.
-void nb_bridge_devices(uint32_t since, nb_sink_t out, void *ctx);
+typedef enum {
+    NB_LOOKS,       // for a page that is open: Yeelight lamps are asked more often
+    NB_WAITED,      // for somebody who waits for news, day and night
+    NB_NOT_WAITED,  // who would have waited, but there was no room; the answer says so
+} nb_bridge_asked_t;
+void nb_bridge_devices(uint32_t since, nb_bridge_asked_t how, nb_sink_t out, void *ctx);
+// How far the list of devices has got, for those who wait: its revisions of
+// now, below which everything is sent (`full`), of the last thing worth waking
+// somebody for (`news`: not that a device was merely heard) and of the last press.
+typedef struct {
+    uint32_t rev, full, news, press;
+} nb_bridge_news_t;
+// f is called at the end of each turn of the bridge's task, some 50 times a
+// second and without the lock. It must not wait for anything.
+void nb_bridge_on_turn(void (*f)(const nb_bridge_news_t *news));
 // live: of a scan that runs, what it has found so far.
 void nb_bridge_map(nb_sink_t out, void *ctx, bool live);
 const char *nb_bridge_map_scan(void);

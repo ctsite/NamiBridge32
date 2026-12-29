@@ -286,7 +286,7 @@ static void answered(one_t *l)
     d->heard_ms = bridge_ms();
     d->seen = t ? t : d->seen;
     if (tell) {
-        bridge_shown(d);
+        bridge_heard(d);
     }
 }
 

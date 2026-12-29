@@ -78,16 +78,16 @@ static bool sink(void *arg, const char *text, size_t len)
     return true;
 }
 
-static void chunked(web_ctx_t *ctx)
+static void chunked(httpd_req_t *req)
 {
     s_out.len = 0;
-    httpd_resp_set_type(ctx->req, "application/json");
-    httpd_resp_set_hdr(ctx->req, "Cache-Control", "no-store");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
 }
 
-static esp_err_t chunked_end(web_ctx_t *ctx)
+static esp_err_t chunked_end(httpd_req_t *req)
 {
-    return flush(ctx->req) ? httpd_resp_send_chunk(ctx->req, NULL, 0) : ESP_FAIL;
+    return flush(req) ? httpd_resp_send_chunk(req, NULL, 0) : ESP_FAIL;
 }
 
 static cJSON *body_json(web_ctx_t *ctx, size_t max)
@@ -103,24 +103,37 @@ static cJSON *body_json(web_ctx_t *ctx, size_t max)
     return o;
 }
 
+esp_err_t web_devices(httpd_req_t *req, uint32_t since, nb_bridge_asked_t how)
+{
+    chunked(req);
+    nb_bridge_devices(since, how, sink, req);
+    return chunked_end(req);
+}
+
 static esp_err_t devices(web_ctx_t *ctx)
 {
-    char query[40] = "", since[16] = "0";
+    char query[64] = "", text[16] = "0", wait[16] = "0";
     if (httpd_req_get_url_query_str(ctx->req, query, sizeof(query)) == ESP_OK) {
-        httpd_query_key_value(query, "since", since, sizeof(since));
+        httpd_query_key_value(query, "since", text, sizeof(text));
+        httpd_query_key_value(query, "wait", wait, sizeof(wait));
     }
-    chunked(ctx);
-    nb_bridge_devices((uint32_t)strtoul(since, NULL, 10), sink, ctx->req);
-    return chunked_end(ctx);
+    const uint32_t since = (uint32_t)strtoul(text, NULL, 10), seconds = (uint32_t)strtoul(wait, NULL, 10);
+    if (!seconds) {
+        return web_devices(ctx->req, since, NB_LOOKS);
+    }
+    if (!since) {
+        return web_devices(ctx->req, 0, NB_WAITED); // everything, and at once
+    }
+    return web_wait(ctx->req, since, seconds) ? ESP_OK : web_devices(ctx->req, since, NB_NOT_WAITED);
 }
 
 static esp_err_t map(web_ctx_t *ctx)
 {
     char query[16] = "";
     httpd_req_get_url_query_str(ctx->req, query, sizeof(query));
-    chunked(ctx);
+    chunked(ctx->req);
     nb_bridge_map(sink, ctx->req, !strcmp(query, "live=1"));
-    return chunked_end(ctx);
+    return chunked_end(ctx->req);
 }
 
 static esp_err_t permit(web_ctx_t *ctx)
