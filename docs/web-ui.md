@@ -25,7 +25,7 @@ It is on *Devices* alone, since the icon keeps the address the page is open at. 
 
 The sheet promises no more than that: Android opens a page as an app only when it comes over `https`, for which a bridge at home has no certificate.
 
-**The address.** Opened at the bridge's IP address, the sheet says that the icon keeps it and would have to be added again if the router gave the bridge another one, and offers the `.local` name instead. Only when that is tapped does the page look whether the phone finds the name. If so, it goes there (`#devices/homescreen`), where the password is asked for once more and the steps open again; if not, the sheet says so and the steps hold for the address that is open.
+**The address.** Opened at the bridge's IP address, the sheet says that the icon keeps it and would have to be added again if the router gave the bridge another one, and offers the `.local` name instead. Only when that is tapped does the page look whether the phone finds the name, for up to 9 seconds: a Mac takes 5 for one that has no IPv6. If so, it goes there (`#devices/homescreen`), where the password is asked for once more and the steps open again; if not, the sheet says so and the steps hold for the address that is open.
 
 Gone through on a simulated iPhone with iOS 27.3, to the page opened from the home screen. Real phones, older versions and Android weren't tried with this page.
 

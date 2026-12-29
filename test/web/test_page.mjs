@@ -806,8 +806,8 @@ const signIn = async (p, m, lang, phone) => {
   await act('kyGo');
   await p.until(`!!document.querySelector('.qr img')`);
   if (phone) {      // a device without the internet
-    await p.run(`document.querySelector('.qr img').src='data:image/png,no'`);
-    await p.until(`!document.querySelector('.qr')&&!!document.querySelector('.main a.b.mt')`, lang + ': no code to see, but the link');
+    // Once more where the page was drawn anew before the browser had found out.
+    await p.until(`(i=>{if(i&&!i.src.endsWith(',no'))i.src='data:image/png,no';return !document.querySelector('.qr')&&!!document.querySelector('.main a.b.mt')})(document.querySelector('.qr img'))`, lang + ': no code to see, but the link');
   }
   await m.poke({scan: true});
   await p.until(`!!document.querySelector('.hero.ripple.on')&&!!document.querySelector('.prog')`, lang + ': it fetches');
@@ -3823,7 +3823,7 @@ const FLOWS = {
     };
     const mark = () => p.run(`!!document.getElementById('hsbtn')`), sheet = () => p.run(`document.querySelector('.sheet')?.innerText||''`);
     const read = () => p.run(`[...document.querySelectorAll('.sheet ol.steps li')].map(l=>l.lastChild.textContent)`);
-    const drawn = () => p.run(`[...document.querySelectorAll('.sheet .gl')].every(g=>g.querySelector('svg')?.innerHTML&&g.getBoundingClientRect().height===20)`);
+    const drawn = () => p.run(`[...document.querySelectorAll('.sheet .gl')].every(g=>g.querySelector('svg')?.innerHTML&&g.offsetHeight===20)`);
     for (const [what, ua, touch, lead, ...want] of [
       ['an iPhone', IPHONE, 5, IOS, 'Tap the menu', 'Scroll down', 'Tap Add.'],
       ['an iPhone with version 26', IPHONE.replace('27.3', '26.1'), 5, IOS, 'Tap the menu', 'Scroll down', 'Tap Add.'],
@@ -3865,10 +3865,13 @@ const FLOWS = {
     await p.tap('Use namibridge32-7f3a.local');
     await p.until(`document.querySelector('.sheet').innerText.includes('can’t find namibridge32-7f3a.local')`, 'says that the name isn\'t found');
     ok(await p.run(`!document.getElementById('hsuse').disabled&&location.href.startsWith(${JSON.stringify(m.base)})`), 'and stays, for another try');
-    // Found: it goes there, and on with the steps. The other address is the same bridge.
-    there = async (url, r) => { const a = await fetch(m.base + url.slice(HOST.length), {method: r.method, headers: {'X-Nami': '1', 'Content-Type': 'application/json'}, body: r.postData}); return {status: a.status, type: a.headers.get('content-type'), body: Buffer.from(await a.arrayBuffer())}; };
+    // Found: it goes there, and on with the steps. The other address is the
+    // same bridge. A Mac takes 5 seconds to find a name that has no IPv6.
+    const from = Date.now();
+    there = async (url, r) => { if (url.endsWith('/reach')) await sleep(5000); const a = await fetch(m.base + url.slice(HOST.length), {method: r.method, headers: {'X-Nami': '1', 'Content-Type': 'application/json'}, body: r.postData}); return {status: a.status, type: a.headers.get('content-type'), body: Buffer.from(await a.arrayBuffer())}; };
     await p.tap('Use namibridge32-7f3a.local');
-    await p.until(`location.hostname==='namibridge32-7f3a.local'&&!!document.querySelector('.sheet ol.steps')`, 'the steps at the other address');
+    await p.until(`location.hostname==='namibridge32-7f3a.local'&&!!document.querySelector('.sheet ol.steps')`, 'the steps at the other address', 12000);
+    ok(Date.now() - from > 5000, 'also after a slow answer');
     ok(await p.run(`location.hash==='#devices'&&!document.getElementById('hsuse')`), 'there with the address of the list, and nothing left to change');
     await p.tap('Close');
     await p.until(`!document.querySelector('.sheet')&&!!document.getElementById('hsbtn')`, 'closed again');
