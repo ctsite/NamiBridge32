@@ -96,9 +96,9 @@ typedef struct {
 static struct {
     nb_rules_host_t h;
     cJSON *doc;
-    rule_t rule[RULES_MAX];
+    rule_t *rule;               // as many as doc has; NULL: none
     int n_rules;
-    link_t link[LINKS_MAX];
+    link_t *link;
     int n_links;
     run_t run[RUNS_MAX];
     int depth;
@@ -1170,23 +1170,38 @@ const cJSON *nb_rules_doc(void)
     return s.doc;
 }
 
+// With the document: in the PSRAM, where there is one.
+static void *zeros(int n, size_t size)
+{
+    void *p = n ? cJSON_malloc((size_t)n * size) : NULL;
+    return p ? memset(p, 0, (size_t)n * size) : NULL;
+}
+
 const char *nb_rules_set(cJSON *doc, char *where, size_t where_len)
 {
     const char *why = check(doc, where, where_len);
     if (why) {
         return why;
     }
-    // What a rule did so far stays with it when others are edited.
-    rule_t *old = calloc(RULES_MAX, sizeof(rule_t));
-    const int n_old = old ? s.n_rules : 0;
-    if (old) {
-        memcpy(old, s.rule, sizeof(s.rule));
+    // As many as there are, since a board without PSRAM has little to spare for
+    // those that might come. Until both have their memory nothing changes.
+    const int n_rules = cJSON_GetArraySize(get(doc, "rules")), n_links = cJSON_GetArraySize(get(doc, "links"));
+    rule_t *rule = zeros(n_rules, sizeof(rule_t));
+    link_t *link = zeros(n_links, sizeof(link_t));
+    if ((n_rules && !rule) || (n_links && !link)) {
+        cJSON_free(rule);
+        cJSON_free(link);
+        return "memory";
     }
+    // What a rule did so far stays with it when others are edited.
+    rule_t *old = s.rule;
+    const int n_old = s.n_rules;
     cJSON *old_doc = s.doc;
+    cJSON_free(s.link);
     s.doc = doc;
-    memset(s.run, 0, sizeof(s.run));
-    memset(s.rule, 0, sizeof(s.rule));
-    memset(s.link, 0, sizeof(s.link));
+    s.rule = rule;
+    s.link = link;
+    memset(s.run, 0, sizeof(s.run)); // they point to the old ones
     memset(s.echo, 0, sizeof(s.echo));
     s.n_rules = s.n_links = 0;
     const cJSON *j, *o;
@@ -1227,7 +1242,7 @@ const char *nb_rules_set(cJSON *doc, char *where, size_t where_len)
             m->want = d == 0 || d == 1 ? (int8_t)d : -1;
         }
     }
-    free(old);
+    cJSON_free(old);
     cJSON_Delete(old_doc);
     return NULL;
 }
@@ -1266,5 +1281,7 @@ void nb_rules_start(const nb_rules_host_t *host)
 void nb_rules_stop(void)
 {
     cJSON_Delete(s.doc);
+    cJSON_free(s.rule);
+    cJSON_free(s.link);
     memset(&s, 0, sizeof(s));
 }

@@ -42,8 +42,8 @@ void nb_rules_stop(void);
 
 // Takes over a new document, which is its own from then on: that of a large
 // home takes some 60 KB, and a copy as much again. NULL, or why it can't be
-// used, a stable code, with *where as "rules/2/do/0"; the old one stays in use
-// then, and doc the caller's. Members it doesn't know are kept.
+// used, a stable code, with *where as "rules/2/do/0", or "memory"; the old one
+// stays in use then, and doc the caller's. Members it doesn't know are kept.
 const char *nb_rules_set(cJSON *doc, char *where, size_t where_len);
 const cJSON *nb_rules_doc(void);
 // For the page: {"<id>":{"count":3,"last":1800000000,"loop":true}}, and for a

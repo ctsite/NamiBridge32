@@ -20,7 +20,7 @@ Any of `when` sets it off, or with `"all": true` all of them in one message, all
 
 `GET` adds `"rev"`, which says which triggers these are. Sent back with a changed document it guards against another phone that stored something meanwhile: the answer is `changed`, nothing is stored, and the change is made again to the newest document. Without `rev` the document is taken as it is. It isn't part of what is stored, and a restart gives another one.
 
-A document takes six times its text in memory. Where it couldn't be stored a second time, `PUT` refuses it with `memory` and the old one stays, so that nobody ends up with triggers they can't change: with the Bridge Pro's PSRAM that never happens, without it from some 9 KB on, about 35 triggers. `GET` answers 500 `memory` when there is no room for the text.
+A document takes six times its text in memory. Where it couldn't be stored a second time, `PUT` refuses it with `memory` and the old one stays, so that nobody ends up with triggers they can't change: with the Bridge Pro's PSRAM that never happens, without it that depends on what else is there. With 16 devices and MQTT on, 29 triggers of one press and two actions fit in the emulator, 7 KB of text. What the bridge keeps beside the document, such as how often each one ran, takes 152 bytes for a trigger and 172 for a link, only for those there are. `GET` answers 500 `memory` when there is no room for the text.
 
 ## When
 

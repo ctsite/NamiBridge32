@@ -852,8 +852,115 @@ static void anything(void)
     CHECK(taken > 200); // it isn't all refused, or nothing was tried
 }
 
+// Memory that runs out at one piece after the other.
+static int pieces, left = -1;
+static void *some(size_t size)
+{
+    if (!left) {
+        return NULL;
+    }
+    left -= left > 0;
+    void *p = malloc(size);
+    pieces += p != NULL;
+    return p;
+}
+static void gone(void *p)
+{
+    pieces -= p != NULL;
+    free(p);
+}
+
+#define PRESSED(id, to) "{\"id\":\"" id "\",\"when\":[{\"t\":\"press\",\"dev\":\"" KNOB "\"}],\"do\":[{\"a\":\"mqtt\",\"topic\":\"" to "\"}]}"
+#define TIED(id, a, b) "{\"id\":\"" id "\",\"members\":[{\"dev\":\"" a "\",\"ep\":1},{\"dev\":\"" b "\",\"ep\":1}]}"
+
+// A document there is no room for leaves the one before at work, whole and with
+// what its rules did, and nothing behind.
+static void no_memory(void)
+{
+    static const char BEFORE[] = "{\"rules\":[" PRESSED("a", "one") "],\"links\":[" TIED("l", SW_A, SW_B) "]}";
+    static const char AFTER[] = "{\"rules\":[" PRESSED("b", "two") "," PRESSED("a", "three") "],\"links\":[" TIED("m", SW_B, SW_C) "," TIED("n", SW_A, LAMP) "]}";
+    char where[40];
+    nb_rules_stop();
+    cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = some, .free_fn = gone});
+    pieces = 0;
+    begin(BEFORE);
+    says(KNOB, 1, "{\"Click\":\"single\"}", false);
+    DID("mqtt one=");
+    for (int n = 0; n < 2; n++) {
+        const int before = pieces;
+        cJSON *doc = cJSON_Parse(AFTER);
+        left = n; // none for the triggers, then none for the links
+        CHECK_STR(nb_rules_set(doc, where, sizeof(where)), "memory");
+        left = -1;
+        CHECK_STR(where, "");
+        cJSON_Delete(doc);
+        CHECK(pieces == before);
+        says(KNOB, 1, "{\"Click\":\"single\"}", false);
+        DID("mqtt one=");
+        says(SW_A, 1, n ? "{\"Power\":0}" : "{\"Power\":1}", false);
+        DID(n ? "0B/1 Power 0" : "0B/1 Power 1");
+        says(SW_B, 1, n ? "{\"Power\":0}" : "{\"Power\":1}", false);
+        DID("");
+    }
+    cJSON *doc = cJSON_Parse(AFTER);
+    left = 2;
+    CHECK(!nb_rules_set(doc, where, sizeof(where)));
+    left = -1;
+    cJSON *is = nb_rules_status(); // the one that stayed goes on counting
+    CHECK(cJSON_GetObjectItem(cJSON_GetObjectItem(is, "a"), "count")->valueint == 3 && !cJSON_GetObjectItem(is, "b"));
+    cJSON_Delete(is);
+    says(KNOB, 1, "{\"Click\":\"single\"}", false);
+    DID("mqtt two= | mqtt three=");
+    nb_rules_stop();
+    cJSON_Delete(known);
+    known = NULL;
+    CHECK(pieces == 0);
+    cJSON_InitHooks(NULL);
+}
+
+// All that fit, all at work, and then fewer.
+static void full(void)
+{
+    enum { ROOM = 1 << 16 };
+    char *doc = malloc(ROOM), topic[16], where[40];
+    for (int n = 64; n >= 0; n -= 32) {
+        size_t at = (size_t)snprintf(doc, ROOM, "{\"rules\":[");
+        for (int i = 0; i < n; i++) {
+            at += (size_t)snprintf(doc + at, ROOM - at, "%s{\"id\":\"r%d\",\"when\":[{\"t\":\"event\",\"name\":\"e%d\"}],\"do\":[{\"a\":\"mqtt\",\"topic\":\"t%d\"}]}", i ? "," : "", i, i, i);
+        }
+        at += (size_t)snprintf(doc + at, ROOM - at, "],\"links\":[");
+        for (int i = 0; i < n / 2; i++) {
+            at += (size_t)snprintf(doc + at, ROOM - at, "%s{\"id\":\"l%d\",\"members\":[{\"dev\":\"00124B00000001%02X\",\"ep\":1},{\"dev\":\"00124B00000002%02X\",\"ep\":1}]}", i ? "," : "", i, i, i);
+        }
+        snprintf(doc + at, ROOM - at, "]}");
+        begin(doc);
+        for (int i = 0; i < 64; i++) {
+            snprintf(topic, sizeof(topic), "e%d", i);
+            did[0] = 0;
+            nb_rules_event(topic, "");
+            snprintf(topic, sizeof(topic), "mqtt t%d=", i);
+            CHECK_STR(did, i < n ? topic : "");
+            snprintf(topic, sizeof(topic), "r%d", i);
+            CHECK(nb_rules_run(topic) == (i < n));
+        }
+        did[0] = 0;
+        says("00124B000000011F", 1, "{\"Power\":1}", false);
+        CHECK_STR(did, n == 64 ? "1F/1 Power 1" : "");
+        did[0] = 0;
+    }
+    cJSON *more = cJSON_Parse("{\"rules\":[]}");
+    for (int i = 0; i < 65; i++) {
+        cJSON_AddItemToArray(cJSON_GetObjectItem(more, "rules"), cJSON_Parse(PRESSED("x", "y")));
+    }
+    CHECK_STR(nb_rules_set(more, where, sizeof(where)), "too_many");
+    cJSON_Delete(more);
+    free(doc);
+}
+
 int main(void)
 {
+    no_memory();
+    full();
     anything();
     two_way();
     storm(300, 240);
