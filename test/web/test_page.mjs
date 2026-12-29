@@ -3877,7 +3877,8 @@ const FLOWS = {
     await p.until(`!document.querySelector('.sheet')&&!!document.getElementById('hsbtn')`, 'closed again');
     // Where the steps can't be shown, that address is the list's.
     await as(MAC, 0, {hash: '#devices/homescreen'});
-    ok(await p.run(`location.hash==='#devices'&&!document.querySelector('.sheet')&&document.body.innerText.includes('Bathroom switch')`), 'on a computer the list');
+    await p.until(`document.body.innerText.includes('Bathroom switch')`, 'on a computer the list');
+    ok(await p.run(`location.hash==='#devices'&&!document.querySelector('.sheet')`), 'on a computer the list alone');
     for (const lang of ['en', 'zh-Hant']) for (const [n, ua] of [['iphone', IPHONE], ['ipad', MAC], ['chrome', DROID], ['firefox', DROID.replace('Chrome/', 'EdgA/1 Chrome/')]]) for (const width of [390, 320]) {
       await as(ua, 5, {lang, width});
       if (SHOTS && n === 'iphone') await p.shot(join(SHOTS, `${lang}-${width}-hs-list.png`));
