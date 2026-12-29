@@ -33,7 +33,7 @@ A document takes six times its text in memory. Where it couldn't be stored a sec
 | `event` | `name` | from the `event` action or `cmnd/<topic>/Event <name>=<value>` |
 | `start` | | the Zigbee network came up after the bridge started |
 
-**All of one message** (`"all": true` on the rule, feature `messages`, not on the ZB-GW03): two or more `press` or `value` triggers of the same device that one message has to match together, like a list of patterns in Tasmota's `add_rule()`: *somebody is there and it is dark*. It needs values in that message, not values known from before; those belong in `if`. What a device sends within 350 ms is one message (`docs/mqtt.md`). It runs with every message that matches. The error is `same_device` when they aren't all of one device.
+**All of one message** (`"all": true` on the rule, feature `messages`, on the ZB-GW03 since 0.13.0): two or more `press` or `value` triggers of the same device that one message has to match together, like a list of patterns in Tasmota's `add_rule()`: *somebody is there and it is dark*. It needs values in that message, not values known from before; those belong in `if`. What a device sends within 350 ms is one message (`docs/mqtt.md`). It runs with every message that matches. The error is `same_device` when they aren't all of one device.
 
 Times are of the bridge's time zone, and daylight saving is kept by itself. In the night it begins an hour is left out, and a trigger for a time in that hour (02:30 in most of Europe) doesn't run; in the night it ends that hour comes twice, and so does the trigger. Sunrise and sunset aren't affected.
 

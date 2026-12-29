@@ -32,8 +32,8 @@
     "keys_h2": "Every key has a name and knows its lamp",
     "keys_p": "A wall switch with three keys is three lights, so it is shown as three. You run each one straight from the list.",
     "keys_list": [
-      ["Lamps behind a switch", "When a wall switch cuts the power, a smart lamp goes silent. NamiBridge32 knows which key feeds it, so it says *No power* instead of calling the lamp broken. Turn the lamp on, and the bridge turns on the key first. Not on the ZB-GW03."],
-      ["Groups", "Give them names, see who is in them, and run several lamps with one message. Groups that were in the network before are found, except on the ZB-GW03."],
+      ["Lamps behind a switch", "When a wall switch cuts the power, a smart lamp goes silent. NamiBridge32 knows which key feeds it, so it says *No power* instead of calling the lamp broken. Turn the lamp on, and the bridge turns on the key first. On the ZB-GW03 from 0.13.0 on."],
+      ["Groups", "Give them names, see who is in them, and run several lamps with one message. Groups that were in the network before are found, by a ZB-GW03 from 0.13.0 on."],
       ["Two-way switches", "Link two keys, and each follows the other. They don’t set each other off in circles."]
     ],
     "keys_alt": "The device list: under the hall switch hang the lamps that its keys feed. The lit key and its lamps are yellow.",
@@ -235,8 +235,8 @@
     "keys_h2": "按鍵都有名字\n也認得自己的燈",
     "keys_p": "三個按鍵的牆面開關，管的是三盞燈，所以畫面上就是三個按鍵。每一個都能直接在清單上開關。",
     "keys_list": [
-      ["接在開關後面的燈", "牆上的開關一關，後面的智慧燈就斷電，問它也不會回答。NamiBridge32 知道哪個按鍵供電給哪盞燈，會寫「沒通電」，不會當成故障。你要開那盞燈時，它會先把按鍵打開。ZB-GW03 沒有這個功能。"],
-      ["群組", "可以取名字、看裡面有誰，一則訊息就同時控制好幾盞燈。網路裡原本就有的群組也找得出來（ZB-GW03 除外）。"],
+      ["接在開關後面的燈", "牆上的開關一關，後面的智慧燈就斷電，問它也不會回答。NamiBridge32 知道哪個按鍵供電給哪盞燈，會寫「沒通電」，不會當成故障。你要開那盞燈時，它會先把按鍵打開。ZB-GW03 從 0.13.0 起支援。"],
+      ["群組", "可以取名字、看裡面有誰，一則訊息就同時控制好幾盞燈。網路裡原本就有的群組也找得出來（ZB-GW03 從 0.13.0 起）。"],
       ["雙切開關", "把兩個按鍵設成連動，按哪一個，另一個都會跟上，也不會互相觸發個沒完。"]
     ],
     "keys_alt": "裝置清單：玄關開關底下掛著它的按鍵供電的燈，亮著的按鍵和燈是黃色。",

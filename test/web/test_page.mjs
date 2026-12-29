@@ -2789,12 +2789,16 @@ const FLOWS = {
       await m.api('PUT', '/api/lang', {lang});
       await p.open(m.base + '/?' + lang + '#devices');
       await p.until(`document.querySelectorAll('.r').length>5`);
-      for (const s of ['devices', 'groups', 'add', 'triggers', 'trigger/new', 'link/new', 'map', 'bridge', 'time', 'info', 'zigbee', 'drivers', 'mqtt', 'fw', 'around', 'keys', 'lamp', 'topics/' + DOOR, 'tuya/' + HALL, 'restarts']) {
+      for (const s of ['devices', 'groups', 'add', 'triggers', 'trigger/new', 'link/new', 'map', 'bridge', 'time', 'info', 'zigbee', 'drivers', 'mqtt', 'logs', 'logs/mqtt', 'fw', 'around', 'keys', 'lamp', 'device/' + LAMP, 'circuit/' + HALL + '-1', 'topics/' + DOOR, 'tuya/' + HALL, 'restarts']) {
         await p.run(`location.hash=${JSON.stringify('#' + s)}`);
         await sleep(300);
         const text = await p.run('document.body.innerText');
         ok(text.length > 40 && !/bluetooth|藍牙/i.test(text), lang + ' ' + s + ' speaks of Bluetooth', text);
         if (s === 'add') ok(/yeelight/i.test(text), lang + ': lamps on Wi-Fi can be added', text);
+        // All that has nothing to do with Bluetooth is there.
+        const has = {['device/' + LAMP]: ['Power from', '供電來源'], ['circuit/' + HALL + '-1']: ['Choose Lamps', '選擇燈'], ['topics/' + DOOR]: ['Also sent alone', '另外單獨送出'], restarts: ['Earlier Starts', '過去的啟動']}[s];
+        if (has) ok(text.includes(has[lang === 'en' ? 0 : 1]), lang + ' ' + s + ' is there', text);
+        if (s === 'logs/mqtt') ok(!await p.run(`!!document.querySelector('[data-a=mlTab]')`), lang + ': the log has no tab for the messages', text);
         if (s === 'add' && lang === 'en') ok(/five times/.test(text) && /another bridge/.test(text), lang + ': the other hints are there', text);
         if (s === 'bridge') {
           ok(await p.run(`document.querySelector('[data-a=zbSet]').getAttribute('aria-checked')`) === 'true' && !await p.run(`!!document.querySelector('[data-a=btSet]')`), lang + ': Zigbee has a switch, Bluetooth none');

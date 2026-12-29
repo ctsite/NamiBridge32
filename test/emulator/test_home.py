@@ -3085,7 +3085,10 @@ def talk(b):
     for part in (names, asked, commands):
         part(b)
     mqtt(b, m)
-    noted(b, m)
+    if "mqtt_log" in b.api("GET", "info")["features"]:
+        noted(b, m)
+    else:       # as on a ZB-GW03
+        check("mqtt" not in b.api("GET", "logs"), "the page isn't told of a log of the messages")
     at_once(b, m)
     in_two_parts(b, m)
     new_settings(b, m)

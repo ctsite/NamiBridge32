@@ -59,7 +59,7 @@ The table of `zb_sensor.be`, a Berry script for Tasmota, is built in. These are 
 
 ### For each device
 
-On the Bridge Pro (feature `topics`) each device says for itself what is also sent alone, under what name, and what the server keeps. It is set on the device's page under *MQTT*, or with `PATCH /api/devices/<ieee>`:
+Each device says for itself (feature `topics`, on the ZB-GW03 since 0.13.0) what is also sent alone, under what name, and what the server keeps. It is set on the device's page under *MQTT*, or with `PATCH /api/devices/<ieee>`:
 
 ```json
 {"mqtt": {"retain": true,
@@ -96,7 +96,7 @@ What a broker is too slow to take waits in 16 KB. Beyond that, or when memory ru
 
 ## Reading along
 
-With MQTT on, the page has a second tab under *Logs* with the messages that came and went, on the Bridge Pro (`nb_mqtt_log.c`). It holds the latest 64 KB, some 250 messages of a home, in memory only: a restart or switching MQTT off clears them. A message that was dropped because the broker is too slow isn't among them, since it never went. What the bridge logs there is what it hands to the MQTT client; without a connection nothing is sent, so nothing appears.
+With MQTT on, the page has a second tab under *Logs* with the messages that came and went (`nb_mqtt_log.c`; not on the ZB-GW03, where it would take memory that its triggers need more). It holds the latest 64 KB, some 250 messages of a home, in memory only: a restart or switching MQTT off clears them. A message that was dropped because the broker is too slow isn't among them, since it never went. What the bridge logs there is what it hands to the MQTT client; without a connection nothing is sent, so nothing appears.
 
 ## Home Assistant
 
@@ -132,7 +132,7 @@ It was tested against Home Assistant's documented rules for these messages (`tes
 - Bluetooth lamps are among them: `{"BLEReceived":{"Dining lamp":{"Device":…,"Name":"Dining lamp","Power":1,"Dimmer":254,"CT":217,"Endpoint":1}}}`, told after each command, whatever a followed app or remote does, and when somebody reads any of its attributes (since 0.9.5): the last that is known, since such a lamp never answers. `ZbSend`, `ZbSwitch`, `ZbName` and `ZbStatus` take their names, and those of sensors, as they take a Zigbee device's; `ZbStatus1` without a name lists Zigbee devices only.
 - Yeelight lamps that were added as devices (since 0.8.0, on the ZB-GW03 since 0.12.0) are told like Zigbee lamps, as `{"ZbReceived":{"Desk lamp":{"Device":"00001A2B3C4D","Name":"Desk lamp","Power":1,"Dimmer":203,"CT":200,"Endpoint":1}}}`, always with all three, after each command and when somebody turned the lamp itself, which the bridge finds out within half a minute. A `Read` of any of its attributes asks the lamp at once; without power it says nothing. Until 0.9.5 the key was `YeelightReceived` and nothing could be read.
 - `TS0601` devices of makers the bridge knows (since 0.8.0, on the ZB-GW03 since 0.12.0) have names for their data points where Tasmota has `EF00/0101`, and an endpoint for each key ([drivers.md](drivers.md)). A `.zb` file brings the old names back. None of the old bridge's devices is changed by it but the blind, which keeps its names and gets `CurrentPositionLiftPercentage` beside them.
-- Lamps that were set to hang on a key of a wall switch (Bridge Pro, since 0.9.0, Bluetooth lamps since 0.9.2, [circuits.md](circuits.md)) are told with `"Power":0` when that key goes off, and a command that switches one on goes to the key first. Brightness and white of all of them also go by the key's name, in both directions: `ZbSend` with `Dimmer` or `CT` to the key, and `{"ZbReceived":{"Porch light":{…,"Dimmer":140,"Endpoint":2,…}}}` from it. Without such a setting nothing differs.
+- Lamps that were set to hang on a key of a wall switch (since 0.9.0, on the ZB-GW03 since 0.13.0, Bluetooth lamps since 0.9.2, [circuits.md](circuits.md)) are told with `"Power":0` when that key goes off, and a command that switches one on goes to the key first. Brightness and white of all of them also go by the key's name, in both directions: `ZbSend` with `Dimmer` or `CT` to the key, and `{"ZbReceived":{"Porch light":{…,"Dimmer":140,"Endpoint":2,…}}}` from it. Without such a setting nothing differs.
 - `ZbGroupSwitch` and `ZbBindTwoWaySwitch`, the console commands of two Berry scripts for Tasmota, don't exist. Triggers and links on the page took their place (`docs/triggers.md`).
 - The devices are announced to Home Assistant ([above](#home-assistant)) where that is switched on, on topics of its own. Tasmota announces nothing for Zigbee devices.
 - `SeaPressure` and the `RGB` computed from lamp colours are left out.

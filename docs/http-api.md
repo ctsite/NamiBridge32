@@ -130,7 +130,7 @@ A lamp is then in `GET devices` with `"ble": true`, `0002` before its id, and `l
 `{"groups":[{"id":100,"name":"Upstairs","members":[{"dev":"<ieee>","ep":1}]}],"rev":7}`, all of them at once. `id` is the group's number on the air, 1 to 65527, and stays the same: a changed one is another group. `name` may be missing. `PUT` tells the devices that join and leave.
 
 - **`rev`** goes back with the changed list. When it isn't the current one any more the answer is `changed` (409): get the list and make the change again. Without `rev` the list is taken as it is.
-- **Groups from before** (feature `groups_found`, not on the ZB-GW03): 20 seconds after the network is up the bridge asks every key of every device that listens which groups it is in, one every two seconds, and lists what it hears, without a `name` when it knew nothing of the group. Such an answer only ever adds. Who doesn't answer is asked again later, and battery devices are never asked.
+- **Groups from before** (feature `groups_found`, on the ZB-GW03 since 0.13.0): 20 seconds after the network is up the bridge asks every key of every device that listens which groups it is in, one every two seconds, and lists what it hears, without a `name` when it knew nothing of the group. Such an answer only ever adds. Who doesn't answer is asked again later, and battery devices are never asked.
 - **While Zigbee is off or strengthens another network** names can be changed, and groups without members added and removed. What would need a device answers `zigbee_off` or `repeater`.
 - `group` (a number there can't be), `twice`, `name`, `device`, `too_many` (32 groups, 24 KB), `storage`, `memory`.
 

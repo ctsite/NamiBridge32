@@ -4,7 +4,7 @@ Zigbee lamps often hang on a circuit that a wall switch cuts off. While it is of
 
 - Somebody sets it on the page; the bridge guesses nothing. A key may feed several lamps, Zigbee's and Bluetooth's, and ordinary bulbs beside them.
 - Only what is set changes: without a circuit every message, state and answer is as before.
-- `USE_CIRCUITS` (`CONFIG_NB_CIRCUITS`): the Bridge Pro and the emulator, never the ZB-GW03. `circuits` in `features`; the page's part is `web/src/circuits.js`, its strings `ci.`.
+- `USE_CIRCUITS` (`CONFIG_NB_CIRCUITS`): every board, the ZB-GW03 since 0.13.0. `circuits` in `features`; the page's part is `web/src/circuits.js`, its strings `ci.`.
 
 ## What is stored
 

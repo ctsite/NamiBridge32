@@ -66,19 +66,18 @@ menu "NamiBridge32 board"
         bool
         default y if (!NB_BOARD_ZBGW03 && BT_NIMBLE_ENABLED) || NB_BLUETOOTH_EMULATED
 
-    # What the first bridge's Berry scripts could do beyond the rest. The ZB-GW03
-    # gets no new features.
+    # What the first bridge's Berry scripts could do beyond the rest.
     config NB_DEVICE_TOPICS
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_TASMOTA_RULES
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_GROUPS_FOUND
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_BUILTIN_DRIVERS
         bool
@@ -98,12 +97,13 @@ menu "NamiBridge32 board"
 
     config NB_CIRCUITS
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
     config NB_RESTART_LOG
         bool
-        default y if !NB_BOARD_ZBGW03
+        default y
 
+    # 5 KB of memory, which the triggers of a ZB-GW03 need more.
     config NB_MQTT_LOG
         bool
         default y if !NB_BOARD_ZBGW03

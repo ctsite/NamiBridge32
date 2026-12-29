@@ -282,7 +282,7 @@ class Bridge:
             "product": "NamiBridge32", "version": self.version, "bridge_id": BRIDGE_ID, "hostname": self.hostname,
             "mode": self.mode, "admin": self.admin, "session": session, "via": via, "lang": self.lang,
             "features": [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp", "ha"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha"],
-                                     "zbgw03": ["ethernet", "repeater", "tasmota", "ezsp", "ha", "tuya", "tuya_devices", "yeelight"],
+                                     "zbgw03": [x for x in FULL if x not in ("bluetooth", "lamps", "around", "mqtt_log")] + ["ethernet", "repeater", "tasmota", "ezsp", "ha"],
                                      "cable": ["ethernet", "bluetooth", "lamps", "repeater", "tasmota", "ezsp"]}[self.sc["board"]]
                          + ["keys"] * (self.sc["keys"] == "on" and self.sc["board"] in WHOLE) + ["device_updates"] * (self.sc["updates"] == "on")
                          if self.sc["bluetooth"] == "yes" or x not in ("bluetooth", "lamps", "around")],
@@ -1314,7 +1314,7 @@ def main():
     server.home.lamps_answer = sc["lamp"] != "blocked"
     if sc["lamp"] in ("on", "gone"):
         server.home.lamp_on_lan("00021A2B3C4D5E6F", "Desk lamp", "desklamp", "192.168.1.31", failed=sc["lamp"] == "gone")
-    PAGE[:] = ([] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"]) + (["--without", "usage"] if sc["usage"] == "none" else [])
+    PAGE[:] = ([] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "mqttlog"] if sc["board"] == "zbgw03" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"]) + (["--without", "usage"] if sc["usage"] == "none" else [])
     server.rebuild_if_changed()
     threading.Thread(target=bridge.ticker, daemon=True).start()
     sys.stdout.reconfigure(line_buffering=True)

@@ -45,10 +45,11 @@
 //                         (nb_circuits.c)
 //   USE_RESTART_LOG       the last starts and why each happened (nb_restarts.c)
 //   USE_HA_DISCOVERY      Home Assistant finds the devices by itself, over MQTT
-//                         (zb_ha.c, nb_ha.c); not on the Bridge Pro, whose one
-//                         slot has no room for it
+//                         (zb_ha.c, nb_ha.c); off on the Bridge Pro until
+//                         somebody switches it on
 //   USE_MQTT_LOG          the messages MQTT brought and took, for the page
-//                         (nb_mqtt_log.c)
+//                         (nb_mqtt_log.c); not on the ZB-GW03, whose memory
+//                         the triggers need more
 //
 // Cable and Bluetooth follow from the libraries that boards/sdkconfig.<board>
 // links: one place switches the code and the library together. The page learns
