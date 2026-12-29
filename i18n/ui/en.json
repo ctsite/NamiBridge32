@@ -1661,5 +1661,20 @@
   "us.tip.at": "crash_at is where in the firmware it crashed. It reads the same on every bridge with this version.",
   "us.last": "Last sent",
   "us.notYet": "Not yet",
-  "us.idNone": "made when sharing is turned on"
+  "us.idNone": "made when sharing is turned on",
+  "hs.title": "Add to Home Screen",
+  "hs.lead": "Opens like an app: full screen, with no address to type.",
+  "hs.leadTab": "Puts an icon on your home screen that opens this page in the browser.",
+  "hs.ip": "The icon keeps the address you have open, {ip}. If the bridge gets another one, add it again.",
+  "hs.use": "Use {host}",
+  "hs.busy": "Checking…",
+  "hs.noHost": "This device can’t find {host}. Go on with the address you have open.",
+  "hs.menu": "Tap the menu {menu} by the address, then Share {share}. If you already see Share, tap that.",
+  "hs.share": "Tap Share {share} in the browser’s toolbar.",
+  "hs.add": "Scroll down, or tap View More, and tap Add to Home Screen {add}.",
+  "hs.ok": "Tap Add. If you see Open as Web App, leave it on.",
+  "hs.and1": "Tap the menu {menu}, then Add to Home screen or Install and create shortcut.",
+  "hs.and2": "If asked, choose Create shortcut. Then tap Add.",
+  "hs.any1": "Open the browser’s menu.",
+  "hs.any2": "Find the entry that adds the page to the home screen, or creates a shortcut."
 }

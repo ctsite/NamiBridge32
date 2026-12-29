@@ -18,6 +18,8 @@ function setInfo(d) {
   // Which of several bridges it is can be told by the browser's tab. One named like the product isn't named twice.
   var p = productName(), n = givenName() || S.info.bridge_id || '';
   document.title = n && n.toLowerCase() !== p.toLowerCase() ? p + ' - ' + n : p;
+  // Under an icon on a phone's home screen there is room for one of the two.
+  document.querySelectorAll('.hsn').forEach(function (m) { m.content = givenName() || p; });
 }
 
 function boot() {
@@ -86,11 +88,19 @@ function hashRoute(h) {
   }
   if (S.at) SPOT[S.at] = window.pageYOffset;
   S.from = S.at;
+  // From the bridge's other address, to go on adding it to a home screen.
+  var hs = p[1] === 'homescreen' && p[0] === 'devices';
+  if (hs) {
+    history.replaceState(null, '', h = '#devices');
+    markHist();
+    p = ['devices'];
+  }
   S.at = h;
   trail(h);
   S.spot = trail.back || TAB_OF[p[0]] === p[0] ? SPOT[h] || 0 : 0;
   S.chg = false;
   go(p[0], p[1] ? decodeURIComponent(p[1]) : null);
+  if (hs && hsBtn('devices')) A.hs();
   if (S.info.usage) usAuto();
 }
 

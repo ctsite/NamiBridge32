@@ -8,6 +8,27 @@ This file records what was decided, and why.
 
 `web/icon.svg`, for the tab, a bookmark and the home screen of a computer: the wave of the print about to break, white on Prussian blue, on a plate of the same shape as KazeBridge32's. Its spray is three drops joined by lines, a mesh. Two colours and no detail finer than a sixteenth of its width, so that it still reads in a tab. `tools/build_web.py` puts it into the page itself as a data URI, since the page asks for nothing else.
 
+On a phone's home screen it is `web/touch-icon.png`, 180 px, since phones take no SVG there. Phones round the corners themselves, so the plate fills the square; `tools/touch_icon.mjs` draws it from `icon.svg`, with 64 colours, and it adds some 2 KB to the page. The name under it is the one somebody gave the bridge, or the product's: there is room for one of the two, and in a home with several bridges the name tells them apart. What leads there is below, in [Adding the page to a home screen](#adding-the-page-to-a-home-screen).
+
+## Adding the page to a home screen
+
+On a phone or tablet a phone with a plus stands left of the language on *Devices*. It opens **Add to Home Screen**, a sheet with the steps for that phone and browser, in the words and with the marks they use themselves (`web/src/homescreen.js`). A page can't add itself: over plain `http` no browser offers it a way to ask.
+
+It is on *Devices* alone, since the icon keeps the address the page is open at. It isn't there on a computer, during setup, over the hotspot, in the page started from the home screen, in browsers inside other apps (LINE, Facebook, Instagram), which can't add anything, or in the website's demo (`demo` in its `GET info`, which no bridge sends).
+
+| Where | Steps | The icon then opens |
+|---|---|---|
+| Safari on an iPhone, iOS 26 and later | The menu by the address (lines since 27, three dots before), Share, Add to Home Screen, Add | The page as an app, full screen |
+| Safari on an iPad or an older iPhone, other browsers on either | Share in the toolbar, Add to Home Screen, Add | The same |
+| Chrome on Android | The menu, Add to Home screen or Install and create shortcut, Create shortcut if asked, Add | The page in the browser |
+| Other browsers on Android | The browser's menu, then the entry that adds the page or creates a shortcut | It depends on the browser |
+
+The sheet promises no more than that: Android opens a page as an app only when it comes over `https`, for which a bridge at home has no certificate.
+
+**The address.** Opened at the bridge's IP address, the sheet says that the icon keeps it and would have to be added again if the router gave the bridge another one, and offers the `.local` name instead. Only when that is tapped does the page look whether the phone finds the name. If so, it goes there (`#devices/homescreen`), where the password is asked for once more and the steps open again; if not, the sheet says so and the steps hold for the address that is open.
+
+Gone through on a simulated iPhone with iOS 27.3, to the page opened from the home screen. Real phones, older versions and Android weren't tried with this page.
+
 ## Who it is for
 
 Someone at home with a phone in one hand, standing in front of a wall switch. Two questions bring them here: *which key does what*, and *why does that one not answer*. Every choice below serves one of the two.

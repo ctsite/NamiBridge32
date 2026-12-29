@@ -201,7 +201,11 @@ a.r { text-decoration: none; }
 .tips .h::before, .card.tips .h::before { content: none; }
 .sheet .tips { padding: 8px 0 0; }
 ol.steps { margin: 18px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
-ol.steps li { display: flex; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+ol.steps li { display: flex; gap: 12px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; text-wrap: pretty; }
+/* A browser's own mark, in the line that names it, and an address too wide
+   for its line, which leaves the words around it whole. */
+.gl { display: inline-block; vertical-align: -4px; height: 20px; color: var(--accent); }
+#hsuse { word-break: keep-all; }
 ol.steps .num { width: 22px; height: 22px; font-size: 13px; }
 .pc ol.steps { margin-top: 16px; }
 

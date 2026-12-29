@@ -3482,6 +3482,9 @@ const FLOWS = {
     await p.run(`location.hash='#net'`);
     await p.until(`!!document.getElementById('hn')?.value`);
     const named = await p.run('document.title');
+    // Under the icon on a phone's home screen: the name somebody gave, or the product.
+    const under = () => p.run(`['apple-mobile-web-app-title','application-name'].map(n=>document.querySelector('meta[name='+n+']').content).join()`), icon = await under();
+    ok(await p.run(`(async()=>{const i=new Image();i.src=document.querySelector('link[rel=apple-touch-icon]').href;await i.decode();return i.src.startsWith('data:image/png;')&&i.width===180&&i.height===180})()`), 'the page has a picture for a phone\'s home screen');
     // While it is being stored the button can't be pressed either, but says so.
     const stored = v => `document.getElementById('hn')?.value==='${v}'&&(b=>b.disabled&&b.innerText.trim()==='Save')(document.querySelector('[data-a=hnSave]'))`;
     await p.type('hn', 'Nami_Bridge');
@@ -3492,6 +3495,7 @@ const FLOWS = {
     await p.until(stored('NamiBridge-Hall'), 'and kept');
     ok((await m.get('network')).hostname === 'NamiBridge-Hall', 'by the bridge as well');
     ok(named === 'NamiBridge32 - 7F3A' && await p.run('document.title') === 'NamiBridge32 - NamiBridge-Hall', 'the tab of the browser has the name, too', [named, await p.run('document.title')]);
+    ok(icon === 'NamiBridge32,NamiBridge32' && await under() === 'NamiBridge-Hall,NamiBridge-Hall', 'and so has the icon on a home screen', [icon, await under()]);
     await p.type('hn', 'namibridge32');
     await p.tap('Save');
     await p.until(stored('namibridge32'), 'named like the product');
@@ -3797,6 +3801,90 @@ const FLOWS = {
   usageZh: (p, m) => statistics(p, m, 'zh-Hant'),
   // The bridge is still finding out whose version it runs, somebody else has
   // answered, and a version without any of it.
+  // Adding the page to a home screen: who gets the mark, and whose steps.
+  async homescreen(p, m) {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1';
+    const DROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+    const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15';
+    const PC = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+    const IOS = 'Opens like an app', TAB = 'opens this page in the browser';
+    let script, nth = 0;
+    // The page in another browser. info: what the bridge says differently.
+    const as = async (ua, touch, {lang = 'en', standalone = false, info = {}, width = 390, hash = ''} = {}) => {
+      if (script) await p.call('Page.removeScriptToEvaluateOnNewDocument', {identifier: script});
+      script = (await p.call('Page.addScriptToEvaluateOnNewDocument', {source: `(()=>{
+        Object.defineProperty(navigator,'maxTouchPoints',{get:()=>${touch}});Object.defineProperty(navigator,'standalone',{get:()=>${standalone}});
+        const mm=window.matchMedia.bind(window);window.matchMedia=q=>q==='(hover: none)'?{matches:${touch > 0},addEventListener(){},addListener(){}}:mm(q);
+        const f=window.fetch.bind(window);window.fetch=async(u,o)=>{const r=await f(u,o);if(!String(u).endsWith('/api/info'))return r;const d=await r.json().catch(()=>null);if(!d)throw new TypeError('left');return new Response(JSON.stringify({...d,lang:'${lang}',...${JSON.stringify(info)}}),{status:r.status,headers:r.headers})}})()`})).identifier;
+      await p.call('Emulation.setUserAgentOverride', {userAgent: ua, acceptLanguage: lang === 'en' ? 'en-US' : 'zh-TW'});
+      await p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true});
+      await p.open(m.base + '/?' + ++nth + hash); // another address each time, or it would only move within the page
+      await p.until(`(k=>k&&k!=='boot')(document.querySelector('.scr')?.dataset.k)`, 'the page has asked the bridge');
+    };
+    const mark = () => p.run(`!!document.getElementById('hsbtn')`), sheet = () => p.run(`document.querySelector('.sheet')?.innerText||''`);
+    const read = () => p.run(`[...document.querySelectorAll('.sheet ol.steps li')].map(l=>l.lastChild.textContent)`);
+    const drawn = () => p.run(`[...document.querySelectorAll('.sheet .gl')].every(g=>g.querySelector('svg')?.innerHTML&&g.getBoundingClientRect().height===20)`);
+    for (const [what, ua, touch, lead, ...want] of [
+      ['an iPhone', IPHONE, 5, IOS, 'Tap the menu', 'Scroll down', 'Tap Add.'],
+      ['an iPhone with version 26', IPHONE.replace('27.3', '26.1'), 5, IOS, 'Tap the menu', 'Scroll down', 'Tap Add.'],
+      ['an older iPhone', IPHONE.replace('27.3', '18.6'), 5, IOS, 'Tap Share', 'Scroll down', 'Tap Add.'],
+      ['Chrome on an iPhone', IPHONE.replace('Version/27.3', 'CriOS/143.0.0.0'), 5, IOS, 'Tap Share', 'Scroll down', 'Tap Add.'],
+      ['an iPad, which says that it is a Mac', MAC, 5, IOS, 'Tap Share', 'Scroll down', 'Tap Add.'],
+      ['Chrome on Android', DROID, 5, TAB, 'Tap the menu', 'If asked'],
+      ['an Android tablet that asks for desktop pages', PC, 5, TAB, 'Tap the menu', 'If asked'],
+      ['Samsung\'s browser', DROID.replace('Chrome/', 'SamsungBrowser/28.0 Chrome/'), 5, TAB, 'Open the browser', 'Find the entry'],
+      ['Firefox on Android', 'Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0', 5, TAB, 'Open the browser', 'Find the entry'],
+      ['a Mac', MAC, 0], ['a computer with Linux', PC, 0],
+      ['LINE on an iPhone', IPHONE.replace(' Version/27.3', '') + ' Line/15.1', 5],
+      ['Facebook on Android', DROID.replace('; K)', '; K; wv)') + ' [FB_IAB/FB4A;FBAV/500.0;]', 5],
+      ['another app on an iPhone', IPHONE.replace(' Version/27.3', '').replace(' Safari/604.1', ''), 5],
+      ['the page started from the home screen', IPHONE, 5, {standalone: true}],
+      ['the bridge\'s own hotspot', IPHONE, 5, {info: {via: 'hotspot'}}],
+      ['the demo', IPHONE, 5, {info: {demo: true}}]]) {
+      await as(ua, touch, typeof lead === 'object' ? lead : {});
+      ok(await mark() === !!want.length, `${what}: ${want.length ? 'the mark' : 'no mark'}`);
+      if (!want.length) continue;
+      await p.tap('Add to Home Screen');
+      await p.until(`!!document.querySelector('.sheet ol.steps')`);
+      const got = await read();
+      ok(got.length === want.length && got.every((s, i) => s.startsWith(want[i])) && !got.some(s => /[{}]/.test(s)) && await drawn(), what + ': its steps', got);
+      ok((await sheet()).includes(lead), what + ': promises what it can do');
+    }
+    // Beside the language, and only where the icon should open.
+    await as(IPHONE, 5);
+    ok(await p.run(`document.getElementById('hsbtn').nextElementSibling.id==='langbtn'&&(r=>r.width>=44&&r.height>=44)(document.getElementById('hsbtn').getBoundingClientRect())`), 'beside the language, large enough for a finger');
+    for (const h of ['groups', 'triggers', 'bridge', 'info']) { await p.run(`location.hash='#${h}'`); await p.until(`document.querySelector('.scr').dataset.k.startsWith('${h}')`); ok(!await mark(), 'not on #' + h); }
+    // Open at an address, the sheet offers the name, and looks for it only then.
+    const HOST = 'http://namibridge32-7f3a.local', asked = [];
+    let there = null;
+    await p.serve(HOST, async (url, r) => { asked.push(url.slice(HOST.length)); return there && there(url, r); });
+    await as(IPHONE, 5);
+    await p.tap('Add to Home Screen');
+    await p.until(`!!document.querySelector('.sheet ol.steps')`);
+    ok((await sheet()).includes('127.0.0.1') && !asked.length, 'names the address it keeps, and asks nobody', asked);
+    await p.tap('Use namibridge32-7f3a.local');
+    await p.until(`document.querySelector('.sheet').innerText.includes('can’t find namibridge32-7f3a.local')`, 'says that the name isn\'t found');
+    ok(await p.run(`!document.getElementById('hsuse').disabled&&location.href.startsWith(${JSON.stringify(m.base)})`), 'and stays, for another try');
+    // Found: it goes there, and on with the steps. The other address is the same bridge.
+    there = async (url, r) => { const a = await fetch(m.base + url.slice(HOST.length), {method: r.method, headers: {'X-Nami': '1', 'Content-Type': 'application/json'}, body: r.postData}); return {status: a.status, type: a.headers.get('content-type'), body: Buffer.from(await a.arrayBuffer())}; };
+    await p.tap('Use namibridge32-7f3a.local');
+    await p.until(`location.hostname==='namibridge32-7f3a.local'&&!!document.querySelector('.sheet ol.steps')`, 'the steps at the other address');
+    ok(await p.run(`location.hash==='#devices'&&!document.getElementById('hsuse')`), 'there with the address of the list, and nothing left to change');
+    await p.tap('Close');
+    await p.until(`!document.querySelector('.sheet')&&!!document.getElementById('hsbtn')`, 'closed again');
+    // Where the steps can't be shown, that address is the list's.
+    await as(MAC, 0, {hash: '#devices/homescreen'});
+    ok(await p.run(`location.hash==='#devices'&&!document.querySelector('.sheet')&&document.body.innerText.includes('Bathroom switch')`), 'on a computer the list');
+    for (const lang of ['en', 'zh-Hant']) for (const [n, ua] of [['iphone', IPHONE], ['ipad', MAC], ['chrome', DROID], ['firefox', DROID.replace('Chrome/', 'EdgA/1 Chrome/')]]) for (const width of [390, 320]) {
+      await as(ua, 5, {lang, width});
+      if (SHOTS && n === 'iphone') await p.shot(join(SHOTS, `${lang}-${width}-hs-list.png`));
+      await p.tap(lang === 'en' ? 'Add to Home Screen' : '加入主畫面');
+      await p.until(`!!document.querySelector('.sheet ol.steps')`);
+      await sleep(400);
+      ok(await p.run(`document.documentElement.scrollWidth<=innerWidth&&(s=>s.scrollWidth<=s.clientWidth)(document.querySelector('.sheet'))`), `${lang} ${n} at ${width}: nothing is wider than the screen`);
+      if (SHOTS) await p.shot(join(SHOTS, `${lang}-${width}-hs-${n}.png`));
+    }
+  },
   async usageLater(p, m) {
     await m.api('POST', '/api/mock', {usage: 'checking'});
     await p.open(m.base + '/#devices');

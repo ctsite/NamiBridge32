@@ -239,7 +239,7 @@
 
   // By method and path, tried in this order. An answer is what is sent, or {error}.
   const ROUTES = [
-    ['GET', 'info', () => ({...info, hostname: net.hostname})],
+    ['GET', 'info', () => ({...info, hostname: net.hostname, demo: true})],
     ['GET', 'reach', () => ({via: 'home', product: 'NamiBridge32', name: net.hostname, version: info.version})],
     ['GET', 'lang', () => ({lang: info.lang})],
     ['PUT', 'lang', d => { info.lang = d.lang; }],

@@ -13,7 +13,7 @@ idf_build_get_property(python PYTHON)
 set(page_dir "${CMAKE_CURRENT_BINARY_DIR}/page")
 set(page "${page_dir}/index.html.gz")
 file(GLOB_RECURSE page_sources CONFIGURE_DEPENDS
-    "${PROJECT_DIR}/web/src/*" "${PROJECT_DIR}/web/icon.svg" "${PROJECT_DIR}/i18n/ui/*")
+    "${PROJECT_DIR}/web/src/*" "${PROJECT_DIR}/web/icon.svg" "${PROJECT_DIR}/web/touch-icon.png" "${PROJECT_DIR}/i18n/ui/*")
 set(without)
 if(NOT CONFIG_NB_ZIGBEE_MOVE)
     set(without --without move)

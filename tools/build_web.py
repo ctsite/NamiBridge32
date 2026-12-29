@@ -55,7 +55,7 @@ LIMIT = 131072
 JS_FILES = ("core.js", "views.js", "setup.js", "settings.js", "devices.js", "triggers.js", "map.js", "bridge.js",
             "time.js", "move.js", "around.js", "keys.js",
             "topics.js", "tuya.js", "updates.js", "yeelight.js", "circuits.js", "restarts.js", "mqttlog.js", "ha.js", "usage.js",
-            "main.js")
+            "homescreen.js", "main.js")
 # What some boards can't do, and their page leaves out: the script and the
 # prefix of its strings. Other scripts ask can('move') before they use it.
 PARTS = {"move": ("move.js", "mv."), "around": ("around.js", "ar."), "keys": ("keys.js", "ky."),
@@ -342,7 +342,7 @@ def build(i18n_dir=i18n.I18N_DIR, langs=None, default_lang=None, without=(), qui
     if html.count('<html lang="@LANG@">') != 1:
         raise BuildError('index.html must contain <html lang="@LANG@"> exactly once')
     html = html.replace('<html lang="@LANG@">', '<html lang="%s">' % reg["by_code"][default]["html"])
-    for marker, body in (("@ICON@", icon(read(SRC.parent / "icon.svg"))), ("/*@CSS@*/", css), ("/*@JS@*/", js)):
+    for marker, body in (("@ICON@", icon(read(SRC.parent / "icon.svg"))), ("@TOUCH@", touch_icon()), ("/*@CSS@*/", css), ("/*@JS@*/", js)):
         if html.count(marker) != 1:
             raise BuildError("index.html must contain %s exactly once" % marker)
         html = html.replace(marker, body)
@@ -404,6 +404,12 @@ def icon(svg):
     """web/icon.svg as the page's own icon, in the page itself."""
     svg = re.sub(r">\s+<", "><", re.sub(r"<!--.*?-->", "", svg, flags=re.S)).strip().replace('"', "'")
     return "data:image/svg+xml," + svg.replace("%", "%25").replace("#", "%23").replace("<", "%3C").replace(">", "%3E")
+
+
+def touch_icon():
+    """The same for a phone's home screen, drawn by tools/touch_icon.mjs:
+    phones take no SVG there."""
+    return "data:image/png;base64," + base64.b64encode((SRC.parent / "touch-icon.png").read_bytes()).decode("ascii")
 
 
 def write_if_changed(path, data):
