@@ -91,9 +91,11 @@ if [ "$(cat "$turns.for" 2>/dev/null)" != "$(fetched)" ] || [ ! -d "$root/manage
     rm -f "$turns.lock"
 fi
 idf "$@"
-# Tasmota offers its app slot less 4 KB to an upload. With its one-slot layout
-# our own update waits behind the running image, so two of them must fit
-# (nb_ota_slot.c). Signed images grow in steps of 64 KB.
+# Tasmota offers its app slot less 4 KB to an upload, and that is the limit.
+# With its one-slot layout our own update waits behind the running image, so
+# two of them must fit (nb_ota_slot.c). A larger one is only for a bridge with
+# two slots, which one with an older version gets from 0.11.0. Signed images
+# grow in steps of 64 KB.
 image="$out/namibridge32.bin"
 if [ -f "$image" ] && [ $target = esp32s3 ]; then
     size=$(($(wc -c < "$image")))
@@ -106,9 +108,8 @@ elif [ -f "$image" ]; then
         echo "The image is too large for Tasmota's app slot." >&2
         exit 1
     fi
-    # The Bridge Pro's has outgrown that: a bridge with one slot goes by 0.11.0,
-    # which gives it two.
-    if [ "$size" -gt "$twice" ] && [ $board != zbbpro ]; then
+    # test/emulator/test_update.py updates one with one slot.
+    if [ "$size" -gt "$twice" ] && [ $board = emulator ]; then
         echo "The image is $((size - twice)) bytes too large to update itself with Tasmota's one-slot layout." >&2
         exit 1
     fi

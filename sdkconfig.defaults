@@ -94,8 +94,8 @@ CONFIG_PARTITION_TABLE_OFFSET=0x8000
 CONFIG_ESP_TLS_INSECURE=y
 CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
 
-# With one slot of Tasmota's, an update waits behind the running image, so two
-# images must fit in it (tools/build.sh, docs/firmware-update.md).
+# What nobody misses, and the image is smaller for it: a slot has 1856 KB
+# (tools/build.sh, docs/firmware-update.md).
 CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
 # Leaves out what ESP-IDF says when a call inside it fails. Our code logs its own.
 CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y

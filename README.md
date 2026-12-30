@@ -63,7 +63,7 @@ For a board without Tasmota, and for the SLZB-MR5U, there is a [web installer](h
 
 ## Updates
 
-The bridge looks for a new version on the project's website once a day, or when somebody presses *Check for Updates*. The page then says so, and installs it only when told to. It takes only versions signed by this project, unless **Official Versions Only** is off. A file can be uploaded as well. **A Bridge Pro with 0.10.0 or older installs 0.11.0 first**, which makes the room for later versions. [docs/firmware-update.md](docs/firmware-update.md) has the rest, and how a release is made.
+The bridge looks for a new version on the project's website once a day, or when somebody presses *Check for Updates*. The page then says so, and installs it only when told to. It takes only versions signed by this project, unless **Official Versions Only** is off. A file can be uploaded as well. **A bridge with 0.10.0 or older installs 0.11.0 first**, which makes the room for later versions. [docs/firmware-update.md](docs/firmware-update.md) has the rest, and how a release is made.
 
 ## Usage statistics
 

@@ -12,7 +12,7 @@ DIR/index.html.gz (default DIR: web/dist/). --langs builds in only the
 listed languages, and --default-lang picks the one the page falls back to.
 The build fails when the language data is inconsistent, a script uses a
 key no table has, a key is used by no script, or the gzipped page is
-larger than 128 KB (only a warning with --warn-size, which
+larger than 160 KB (only a warning with --warn-size, which
 tools/i18n.py selftest uses).
 
 Standard library only, so the firmware build needs nothing beyond the Python
@@ -48,9 +48,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "web" / "src"
 DEFAULT_OUT = ROOT / "web" / "dist"
 
-# 128 KB gzipped: the page is sent from flash, so its size costs no RAM,
-# only flash and load time over the setup hotspot.
-LIMIT = 131072
+# 160 KB gzipped: the page is sent from flash, so its size costs no RAM,
+# only flash and load time over the setup hotspot. Every board has the room
+# since it has two slots.
+LIMIT = 160 << 10
 # Concatenated in this order inside one function scope.
 JS_FILES = ("core.js", "views.js", "setup.js", "settings.js", "devices.js", "triggers.js", "map.js", "bridge.js",
             "time.js", "move.js", "around.js", "keys.js",
