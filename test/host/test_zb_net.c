@@ -1815,6 +1815,13 @@ static void data_points(void)
     CHECK(s->points[0].value == 1);
     v[0] = 101;
     CHECK(!strcmp(zb_net_command(&t, "ShutterLift", v, 1), "value"));
+    // As the page gives it to be copied.
+    char line[96], ieee[17];
+    zb_ieee_text(ieee, w->ieee);
+    snprintf(line, sizeof(line), "{\"Device\":\"0x%s\",\"Send\":{\"ShutterLift\":50}}", ieee);
+    ask("ZbSend", line, "{\"ZbSend\":\"Done\"}");
+    run(500);
+    CHECK(s->points[1].value == 50);
     t.dev = z;
 
     // A thermostat's setpoint, and data points that keep their numbers.

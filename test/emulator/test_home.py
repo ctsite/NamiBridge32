@@ -2271,6 +2271,10 @@ def wifi(b):
     soon("the script's command knows its name", lambda: not lamp.on and now()["Power"] == 0)
     m.publish("cmnd/gw/ZbSend", '{"Device":"Desk lamp","Send":{"Power":1}}')
     soon("and so does ZbSend", lambda: lamp.on and now()["Power"] == 1)
+    m.publish("cmnd/gw/ZbSend", '{"Device":"0x%s","Send":{"Power":0}}' % LAMP)
+    soon("which finds it by its address as well", lambda: not lamp.on and now()["Power"] == 0)
+    m.publish("cmnd/gw/ZbSend", '{"Device":"Desk lamp","Send":{"Power":1}}')
+    soon("on again", lambda: lamp.on and now()["Power"] == 1)
     # Homebridge asks when it starts: the lamp itself answers, not what was known.
     told = lambda k: [p for _, t, p, _ in m.messages[k:] if t == "tele/gw/Desk_lamp/SENSOR"]
     read = lambda: m.publish("cmnd/gw/ZbSend", '{ "device":"Desk lamp", "cluster":6, "read":0}')
