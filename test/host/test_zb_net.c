@@ -484,6 +484,16 @@ static void tasmota(void)
     ask("ZbSend", "{\"Device\":\"Attic switch\",\"Send\":{\"Power\":true}}", "{\"ZbSend\":\"Done\"}");
     run(1000);
     CHECK(d->ep[0].power == 1);
+    // As the page gives it to be copied, where a name is there twice.
+    char line[96], ieee[17];
+    zb_ieee_text(ieee, z->ieee);
+    snprintf(line, sizeof(line), "{\"Device\":\"0x%s\",\"Endpoint\":2,\"Send\":{\"Power\":1}}", ieee);
+    ask("ZbSend", line, "{\"ZbSend\":\"Done\"}");
+    run(1000);
+    CHECK(d->ep[1].power == 1 && d->ep[0].power == 1);
+    ask("ZbSend", "{\"Device\":\"Attic switch\",\"Endpoint\":2,\"Send\":{\"Power\":0}}", "{\"ZbSend\":\"Done\"}");
+    run(1000);
+    CHECK(d->ep[1].power == 0 && d->ep[0].power == 1);
     d->questions = 0;
     ask("ZbSend", "{\"Device\":\"Lamp\",\"Read\":{\"Power\":true}}", "{\"ZbSend\":\"Done\"}");
     ask("ZbSend", "{\"Device\":\"Lamp\",\"Cluster\":6,\"Read\":0}", "{\"ZbSend\":\"Done\"}");

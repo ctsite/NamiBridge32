@@ -376,14 +376,8 @@ V.mqtt = function () {
 };
 // What the bridge publishes, and its one command.
 function mqTopics(bt) {
-  var rows = [['ex.tele', 'tele/' + bt + '/STATE'],
-    ['ex.lwt', 'tele/' + bt + '/LWT']].map(function (e) { return mqExRow(t(e[0]), e[1], ''); });
-  rows.push(mqExRow(t('ex.stateAll'), 'cmnd/' + bt + '/State', ''), mqExRow(t('ex.result'), 'stat/' + bt + '/RESULT', ''));
-  return hd(t('mqEx')) + '<div class="topics mqx">' + rows.join('') + '</div><p class="note">' + T('mqExNote') + '</p>';
-}
-function mqExRow(what, topic, payload) {
-  return '<div><span class="xd">' + esc(what) + '</span><span class="xc" translate="no" lang="en"><code>' + esc(topic) + '</code>' +
-    (payload ? '<code class="pl">' + esc(payload) + '</code>' : '') + '</span></div>';
+  return hd(t('mqEx')) + card(mqRow('tele/' + bt + '/STATE', t('ex.tele')) + mqRow('tele/' + bt + '/LWT', t('ex.lwt')) +
+    mqRow('cmnd/' + bt + '/State', t('ex.stateAll')) + mqRow('stat/' + bt + '/RESULT', t('ex.result')), 't0') + '<p class="note">' + T('mqExNote') + '</p>';
 }
 A.mqSw = function (k) { S.mqOn[k] = !S.mqOn[k]; };
 function mqWhy(e) { return e === 'topic' ? 'mqBadTopic' : e === 'host' ? 'mqNeedHost' : 'mqBadPort'; }

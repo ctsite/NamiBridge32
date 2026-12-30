@@ -213,7 +213,7 @@ ol.steps .num { width: 22px; height: 22px; font-size: 13px; }
 .addr small { display: block; margin-top: 6px; font-size: 14px; font-weight: 400; color: var(--sub); }
 
 .f { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 2px 16px; position: relative; }
-.f + .f::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--sep); }
+.f + .f::before, .r + .f::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--sep); }
 .f label { flex: 1; min-width: 0; font-size: 16px; }
 .f input { width: 55%; max-width: 240px; height: 44px; border: 0; background: transparent; font-size: 16px; text-align: right; color: var(--text); outline: none; }
 .f input:focus-visible { outline: none; }
@@ -267,15 +267,6 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 .ml i { flex: none; align-self: flex-start; font-size: 11px; font-weight: 600; font-style: normal; color: var(--sub); background: var(--fill); border-radius: 6px; padding: 0 6px; }
 .ml > .pill { margin: 8px 0 6px 20px; } .ml p { margin: 2px 0 0 20px; font-size: 12px; line-height: 1.5; color: var(--text); }
 .lv-I { color: var(--ok); } .lv-W { color: var(--warn); } .lv-E { color: var(--bad); }
-.topics { background: var(--card); border-radius: 16px; padding: 10px 14px; font-size: 14px; line-height: 1.75; }
-.topics div { display: flex; justify-content: space-between; gap: 12px; }
-.topics .tp { font: 12px/2 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); }
-.mqx div { display: block; padding: 6px 0; }
-.mqx div + div { border-top: 1px solid var(--sep); }
-.mqx .xd { display: block; font-size: 13px; color: var(--sub); }
-.mqx .xc { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; user-select: all; -webkit-user-select: all; }
-.mqx code { font: 12px/1.7 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-.mqx .pl { margin-left: auto; font-weight: 600; }
 
 /* The lamp's controls. */
 .cs { position: relative; padding: 14px 16px; }
@@ -456,7 +447,7 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 .fw.solo .fl:first-child::before { top: -12px; height: calc(50% + 12px); } .on1 { margin: 12px 16px 4px 0; }
 .fl .lrb { min-height: 56px; gap: 10px; padding: 6px 4px 6px 56px; } .fl .tx { flex: 1; min-width: 0; } .fl .sw { margin-left: 8px; } .fl .t1 { font-size: 16px; font-weight: 600; } .fl .t2 { display: block; font-size: 13px; color: var(--sub); margin-top: 2px; } .fl .t2.bad { color: var(--bad); }
 .fl .tile { width: 36px; height: 36px; border-radius: 10px; } .fl .tile svg { width: 21px; height: 21px; }
-@media (max-width: 340px) { .fl .chev { display: none; } }
+@media (max-width: 340px) { .fl .chev, .lrb:has(+ .cp) .chev { display: none; } }
 .fl.dark .tile { opacity: .55; } .fl.dark .t1 { color: var(--sub); }
 .box.why { display: flex; gap: 12px; font-size: 14px; } .box.why svg { flex: none; } .box.why b { display: block; font-size: 15px; color: var(--text); margin-bottom: 4px; }
 .tck { width: 24px; height: 24px; flex: none; border-radius: 12px; border: 2px solid var(--mute); display: flex; align-items: center; justify-content: center; color: transparent; }

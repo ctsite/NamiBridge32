@@ -3,6 +3,7 @@
 // How one device's values go out over MQTT: which are also sent alone, under
 // what name, and whether the server keeps the last one. A row shows the end
 // of the topic as it is, since that is what has to match on the other side.
+// Below them, what to send to it. Every line can be copied whole.
 
 BACK.topics = function () { return '#device/' + S.arg; };
 TAB_OF.topics = 'devices';
@@ -50,20 +51,54 @@ V.topics = function () {
   var all = tpAttrs(d), alone = all.filter(function (a) { return tpWay(d, a); }), rest = all.filter(function (a) { return !tpWay(d, a); });
   var line = function (a) {
     var w = tpWay(d, a), v = tpLast(d, a);
-    return '<button type="button" class="r" data-a="tpEdit" data-v="' + esc(a) + '"><span class="tx"><span class="t1">' + esc(attrName(a)) + '</span>' +
-      (w ? '<span class="t2 mono">…/' + esc(w.name) + '</span>' : v == null ? '' : '<span class="t2">' + esc(tpSaid(a, v)) + '</span>') + '</span>' +
-      (w ? '<span class="v fx">' + T(w.keep ? 'tp.kept' : 'tp.not') + '</span>' : '') + CHEV + '</button>';
+    var b = '" data-a="tpEdit" data-v="' + esc(a) + '"><span class="tx"><span class="t1">' + esc(attrName(a)) + '</span>', topic = w && tpBase(d) + w.name;
+    if (!w) return '<button type="button" class="r' + b + (v == null ? '' : '<span class="t2">' + esc(tpSaid(a, v)) + '</span>') + '</span>' + CHEV + '</button>';
+    return '<div class="r lr"><button type="button" class="lrb' + b + '<span class="t2 mono">…/' + esc(w.name) + '</span></span><span class="v fx">' + T(w.keep ? 'tp.kept' : 'tp.not') + '</span>' + CHEV + '</button>' +
+      (S.mqTopic ? copyMac(topic, topic) : '') + '</div>';
   };
   var h = head(t('tp.t', {name: devName(d)}), t('tp.lead'));
-  h += hd(t('tp.msg')) + card(tpWhole(d).map(function (b) { return '<div class="r"><span class="tx"><span class="t1 mono tpc">' + esc(b) + '<wbr>SENSOR</span></span></div>'; }).join('') +
+  h += hd(t('tp.msg')) + card(tpWhole(d).map(function (b) { return mqRow(b + 'SENSOR', '', !!S.mqTopic); }).join('') +
     '<div class="f"><label for="tp-all">' + T('tp.keep') + '</label>' + sw(d.mqtt && d.mqtt.retain, 'tpAll', null, null, 'tp-all', S.busy.tp) + '</div>', 't0');
   if (alone.length) h += hd(t('tp.alone')) + card(alone.map(line).join(''), 't0');
   h += '<p class="note">' + T('tp.keepNote') + '</p>';
   if (rest.length) h += hd(t('tp.rest')) + card(rest.map(line).join(''), 't0');
   var like = tpLike(d);
   if (like.length) h += btn(tn('tp.like', like.length), 'tpLike', {cls: 'b2 sm mt', off: S.busy.tp});
-  return h;
+  return h + tpSend(d);
 };
+
+// ---- What to send to it --------------------------------------------------------
+
+// The bridge takes the first device or key of that name, whatever its case, so
+// a name that is there twice may mean another one.
+function tpOnce(name) {
+  var n = 0, l = (name || '').toLowerCase(), is = function (x) { if ((x.name || '').toLowerCase() === l) n++; };
+  if (l) D.list.forEach(function (d) { is(d); d.eps.forEach(is); });
+  return n === 1;
+}
+// How ZbSend finds one key: by its own name, or the device's and its number,
+// or the address, which stays when the device joins anew.
+function tpTo(d, e, many) {
+  if (tpOnce(e.name)) return {Device: e.name};
+  var o = {Device: tpOnce(d.name) ? d.name : '0x' + d.ieee};
+  if (many) o.Endpoint = e.id;
+  return o;
+}
+// What a key can be told, as [cluster, command, an example, what the numbers are].
+var TP_SEND = [[6, 'Power', 1, 'tp.pw'], [8, 'Dimmer', 127, 'tp.dim'], [768, 'CT', 300, 'tp.ct'], [258, 'ShutterLift', 50, 'tp.lift']];
+function tpSend(d) {
+  var ks = kindOf(d) === 'remote' ? [] : keysOf(d), rows = '';
+  ks.forEach(function (e) {
+    TP_SEND.forEach(function (c) {
+      if (!takes(e, c[0])) return;
+      var o = tpTo(d, e, ks.length > 1);
+      o.Send = {};
+      o.Send[c[1]] = c[2];
+      rows += mqRow(JSON.stringify(o), o.Endpoint ? t('tp.key', {k: keyName(d, e.id), what: t(c[3])}) : t(c[3]));
+    });
+  });
+  return rows && hd(t('tp.send')) + card(mqRow('cmnd/' + (S.mqTopic || '…') + '/ZbSend', t('tp.to'), !!S.mqTopic) + rows, 't0');
+}
 function tpLast(d, a) { var v = anyVal(d, a); return v == null && a === 'BatteryPercentage' ? d.battery : v; }
 function tpSaid(a, v) { return typeof v === 'object' ? JSON.stringify(v) : said(a, v); }
 

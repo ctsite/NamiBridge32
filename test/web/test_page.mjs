@@ -282,7 +282,7 @@ const scripts = async (p, m, lang) => {
   // Keys with names of their own say the whole message under them.
   await p.run(`location.hash='#topics/${LIVING}'`);
   await p.until(`document.querySelectorAll('.tpc').length>1&&!document.body.innerText.includes('/…/')`, 'a topic for each key');
-  const living = await dev(LIVING), tops = await p.run(`[...document.querySelectorAll('.tpc')].map(e=>e.textContent.split('/').slice(2).join('/'))`);
+  const living = await dev(LIVING), tops = await p.run(`[...document.querySelectorAll('.tpc')].map(e=>e.textContent).filter(x=>x.startsWith('tele/')).map(x=>x.split('/').slice(2).join('/'))`);
   ok(JSON.stringify(tops) === JSON.stringify([...new Set(living.eps.map(e => (e.name || living.name).replace(/[+# ]/g, '_') + '/SENSOR'))]), 'under the names they have', tops);
   await pic('keys');
   // What went round rests, and says so.
@@ -1702,7 +1702,86 @@ const circuitKeys = async (p, m) => {
   await p.until(`!document.querySelector('.sheet')&&document.activeElement.dataset.a==='ciPick'&&document.body.innerText.includes('Always has power')`, 'taken, and back');
 };
 
+// Every line of MQTT can be copied whole, and what is sent to a device
+// arrives at the key it was copied for.
+const mqttCopies = async (p, m, lang) => {
+  const zh = lang !== 'en', shot = async n => { await sleep(300); ok(await p.run('document.documentElement.scrollWidth<=innerWidth'), n + ' fits'); if (SHOTS) await p.shot(join(SHOTS, `copies-${lang}-${n}.png`), true); };
+  const open = async h => { await p.run(`location.hash='#${h}'`); await p.until(`document.querySelector('.scr').dataset.k==='${h.replace('/', '')}'&&!!document.querySelector('.scr [data-a=copyMac]')`, h + ' can be copied'); };
+  // What each button copies, what its label says, and what stands beside it.
+  // One after the other, as a person does: the page is drawn anew after each.
+  const all = async () => {
+    const q = `[...document.querySelectorAll('.scr [data-a=copyMac]')]`, out = [];
+    for (let i = 0, n = await p.run(q + '.length'); i < n; i++) out.push(await p.run(`new Promise(r=>setTimeout(()=>{const b=${q}[${i}],l=[b.getAttribute('aria-label'),b.closest('.r').innerText];window.got=null;b.focus();b.click();r([window.got,...l])}))`));
+    return out;
+  };
+  await m.api('PUT', '/api/lang', {lang});
+  await m.api('PUT', '/api/mqtt', {enabled: true, host: '192.0.2.20', port: 1883, topic: 'Attic'});
+  await p.open(m.base + '/?' + lang);
+  await p.run(`document.execCommand=()=>{window.got=document.activeElement.value;return true}`);
+  const devs = (await m.get('devices')).devices;
+  // As zb_net_find() does: the device's own name before its keys', and the
+  // first of all that has it.
+  const find = what => {
+    for (const same of [(a, b) => a === b, (a, b) => (a || '').toLowerCase() === b.toLowerCase()]) for (const d of devs) {
+      if (d.name && same(d.name, what)) return [d.ieee, 0];
+      for (const e of d.eps) if (e.name && same(e.name, what)) return [d.ieee, e.id];
+    }
+    return [devs.find(d => '0x' + d.ieee === what)?.ieee, 0];
+  };
+  const CL = {Power: 6, Dimmer: 8, CT: 768, ShutterLift: 258}, seen = {};
+  for (const d of devs) {
+    await open('topics/' + d.ieee);
+    await p.until(`!document.body.innerText.includes('/…/')`, d.name + ': its topics are whole');
+    const got = await all(), topics = got.filter(x => !x[0].startsWith('{')), sent = got.filter(x => x[0].startsWith('{')).map(x => [JSON.parse(x[0]), ...x]);
+    ok(got.every(([x, label, text]) => label.includes(x) && (text.includes(x) || text.includes('…/' + x.split('/').pop()))), d.name + ': copied is what is shown', got);
+    ok(topics.every(([x]) => /^(tele\/Attic\/[^+# ]+\/\S+|cmnd\/Attic\/ZbSend)$/.test(x)), d.name + ': whole topics', topics);
+    ok(topics.some(([x]) => x.startsWith('cmnd/')) === sent.length > 0, d.name + ': a topic for what is sent, and only then');
+    for (const [o, line] of sent) {
+      const [ieee, ep] = find(o.Device), cmd = Object.keys(o.Send)[0], able = d.eps.filter(e => (e.in || []).includes(CL[cmd]));
+      seen[cmd] = (seen[cmd] || 0) + 1;
+      ok(ieee === d.ieee && !(ep && o.Endpoint) && (ep || o.Endpoint || able.length === 1) && able.some(e => e.id === (ep || o.Endpoint || able[0].id)), d.name + ': arrives there', line);
+    }
+    ok(new Set(sent.map(x => x[1])).size === sent.length, d.name + ': no line twice');
+  }
+  ok(seen.Power > 3 && seen.Dimmer && seen.CT, 'something of each kind', seen);
+  // A name that is there twice would switch the wrong one. The page can't make
+  // one, but it may have come with the settings of another bridge.
+  const hall = devs.find(d => d.ieee === HALL);
+  await open('topics/' + HALL);
+  await shot('keys');
+  await m.api('PATCH', '/api/devices/' + HALL, {eps: {1: devs.find(d => d.ieee === LAMP).name.toUpperCase()}});
+  await p.until(`[...document.querySelectorAll('.tpc')].some(e=>e.innerText.includes('"Endpoint":1'))`, 'by its number then', 8000);
+  ok((await all()).some(([x, , text]) => x === JSON.stringify({Device: hall.name, Endpoint: 1, Send: {Power: 1}}) && text.includes(zh ? '：0 關' : ': 0 off')), 'and it says which key', await all());
+  await shot('twice');
+  await m.api('PATCH', '/api/devices/' + HALL, {name: devs.find(d => d.ieee === LAMP).name.toLowerCase()});
+  await p.until(`[...document.querySelectorAll('.tpc')].some(e=>e.innerText.includes('"Device":"0x${HALL}","Endpoint":1'))`, 'by its address when the device\'s name is there twice, too', 8000);
+  await m.api('PATCH', '/api/devices/' + HALL, {name: hall.name, eps: {1: hall.eps[0].name || ''}});
+  await open('topics/' + LAMP);
+  await shot('lamp');
+  // Beside a row that opens something, the button only copies.
+  await open('topics/' + DOOR);
+  await p.run(`(b=>{b.focus();b.click()})(document.querySelector('.lr [data-a=copyMac]'))`);
+  await p.until(`document.body.innerText.includes(${JSON.stringify(zh ? '已複製' : 'Copied')})`, 'it says so');
+  ok(await p.run(`!document.querySelector('.sheet')&&document.activeElement.dataset.a==='copyMac'`), 'nothing opens, and the button keeps the focus');
+  ok(await p.run(`[...document.querySelectorAll('.scr [data-a=copyMac]')].every(b=>b.offsetWidth>=44&&b.offsetHeight>=44)`), 'large enough for a finger');
+  await shot('door');
+  await p.run(`document.querySelector('.lr [data-a=tpEdit]').click()`);
+  await p.until(`!!document.getElementById('tp-on')`, 'and the row opens as before');
+  await p.run(`document.querySelector('.sheet [data-a=close]').click()`);
+  // Refused: the whole line to copy by hand.
+  await p.run(`document.execCommand=()=>false`);
+  await p.run(`document.querySelector('.scr [data-a=copyMac]').click()`);
+  await p.until(`/^tele\\/Attic\\/.+\\/SENSOR$/.test(document.getElementById('cptext')?.value)`, 'by hand');
+  await p.run(`document.querySelector('.sheet [data-a=close]').click()`);
+  // The bridge's own, as the field above has it.
+  await p.run(`document.execCommand=()=>{window.got=document.activeElement.value;return true}`);
+  await open('mqtt');
+  ok(JSON.stringify((await all()).map(x => x[0])) === JSON.stringify(['tele/Attic/STATE', 'tele/Attic/LWT', 'cmnd/Attic/State', 'stat/Attic/RESULT']), 'the bridge\'s own', await all());
+  await shot('bridge');
+};
 const FLOWS = {
+  copiesEn: (p, m) => mqttCopies(p, m, 'en'),
+  copiesZh: (p, m) => mqttCopies(p, m, 'zh-Hant'),
   circuitKeys,
   circuitsEn: (p, m) => circuits(p, m, 'en'),
   circuitsZh: (p, m) => circuits(p, m, 'zh-Hant'),
@@ -3961,7 +4040,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^tuya/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'usageZh' || name === 'rescueGoneZh'});
+    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

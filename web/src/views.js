@@ -127,6 +127,12 @@ function macRow(k, mac) {
   return mac ? '<div class="r"><span class="k">' + esc(k) + '</span><span class="v' + (/:/.test(mac) ? '' : ' mono') + '">' + macText(mac) + '</span>' + copyMac(mac) + '</div>' : row(k, mac);
 }
 A.copyMac = function (v) { if (copyText(v, 'mac')) toast(t('copied')); };
+// A topic or what goes to it, as it has to stand on the other side, and what
+// it is. ready: false while the page doesn't know all of it yet. Too long for
+// one line, it breaks between its parts.
+function mqRow(text, what, ready) {
+  return '<div class="r"><span class="tx"><span class="t1 mono tpc" translate="no">' + esc(text).replace(/[/,:]/g, '$&<wbr>') + '</span>' + (what ? '<span class="t2">' + esc(what) + '</span>' : '') + '</span>' + (ready === false ? '' : copyMac(text, text)) + '</div>';
+}
 // A key/value row that opens a page (hash).
 function navRow(k, v, hash, cls) {
   return '<button type="button" class="r" data-a="nav" data-v="' + esc(hash) + '"><span class="k">' + esc(k) + '</span>' +
