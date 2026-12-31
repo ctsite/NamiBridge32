@@ -3322,7 +3322,8 @@ static void sleeping_ones(void)
     doze(r, true);
     x->ready = false;
     memset(&x->iv, 0, sizeof(x->iv));
-    x->n_ep = 0;
+    zb_dev_forget_eps(x);
+    CHECK(!x->n_ep);
     r->mum = true;
     CHECK(!zb_net_later_begin(x, ALL, 4, false));
     run(40000);
