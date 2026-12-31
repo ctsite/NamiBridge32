@@ -44,6 +44,7 @@ void bridge_unlock(void) { CHECK(!--locked); }
 void bridge_shown(zb_dev_t *d) { (void)d; }
 void bridge_touch(zb_dev_t *d) { (void)d; }
 bool nb_net_connected(void) { return connected; }
+bool nb_net_knows(uint32_t addr) { return addr != 0; }  // all of them are on this network
 
 bool bridge_get_hex(const cJSON *o, const char *key, uint8_t *p, size_t n)
 {

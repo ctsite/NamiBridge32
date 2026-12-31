@@ -16,6 +16,7 @@ static struct {
     uint32_t slow;              // the most one takes; the order isn't kept
     int questions, packets, open;
     bool half;                  // the bridge's sockets can't be had
+    bool full, strange;         // it takes nothing; it has no hardware address of the router
     uint32_t back_ms;           // it starts anew, which takes it longer than any packet
 } lan;
 
@@ -66,6 +67,12 @@ int sim_socket(int family, int type, int protocol)
     return lan.half ? -1 : 10;
 }
 
+bool nb_net_knows(uint32_t addr)
+{
+    CHECK(!locked && addr);
+    return !lan.strange;
+}
+
 int sim_close(int fd)
 {
     CHECK(fd == 10 && lan.open);
@@ -96,8 +103,12 @@ ssize_t sim_sendto(int fd, const void *data, size_t n, int flags, const struct s
         return (ssize_t)n;
     }
     CHECK(ntohs(a->sin_port) == RELAY_PORT && n <= RELAY_PACKET);
+    if (lan.full) {
+        errno = ENOMEM;
+        return -1;
+    }
     lan.packets++;
-    if (lan.there && ip == lan.ip) {
+    if (lan.there && ip == lan.ip && !lan.strange) {
         put(false, BRIDGE, data, n);
     }
     return (ssize_t)n;

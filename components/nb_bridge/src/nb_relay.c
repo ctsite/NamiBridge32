@@ -62,6 +62,13 @@ static const char *TAG = "relay";
 typedef enum { AT_UNKNOWN, AT_READY, AT_OFF, AT_OLD, AT_NO_WIFI, AT_AWAY, AT_OFFLINE, AT_NO_KEY } at_t;
 static const char *const AT[] = {"unknown", "ready", "off", "old", "no_wifi", "away", "offline", "no_key"};
 
+// What went out and came back to begin a link, copies too. With what the router
+// counts they tell which way packets get lost.
+typedef struct {
+    uint32_t hellos, unsent, no_arp, welcomes; // the network refused it; it had no hardware address to send it to
+    int err;                    // why it did last
+} count_t;
+
 typedef struct {
     uint8_t ieee[8], key[RELAY_KEY];
     char host[RELAY_HOST];
@@ -103,6 +110,9 @@ typedef struct {
         uint32_t hash, at_ms;
     } told[TOLD];
     uint8_t next_told;
+    count_t count, before;      // since the start, and when the link was lost
+    uint32_t hello_ms, welcome_ms, lost_ms;
+    bool gone;                  // since lost_ms
 } relay_t;
 
 // A message at a router.
@@ -309,6 +319,9 @@ static void end_all(const relay_t *r)
 
 static void lost(relay_t *r)
 {
+    r->gone = true;
+    r->lost_ms = bridge_ms();
+    r->before = r->count;
     ESP_LOGI(TAG, "%s doesn't answer", name_of(r));
     look(r);
 }
@@ -833,7 +846,15 @@ static void linked(relay_t *r, const relay_packet_t *m)
         r->ip = r->to;
         s.unsaved = true;
     }
-    ESP_LOGI(TAG, "%s is linked over Wi-Fi", name_of(r));
+    if (r->gone) {
+        ESP_LOGI(TAG, "%s is linked over Wi-Fi again after %u s: called %u times, %u of them not sent and %u without its hardware address, %u answers",
+                 name_of(r), (unsigned)(since(r->lost_ms) / 1000), (unsigned)(r->count.hellos - r->before.hellos),
+                 (unsigned)(r->count.unsent - r->before.unsent), (unsigned)(r->count.no_arp - r->before.no_arp),
+                 (unsigned)(r->count.welcomes - r->before.welcomes));
+    } else {
+        ESP_LOGI(TAG, "%s is linked over Wi-Fi", name_of(r));
+    }
+    r->gone = false;
     told_state(r, &m->welcome.state);
     step(r, 0); // the first ping, which is what begins the session there
 }
@@ -941,15 +962,20 @@ static void take_in(const uint8_t *p, size_t len)
             continue;
         }
         relay_packet_t m;
+        const bool mine = !memcmp(session, r->mine, RELAY_NONCE);
         const bool back = !memcmp(session, r->its, RELAY_NONCE) || !memcmp(session, r->forgot, RELAY_NONCE);
-        if (r->link == L_DOWN || (memcmp(session, r->mine, RELAY_NONCE) && !back) || !relay_read(p, len, r->key, relays_hmac, &m) ||
+        if ((r->link == L_DOWN && !mine) || (!mine && !back) || !relay_read(p, len, r->key, relays_hmac, &m) ||
             back != (m.type == RELAY_UNKNOWN)) {
             continue;
         }
+        if (m.type == RELAY_WELCOME) {
+            r->count.welcomes++;
+            r->welcome_ms = bridge_ms();
+        }
         if (m.type == RELAY_UNKNOWN) {
             unknown(r, &m);
-        } else if (m.type == RELAY_WELCOME && r->link == L_HELLO) {
-            linked(r, &m);
+        } else if (m.type == RELAY_WELCOME && !is_open(r)) {
+            linked(r, &m); // also when it comes late, after the bridge gave up: it is signed, and for the last look
         } else if (m.type == RELAY_NO_LINK && r->link == L_HELLO && !memcmp(m.no_link.ieee, r->ieee, 8)) {
             // Anybody can say so: the answer that counts may still come.
             r->why = m.no_link.why <= 3 && m.no_link.why > r->why ? m.no_link.why : r->why;
@@ -1096,14 +1122,39 @@ static size_t link_out(relay_t *r, uint8_t *p, uint32_t *ip, uint16_t *port)
     return relay_ping(p, &to);
 }
 
-static size_t next_out(uint8_t *p, uint32_t *ip, uint16_t *port)
+// to: which router a hello goes to; none for anything else.
+static size_t next_out(uint8_t *p, uint32_t *ip, uint16_t *port, uint8_t to[8])
 {
     *port = RELAY_PORT;
+    memset(to, 0, 8);
     size_t n = job_out(p, ip);
     for (int i = 0; !n && i < s.n; i++) {
-        n = link_out(s.relay[i], p, ip, port);
+        relay_t *r = s.relay[i];
+        n = link_out(r, p, ip, port);
+        if (n && r->link == L_HELLO) {
+            r->count.hellos++;
+            r->hello_ms = bridge_ms();
+            memcpy(to, r->ieee, 8);
+        }
     }
     return n;
+}
+
+// What became of a hello. One without a hardware address waits in the network's
+// own queue for the answer to its question, and the network calls it sent.
+static void called(const uint8_t to[8], bool there, int err)
+{
+    if ((there && !err) || !zb_ieee_set(to)) {
+        return;
+    }
+    bridge_lock();
+    relay_t *r = relay_of(to);
+    if (r) {
+        r->count.no_arp += !there;
+        r->count.unsent += err != 0;
+        r->count.err = err ? err : r->count.err;
+    }
+    bridge_unlock();
 }
 
 // ---- The socket, without the lock ---------------------------------------------------------------------
@@ -1163,14 +1214,18 @@ void relays_poll(void)
     for (int i = 0; open && i < 16; i++) {
         uint32_t ip = 0;
         uint16_t port = 0;
+        uint8_t to[8];
         bridge_lock();
-        const size_t n = next_out(s.packet, &ip, &port);
+        const size_t n = next_out(s.packet, &ip, &port, to);
         bridge_unlock();
         if (!n) {
             break;
         }
         const struct sockaddr_in a = address(ip, port);
-        sendto(s.fd, s.packet, n, 0, (const struct sockaddr *)&a, sizeof(a)); // one that fails is like one that gets lost
+        const bool there = !zb_ieee_set(to) || nb_net_knows(a.sin_addr.s_addr);
+        errno = 0;
+        const bool sent = sendto(s.fd, s.packet, n, 0, (const struct sockaddr *)&a, sizeof(a)) >= 0; // one that fails is like one that gets lost
+        called(to, there, sent ? 0 : errno ? errno : -1);
     }
 }
 
@@ -1210,6 +1265,19 @@ cJSON *nb_bridge_relays_json(void)
             }
             if (r->used) {
                 cJSON_AddNumberToObject(o, "used", since(r->used_ms) / 1000);
+            }
+            if (r->count.hellos) {
+                cJSON_AddNumberToObject(o, "hellos", r->count.hellos);
+                cJSON_AddNumberToObject(o, "hello_ago", since(r->hello_ms) / 1000);
+                cJSON_AddNumberToObject(o, "unsent", r->count.unsent);
+                cJSON_AddNumberToObject(o, "no_arp", r->count.no_arp);
+                cJSON_AddNumberToObject(o, "welcomes", r->count.welcomes);
+            }
+            if (r->count.err) {
+                cJSON_AddNumberToObject(o, "errno", r->count.err);
+            }
+            if (r->count.welcomes) {
+                cJSON_AddNumberToObject(o, "welcome_ago", since(r->welcome_ms) / 1000);
             }
         }
         cJSON_AddItemToArray(a, o);

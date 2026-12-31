@@ -313,6 +313,49 @@ static const char *tested(const char *id)
     return "never";
 }
 
+// What went out and what came back to begin a link, and an answer that comes late.
+static void counted(zb_dev_t *lamp, const char *id)
+{
+    relay_t *q = s.relay[0];
+    count_t was = q->count;
+    int hellos = zr.hellos;
+    lan.strange = true; // no hardware address: the network says that it was sent
+    run(120000);
+    CHECK(!there(lamp) && zr.hellos == hellos && q->count.hellos > was.hellos + 6 && !q->count.unsent && !q->count.err);
+    CHECK(q->count.no_arp - was.no_arp == q->count.hellos - was.hellos && q->count.welcomes == was.welcomes);
+    lan.strange = false;
+    lan.full = true;
+    was = q->count;
+    run(300000);
+    CHECK(!there(lamp) && q->count.unsent - was.unsent == q->count.hellos - was.hellos && q->count.unsent && q->count.err == ENOMEM);
+    CHECK(q->count.no_arp == was.no_arp);
+    lan.full = false;
+    was = q->count;
+    CHECK_STR(tested(id), "delivered");
+    CHECK(there(lamp) && !q->gone && q->count.hellos == was.hellos + 1 && zr.hellos == hellos + 1 && q->count.welcomes == was.welcomes + 1);
+
+    lan.there = false;
+    run(70000);
+    CHECK(!there(lamp));
+    lan.there = true;
+    hellos = zr.hellos;
+    while (zr.hellos == hellos) {
+        run(STEP_MS);
+    }
+    lan.there = false; // the answer is all that gets through, and that late
+    for (int i = 0; i < 200; i++) {
+        wire[i].at += wire[i].used ? 20000 : 0;
+    }
+    was = q->count;
+    run(19000);
+    CHECK_STR(state(lamp), "away");
+    CHECK(q->count.welcomes == was.welcomes);
+    lan.there = true;
+    run(1200);
+    CHECK(there(lamp) && q->count.welcomes == was.welcomes + 1);
+    CHECK_STR(tested(id), "delivered");
+}
+
 static void forget_all(void)
 {
     if (s.fd > 0) {
@@ -382,7 +425,8 @@ int main(int argc, char **argv)
     CHECK(zb.shown >= 1 && zr.hellos == 1 && zr.pings == 1 && zr.sessions == 1 && there(lamp));
     cJSON *list = nb_bridge_relays_json();
     char *text = cJSON_PrintUnformatted(list);
-    CHECK_STR(text, "[{\"ieee\":\"000706050403020A\"},{\"ieee\":\"0007060504030209\",\"state\":\"ready\",\"host\":\"ZigRouter-5\",\"ip\":\"10.0.0.5\",\"rssi\":-61}]");
+    CHECK_STR(text, "[{\"ieee\":\"000706050403020A\"},{\"ieee\":\"0007060504030209\",\"state\":\"ready\",\"host\":\"ZigRouter-5\",\"ip\":\"10.0.0.5\",\"rssi\":-61,"
+                    "\"hellos\":1,\"hello_ago\":0,\"unsent\":0,\"no_arp\":0,\"welcomes\":1,\"welcome_ago\":0}]");
     cJSON_free(text);
     cJSON_Delete(list);
     lan.packets = 0;
@@ -498,6 +542,7 @@ int main(int argc, char **argv)
     told(r, "ZigRouter-5", ROUTER, 1, -1);
     run(500);
     CHECK_STR(state(lamp), "ready");
+    counted(lamp, id);
 
     // Its address changes: it says so over Zigbee and the link goes along, or it
     // is found by its name, and kept.

@@ -30,7 +30,9 @@
 #include "sdkconfig.h"
 #include "nb_net_priv.h"
 #include "nb_settings.h"
+#include "lwip/etharp.h"
 #include "lwip/ip4_addr.h"
+#include "lwip/netif.h"
 
 static const char *TAG = "wifi";
 
@@ -449,6 +451,34 @@ bool nb_net_own_ip(const char *ip)
     char own[16];
     return (netif_ip(g_net.got_ip ? g_net.sta : NULL, own, sizeof(own)) && strcmp(ip, own) == 0) ||
            (netif_ip(g_net.eth_ip ? g_net.eth : NULL, own, sizeof(own)) && strcmp(ip, own) == 0);
+}
+
+typedef struct {
+    ip4_addr_t ip;
+    bool near, known;
+} who_t;
+
+static esp_err_t look_up(void *arg)
+{
+    who_t *w = arg;
+    struct netif *n;
+    NETIF_FOREACH(n)
+    {
+        struct eth_addr *mac;
+        const ip4_addr_t *ip;
+        if (netif_is_up(n) && (n->flags & NETIF_FLAG_ETHARP) && !ip4_addr_isany(netif_ip4_addr(n)) &&
+            ip4_addr_netcmp(&w->ip, netif_ip4_addr(n), netif_ip4_netmask(n))) {
+            w->near = true;
+            w->known |= etharp_find_addr(n, &w->ip, &mac, &ip) >= 0;
+        }
+    }
+    return ESP_OK;
+}
+
+bool nb_net_knows(uint32_t addr)
+{
+    who_t w = {.ip.addr = addr};
+    return esp_netif_tcpip_exec(look_up, &w) != ESP_OK || !w.near || w.known; // one behind a router has none here
 }
 
 int nb_net_rssi(void)

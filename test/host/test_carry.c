@@ -292,6 +292,37 @@ static void refused(void)
     CHECK(SEND(3000, 0x0104, 6, 1, 3) == RELAY_UNDELIVERED && air.n == 2);
     air.refuses = false;
 
+    // The radio says that nothing got there, but the device has answered it.
+    static const uint8_t ON[] = {0x01, 0x42, 0x01}, MADE[] = {0x05, 0x5F, 0x11, 0x42, 0x01};
+    static const struct {
+        uint16_t node, cluster;
+        uint8_t ep, len, data[8];
+        bool mine;
+    } SAID[] = {{0x1001, 6, 1, 5, {0x18, 0x42, 0x0B, 0x01, 0x00}, true},  // its default response
+                {0x1001, 6, 1, 7, {0x18, 0x42, 0x01, 0, 0, 0, 0x10}, true}, // a reading
+                {0x1001, 6, 1, 5, {0x18, 0x43, 0x0B, 0x01, 0x00}, false}, // to another one
+                {0x1001, 6, 2, 5, {0x18, 0x42, 0x0B, 0x01, 0x00}, false}, // another of its keys
+                {0x1001, 8, 1, 5, {0x18, 0x42, 0x0B, 0x01, 0x00}, false},
+                {0x1002, 6, 1, 5, {0x18, 0x42, 0x0B, 0x01, 0x00}, false}, // another device
+                {0x1001, 6, 1, 7, {0x18, 0x42, 0x0A, 0, 0, 0x10, 1}, false}, // a report has a number of its own
+                {0x1001, 6, 1, 3, {0x19, 0x42, 0x01}, false}};
+    for (size_t i = 0; i < 2 * sizeof(SAID) / sizeof(SAID[0]); i++) {
+        const size_t k = i / 2;
+        const bool made = i & 1;
+        const uint8_t tag = air.tag;
+        CHECK(send_as(++br.counter, lamp, 3000, 0x0104, 6, 1, made ? MADE : ON, made ? 5 : 3) == -1 && air.tag != tag);
+        const uint32_t counter = br.counter;
+        CHECK(carry_heard(SAID[k].node, 0x0104, SAID[k].cluster, SAID[k].ep, 200, SAID[k].data, SAID[k].len));
+        CHECK(send_as(counter, lamp, 3000, 0x0104, 6, 1, made ? MADE : ON, made ? 5 : 3) == RELAY_WORKING); // the radio isn't done with it
+        if (i % 3) {
+            carry_sent(air.tag, false);
+        } else { // or never says
+            clock_ms += 8001;
+            carry_tick(true);
+        }
+        CHECK(send_as(counter, lamp, 3000, 0x0104, 6, 1, made ? MADE : ON, made ? 5 : 3) == (SAID[k].mine ? RELAY_DELIVERED : RELAY_UNDELIVERED));
+    }
+
     // A binding: only of that device, and only to this router.
     uint8_t b[22] = {9};
     memcpy(b + 1, lamp, 8);

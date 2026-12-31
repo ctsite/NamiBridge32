@@ -74,6 +74,10 @@ bool nb_net_ip(char *out, size_t len);
 bool nb_net_wifi_ip(char *out, size_t len);
 // Whether `ip` is one of the bridge's own addresses.
 bool nb_net_own_ip(const char *ip);
+// Whether the bridge has the hardware address of a host in its own network
+// (network byte order). What is sent to one without waits until it answers a
+// broadcast. Not with a lock held: the network's task is asked.
+bool nb_net_knows(uint32_t addr);
 int nb_net_rssi(void);                    // 0 when not connected
 const char *nb_net_rssi_level(int rssi);  // "excellent", "good", "fair", "weak"
 bool nb_net_saved_ssid(char *out, size_t len);

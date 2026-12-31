@@ -32,6 +32,9 @@ typedef struct {
     uint32_t counter;           // 0: none
     int64_t at;
     uint8_t result, lqi, tag;
+    uint16_t node, cluster;
+    uint8_t ep, seq;            // of the message, for the device's answer to it
+    bool answered;              // while the radio still waited for its delivery
 } job_t;
 
 typedef struct {
@@ -234,6 +237,13 @@ static void on_send(uint32_t counter, bool fresh, const uint8_t *b, size_t n)
         }
         j->lqi = near->lqi;
         j->tag = CARRY_TAG | ++s->tag;
+        const size_t seq = data[0] & 0x04 ? 3 : 1; // after a maker's code
+        if (profile && len > seq) {
+            j->node = near->node;
+            j->cluster = cluster;
+            j->ep = ep;
+            j->seq = data[seq];
+        }
         // When it can't be told whether the radio took it, it may have gone out.
         if (!s->host.send(near->node, profile, cluster, ep, j->tag, data, (uint8_t)len)) {
             ended(j, RELAY_UNDELIVERED);
@@ -246,8 +256,27 @@ void carry_sent(uint8_t tag, bool delivered)
     for (int i = 0; s && i < JOBS; i++) {
         job_t *j = &s->job[i];
         if (j->counter && j->result == RELAY_WORKING && j->tag == tag) {
-            ended(j, delivered ? RELAY_DELIVERED : RELAY_UNDELIVERED);
+            ended(j, delivered || j->answered ? RELAY_DELIVERED : RELAY_UNDELIVERED);
         }
+    }
+}
+
+// It answered a message that is still under way, so it has it. Some lamps do so
+// at once, and a second later the radio says that nothing was delivered. The
+// bridge is told when the radio is done with it: its next message must not go
+// out beside one that is still repeated.
+static void got_it(uint16_t node, uint16_t cluster, uint8_t ep, const uint8_t *data, uint8_t len)
+{
+    zb_rd_t r = zb_rd(data, len);
+    zcl_hdr_t h;
+    if (!zcl_header(&r, &h) || h.cluster_specific ||
+        (h.cmd != ZCL_READ_RSP && h.cmd != ZCL_WRITE_RSP && h.cmd != ZCL_CONFIG_REPORT_RSP && h.cmd != ZCL_DEFAULT_RSP)) {
+        return; // the others have a number of the device's own
+    }
+    for (int i = 0; i < JOBS; i++) {
+        job_t *j = &s->job[i];
+        j->answered |= j->counter && j->result == RELAY_WORKING && j->ep && j->node == node && j->cluster == cluster && j->ep == ep &&
+                       j->seq == h.seq;
     }
 }
 
@@ -280,7 +309,13 @@ static void hand_over(kept_t *k)
 
 bool carry_heard(uint16_t node, uint16_t profile, uint16_t cluster, uint8_t ep, uint8_t lqi, const uint8_t *data, uint8_t len)
 {
-    if (!carry_ready() || !len || len > RELAY_HEARD || (profile && !carried(cluster))) {
+    if (!carry_ready() || !len || (profile && !carried(cluster))) {
+        return false;
+    }
+    if (profile) {
+        got_it(node, cluster, ep, data, len);
+    }
+    if (len > RELAY_HEARD) {
         return false;
     }
     if (s->n_kept == KEPT) {
@@ -496,7 +531,7 @@ void carry_tick(bool empty)
     for (int i = 0; i < JOBS; i++) {
         job_t *j = &s->job[i];
         if (j->counter && j->result == RELAY_WORKING && now() - j->at > GIVE_UP_MS) {
-            ended(j, RELAY_UNDELIVERED);
+            ended(j, j->answered ? RELAY_DELIVERED : RELAY_UNDELIVERED);
         }
     }
     while (s->n_kept && now() - s->kept[0].at >= KEPT_MS) {
