@@ -21,9 +21,9 @@ Pins, radio firmware and partition layouts: [docs/hardware.md](docs/hardware.md)
 | | |
 |---|---|
 | Runs in homes | Three Bridge Pros since December 2026, the largest with some 55 Zigbee devices. All three took over a Tasmota bridge's network from its backup |
-| Works on a board | Installing over Tasmota with its Wi-Fi kept, from one slot to two on both boards, updates from a file and, on a ZB-GW03, from the project's site, the rescue system and back, updating both kinds of Zigbee radio, triggers and webhooks, groups, the map, MQTT, a LampSmart Pro lamp, a Yeelight lamp, requests that wait for news of the devices |
-| Tested in QEMU and on a computer only | Links between switches, lamps behind a wall switch and groups from before on a ZB-GW03, putting the page on a phone's home screen (a simulated iPhone), Home Assistant's discovery (against its documented rules, not a real one), going back to Tasmota from a board that has two slots, strengthening another Zigbee network as a router, encrypted Xiaomi sensors and Tuya's `TS0601` devices |
-| Never tried | The web installer on a board, a Zigbee device on a ZB-GW03, updating a Zigbee device's own firmware, Ethernet, the SLZB-MR5U |
+| Works on a board | Installing over Tasmota with its Wi-Fi kept, from one slot to two on both boards, updates from a file and, on a ZB-GW03, from the project's site, the rescue system and back, updating both kinds of Zigbee radio, triggers and webhooks, groups, the map, MQTT, a LampSmart Pro lamp, a Yeelight lamp, requests that wait for news of the devices, a ZigRouter set up for a lamp and reading it over Wi-Fi when the page tests that, and a ZB-GW03 that strengthens another NamiBridge32's Zigbee network, with its devices' names and its map, and on a network cable takes a ZigRouter's place for a lamp in that same test |
+| Tested in QEMU and on a computer only | Links between switches, lamps behind a wall switch and groups from before on a ZB-GW03, putting the page on a phone's home screen (a simulated iPhone), Home Assistant's discovery (against its documented rules, not a real one), going back to Tasmota from a board that has two slots, a command that goes over Wi-Fi by itself because Zigbee didn't deliver it, a ZigRouter that a device reports to as well, encrypted Xiaomi sensors and Tuya's `TS0601` devices |
+| Never tried | The web installer on a board, a Zigbee device on a ZB-GW03, updating a Zigbee device's own firmware, pulling the network cable while the bridge runs, the SLZB-MR5U |
 
 Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://github.com/ctsite/NamiBridge32/releases) marked as pre-releases, and bridges are offered them only when *Channel* on their Firmware page is set to Beta.
 
@@ -33,7 +33,7 @@ Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://g
 - **Triggers.** When something happens, do something: switch a device, call a webhook, send a message over MQTT. By a device, the time, sunrise and sunset, or a start.
 - **Links** for two-way switches, which don't set each other off for ever.
 - **Circuits.** Lamps that a wall switch cuts off from power are bound to its key: whoever turns the lamp on turns on the key first ([docs/circuits.md](docs/circuits.md)).
-- **Over Wi-Fi when Zigbee doesn't get through.** A [ZigRouter](https://github.com/ctsite/ZigRouter) beside a device sends it the command, and so does another NamiBridge32 that strengthens the network, over Wi-Fi or a cable ([docs/wifi-backup.md](docs/wifi-backup.md)).
+- **Over Wi-Fi when Zigbee doesn't get through.** A [ZigRouter](https://github.com/ctsite/ZigRouter) beside a device sends it the command, and so does another NamiBridge32 that strengthens the network, over Wi-Fi or a cable ([docs/wifi-backup.md](docs/wifi-backup.md)). It needs ZigRouter 0.8.0 or later.
 - **Groups** with names, those that were in the network before included.
 - **A map of the network** in 3D, with how strong each link is.
 - **Bluetooth**, on boards with room for it: sensors of Xiaomi, Qingping, BTHome, ATC and pvvx, and LampSmart Pro lamps.

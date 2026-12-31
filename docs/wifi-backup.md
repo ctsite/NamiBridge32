@@ -6,7 +6,7 @@ Both have to be in the bridge's own Zigbee network, and somebody chooses the Zig
 
 - Nothing changes for a device without one: each message, state and answer is as before.
 - `USE_WIFI_BACKUP` (`CONFIG_NB_WIFI_BACKUP`): all three boards. `relay` in `features`. The bridge itself may be on Wi-Fi or on a cable; with a cable only the ZigRouter's end goes over the air.
-- What goes between the two is ZigRouter's protocol, version 1, `docs/wifi-link.md` in its repository. In the code here the ZigRouter is called *relay*, since a *backup* is the network's.
+- The ZigRouter needs 0.8.0 or later. What goes between the two is its protocol, version 1, [docs/wifi-link.md](https://github.com/ctsite/ZigRouter/blob/main/docs/wifi-link.md) in its repository. In the code here the ZigRouter is called *relay*, since a *backup* is the network's.
 
 ## Which way a message goes
 
