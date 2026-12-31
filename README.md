@@ -30,6 +30,7 @@ Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://g
 ## What it does
 
 - **Devices.** Switches and lamps are run from the list, key by key. Every device has a name, and so has every key of a wall switch. One that has to be paired again, after a new battery for example, keeps its names and triggers. Readings are shown as Tasmota's list has them.
+- **Battery devices that sleep** are read the moment they wake: say what you want to know, and the bridge asks when it hears the device. The page shows each question and what came of it, which helps to find out why one doesn't answer. Not on the ZB-GW03.
 - **Triggers.** When something happens, do something: switch a device, call a webhook, send a message over MQTT. By a device, the time, sunrise and sunset, or a start.
 - **Links** for two-way switches, which don't set each other off for ever.
 - **Circuits.** Lamps that a wall switch cuts off from power are bound to its key: whoever turns the lamp on turns on the key first ([docs/circuits.md](docs/circuits.md)).
