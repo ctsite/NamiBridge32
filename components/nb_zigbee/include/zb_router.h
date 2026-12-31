@@ -98,3 +98,6 @@ bool zb_router_leave(void);
 // result is in the status. False: not on a network, no hop known, or one runs.
 #define ZB_ROUTER_ASKS 4
 bool zb_router_test(void);
+// Begins to draw the map of the network (zb_walk.h). False: not on one, or it does
+// already.
+bool zb_router_map(void);

@@ -24,6 +24,7 @@
 #include "zb_cmnd.h"
 #include "zb_ha.h"
 #include "zb_router.h"
+#include "zb_walk.h"
 
 static const char *TAG = "bridge";
 
@@ -73,6 +74,7 @@ static struct {
     uint8_t rp_ieee[8];
     uint16_t rp_node;
     char rp_do;                 // what the page wants of it: 's'earch, 'j'oin, 'l'eave, 't'est
+    bool rp_map;                // and to draw the map
     uint16_t rp_pan;
     char leave;                 // LEAVE, or 0
     char after[72];             // AFTER, or ""
@@ -1196,6 +1198,7 @@ static void repeater_tick(void)
     lock();
     const char what = s.rp_do;
     const uint16_t pan = s.rp_pan;
+    const bool map = s.rp_map;
     s.rp_do = 0;
     unlock();
     if (what == 's') {
@@ -1206,6 +1209,9 @@ static void repeater_tick(void)
         zb_router_leave();
     } else if (what == 't') {
         zb_router_test();
+    }
+    if (map) {
+        zb_router_map();
     }
     const zb_router_status_t *st = zb_router_status();
     const zb_neighbor_t *near;
@@ -1218,6 +1224,7 @@ static void repeater_tick(void)
     }
     s.rp = *st;
     s.rp.test.running |= s.rp_do == 't'; // asked for meanwhile
+    s.rp_map &= !map;
     if (n >= 0) {
         free(s.rp_near);
         s.rp_near = n ? malloc((size_t)n * sizeof(*near)) : NULL;
@@ -1313,6 +1320,7 @@ static void bridge_task(void *arg)
     }
     carrier_start(s.repeater);
     near_start(s.repeater);
+    zb_walk_host(lock, unlock, bridge_utc);
 #endif
     zb_net_start(s.off && !s.repeater ? &RADIO_OFF : radio, radio_port(), &HOST);
     s.values_ms = now_ms() + VALUES_EVERY_MS;
@@ -1405,6 +1413,9 @@ bool nb_bridge_idle(void)
 {
     lock();
     bool busy = zb_net_permit_left() || zb_net_map()->running || zb_net_held();
+#ifdef USE_ZIGBEE_REPEATER
+    busy = busy || s.rp_map || zb_walk(true);
+#endif
 #ifdef USE_DEVICE_UPDATES
     busy = busy || zb_net_ota_busy(); // a restart would end it
 #endif
@@ -1850,40 +1861,104 @@ void nb_bridge_devices(uint32_t since, nb_bridge_asked_t how, nb_sink_t out, voi
 const char *nb_bridge_map_scan(void)
 {
     lock();
-    bool ok = zb_net_map_scan();
-    bool running = zb_net_map()->running;
+    bool ok;
+#ifdef USE_ZIGBEE_REPEATER
+    if (s.repeater) {
+        ok = !strcmp(state_name(), "online");
+        s.rp_map |= ok && !zb_walk(true); // the radio's task draws it
+    } else
+#endif
+    {
+        ok = zb_net_map_scan() || zb_net_map()->running;
+    }
     unlock();
-    return ok || running ? NULL : "offline";
+    return ok ? NULL : "offline";
 }
+
+#ifdef USE_ZIGBEE_REPEATER
+// Who is in the other network: [address, kind, name], the name as far as it was read
+// from the coordinator.
+static bool send_nodes(nb_sink_t out, void *ctx, const zb_walk_node_t *nodes, int n, uint16_t self)
+{
+    static const char *const TYPE[] = {"coordinator", "router", "end", "unknown"};
+    char t[64], name[ZB_NAME_MAX + 1];
+    int k = snprintf(t, sizeof(t), ",\"self\":%u,\"nodes\":[", self);
+    bool ok = out(ctx, t, (size_t)k);
+    for (int i = 0; ok && i < n; i++) {
+        k = snprintf(t, sizeof(t), "%s[%u,\"%s\"", i ? "," : "", nodes[i].node, TYPE[nodes[i].type & 3]);
+        ok = out(ctx, t, (size_t)k);
+        lock();
+        const bool named = near_name(nodes[i].node, name, sizeof(name)) && name[0];
+        unlock();
+        cJSON *j = named ? cJSON_CreateString(name) : NULL;
+        ok = ok && (!j || send_json(out, ctx, ",", j)) && out(ctx, "]", 1);
+    }
+    return ok && out(ctx, "]", 1);
+}
+#endif
 
 void nb_bridge_map(nb_sink_t out, void *ctx, bool live)
 {
     // Copied out: it is some kilobytes, and sending takes a while.
     lock();
-    const zb_map_t *all = zb_net_map(), *next = live ? zb_net_map_next() : NULL, *m = next ? next : all;
-    int nl = m->n_links, nr = m->n_routes;
+    const zb_map_t *all = zb_net_map(), *next = live ? zb_net_map_next() : NULL;
+    bool running = all->running;
+    int asked = all->asked, total = all->total;
+#ifdef USE_ZIGBEE_REPEATER
+    const zb_walk_t *walk = NULL;
+    if (s.repeater) {
+        const zb_walk_t *now = zb_walk(true);
+        walk = now && live ? now : zb_walk(false);
+        all = &zb_walk(false)->map;
+        next = now && live ? &now->map : NULL;
+        running = now || s.rp_map;
+        asked = now ? now->map.asked : s.rp_map ? 0 : all->asked;
+        total = now ? now->map.total : s.rp_map ? 0 : all->total;
+    }
+    const int nn = walk ? walk->n_nodes : 0;
+    const uint16_t self = nn ? walk->nodes[0].node : 0;
+    zb_walk_node_t *nodes = nn ? malloc((size_t)nn * sizeof(*nodes)) : NULL;
+    if (nodes) {
+        memcpy(nodes, walk->nodes, (size_t)nn * sizeof(*nodes));
+    }
+#endif
+    const zb_map_t *m = next ? next : all;
+    int nl = m->n_links, nr = m->n_routes, ns = m->n_silent;
     zb_link_t *links = nl ? malloc((size_t)nl * sizeof(*links)) : NULL;
     zb_route_t *routes = nr ? malloc((size_t)nr * sizeof(*routes)) : NULL;
+    uint16_t *silent = ns ? malloc((size_t)ns * sizeof(*silent)) : NULL;
     if (links) {
         memcpy(links, m->links, (size_t)nl * sizeof(*links));
     }
     if (routes) {
         memcpy(routes, m->routes, (size_t)nr * sizeof(*routes));
     }
+    if (silent) {
+        memcpy(silent, m->silent, (size_t)ns * sizeof(*silent));
+    }
+    const int64_t at = all->at;
+    unlock();
     char t[128];
     int n = snprintf(t, sizeof(t), "{\"running\":%s,\"live\":%s,\"asked\":%d,\"total\":%d,\"at\":%lld,\"silent\":[",
-                     all->running ? "true" : "false", next ? "true" : "false", all->asked, all->total, (long long)all->at);
+                     running ? "true" : "false", next ? "true" : "false", asked, total, (long long)at);
     bool ok = out(ctx, t, (size_t)n);
-    for (int i = 0; ok && i < m->n_silent; i++) {
-        n = snprintf(t, sizeof(t), "%s%u", i ? "," : "", m->silent[i]);
+    for (int i = 0; ok && silent && i < ns; i++) {
+        n = snprintf(t, sizeof(t), "%s%u", i ? "," : "", silent[i]);
         ok = out(ctx, t, (size_t)n);
     }
-    unlock();
+    free(silent);
+    ok = ok && out(ctx, "]", 1);
+#ifdef USE_ZIGBEE_REPEATER
+    if (s.repeater) {
+        ok = ok && send_nodes(out, ctx, nodes, nodes ? nn : 0, self);
+    }
+    free(nodes);
+#endif
     // [from, to, lqi, relation]
     char *buf = malloc(1024);
     size_t k = 0;
     if (ok && buf) {
-        k = (size_t)snprintf(buf, 1024, "],\"links\":[");
+        k = (size_t)snprintf(buf, 1024, ",\"links\":[");
         for (int i = 0; ok && links && i < nl; i++) {
             k += (size_t)snprintf(buf + k, 1024 - k, "%s[%u,%u,%u,%u]", i ? "," : "", links[i].from, links[i].to,
                                   links[i].lqi, links[i].rel);

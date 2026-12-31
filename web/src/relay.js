@@ -148,8 +148,11 @@ A.rlCarrySw = function () {
 
 // ---- On the network map --------------------------------------------------------------
 
-// The paths there are, each from a ZigRouter's node to the bridge.
+// The paths there are, each from a ZigRouter's node to the bridge. A repeater is at
+// the other end of the one it carries messages on.
 function rlArcs() {
+  var c = rpMode() && S.zb && S.zb.carrier, o = c && M.node[M.data.self], r = c && {state: c.linked ? 'ready' : 'away', used: c.used};
+  if (rpMode()) return c && c.on && c.key && o && o.d ? [{r: Object.assign(r, {ieee: o.d.ieee}), air: rlAir(r), o: o}] : [];
   return RL.list.map(function (r) { return {r: r, air: rlAir(r), o: mapNode(r.ieee)}; }).filter(function (a) { return a.air && a.o; });
 }
 // The bridge's own connection isn't in the list of ZigRouters.
@@ -164,6 +167,8 @@ function rlEnds(o) {
     return '<div><span class="el"' + langAttr(nm) + '>' + esc(nm) + '</span><span class="air">' + rlBars(r) + (r.rssi == null ? '' : '<span>' + esc(rlLink(r.rssi ? '' : 'cable')) + '</span>') + more + '</span></div>';
   };
   if (!as.length) return '';
+  // How the coordinator is connected isn't told there.
+  if (rpMode()) return '<div class="wpg"><b>' + T('wp.path') + '</b>' + end(as[0].o, {rssi: rlWired() ? 0 : w.rssi}, '<span class="air ' + as[0].air + '">' + esc(rlState(as[0].r)) + '</span>') + '</div>';
   var here = end(M.node[0], {rssi: rlWired() ? 0 : w.rssi}, ''), there = as.map(function (a) { return end(a.o, a.r, '<span class="air ' + a.air + '">' + esc(rlState(a.r)) + '</span>'); }).join('');
   return '<div class="wpg"><b>' + T('wp.path') + '</b>' + (o.n ? there + here : here + there) + '</div>';
 }

@@ -201,6 +201,95 @@ const fits = async (p, lang, width, s) => {
   ok(!r.key.length, lang + ' ' + s + ' shows something raw', r.key);
 };
 
+// The map of that network: who is there is told with it, under the names their
+// coordinator has, and none of the bridge's own devices is in it.
+const strengthMap = async (p, m, lang) => {
+  const zh = lang !== 'en', w = (en, z) => zh ? z : en, text = () => p.run('document.body.innerText'), has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, 20000);
+  const go = async (hash, x, why) => { await p.run(`location.hash=${JSON.stringify(hash)}`); await has(x, why); }, tab = () => p.run(`document.querySelector('.tabs [aria-current=page]').innerText.trim()`), pic = n => SHOTS && p.shot(join(SHOTS, `rpmap-${lang}-${n}.png`));
+  const refused = async why => { const r = await fetch(m.base + '/api/map/scan', {method: 'POST', headers: {'X-Nami': '1', 'Content-Type': 'application/json'}, body: '{}'}); ok(!r.ok && (await r.json()).error === 'offline', why); };
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#map');
+  await has(w('19 devices', '19 個裝置'), 'its own network, before');
+  await toRepeater(m);
+  await m.poke({rp: {state: 'no_network', error: ''}});
+  // The page that stayed open knows of the change, and forgets what it had.
+  await p.until(`[...document.querySelectorAll('.tabs button')].some(b=>b.innerText.trim()===${JSON.stringify(w('Repeater', '增強器'))})`, 'the other role', 20000);
+  await go('#repeater', w('Join the Network to Strengthen', '加入要增強的網路'));
+  await go('#map', w('Join a network first', '加入網路後'), 'no network, no map');
+  await refused('nor is one drawn');
+  await m.poke({rp: {state: 'online', lqi: 214, via: '0x0000', direct: true, names: {at: m.base.replace('http://', '')}}});
+  await go('#repeater', w('Joined the Network', '已加入網路'));
+  await p.until(`!!document.querySelector('[data-v="#map"]')`, 'the way to the map');
+  await p.run(`document.querySelector('[data-v="#map"]').click()`);
+  await has(w('See how this network is connected', '看看這個網路怎麼連'), 'nobody has drawn it yet');
+  ok(await tab() === w('Repeater', '增強器'), 'it belongs to that tab');
+  ok(!/19/.test(await p.run(`document.querySelector('.mpan').innerText`)), 'and shows nothing of its own', await text());
+  const name = (await m.get('reach')).name, co = name.length > 18 ? name.slice(0, 17) + '…' : name, me = w('This one', '這台');
+  await p.run(`(()=>{const c=CanvasRenderingContext2D.prototype,f=c.fillText,k=c.clearRect;window.told=[];window.last=[];window.at={};window.over=[];const both=()=>{const a=at["${co}"],b=at["${me}"];if(a&&b&&Math.abs(a[0]-b[0])<a[2]+b[2]&&Math.abs(a[1]-b[1])<13)over.push([location.hash,a,b])};c.clearRect=function(){if(last.length){told.push(last);both()}last=[];at={};return k.apply(this,arguments)};c.fillText=function(s,x,y){last.push(s);at[s]=[x,y,this.measureText(s).width/2];return f.apply(this,arguments)}})()`);
+  await p.run(`document.querySelector('[data-a=mapScan]').click()`);
+  await has(w('Asking device', '正在詢問第'), 'one after the other');
+  await has(w('12 devices. 5 go through this one. 1 weak link. 1 didn’t answer.', '共 12 個裝置。5 個經由這台。1 條微弱的連線。1 個沒有回應。'), 'the whole of it');
+  await pic('whole');
+  // This one and the coordinator are named from wherever one looks.
+  await sleep(900);
+  const key = k => p.run(`document.getElementById('mapc').dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true}))`), turn = async (...near) => { for (const k of near) await key(k); for (let i = 0; i < 42; i++) { await key('ArrowRight'); await sleep(20); } await sleep(300); };
+  await p.run(`told=[];document.getElementById('mapc').focus()`);
+  await turn();
+  const views = await p.run('told');
+  ok(views.length > 20 && views.every(v => v.includes(co) && v.includes(w('This one', '這台'))), 'both ends have their names in every view', [views.length, views.find(v => !v.includes(co) || !v.includes(w('This one', '這台')))]);
+  // Tapped, or chosen in the list.
+  const panel = async (id, ...xs) => { await p.run(`location.hash='#map/${id}'`); await p.until(`!!document.querySelector('.mpan .hdr')`, id); await sleep(150); const s = await p.run(`document.querySelector('.mpan').innerText.replace(/\\s+/g,' ')`);
+    for (const x of xs) ok(s.includes(x), id + ' says ' + x, s); ok(!await p.run(`!!document.querySelector('.mpan [data-v^="#device"]')`) && !/0x0000|undefined|null/.test(s), id + ' has no page here', s); await pic(id); };
+  await panel('0x3B9C', w('This one', '這台'), (await m.api('GET', '/api/info')).name || 'NamiBridge32', w('Straight to the coordinator', '直接連到協調器'), '84%', w('Through this one: ', '經由這台的裝置：'), w('and 3 more', '和另外 3 個'));
+  await panel('0xA771', '0xA771', w('Battery device', '電池裝置'), w('4 steps to the coordinator', '經過 4 段到達協調器'));
+  await turn('-', '-');
+  await panel('0xC3D8', w('It didn’t answer when the map was drawn', '繪製時它沒有回應'));
+  await turn();
+  await turn('+', '+');
+  await panel('0x4F2A', 'Hall ceiling light', '0x4F2A', '84%');
+  await panel('bridge', name, w('Coordinator', '協調器'));
+  // Its own way is the one it has now, as on its tab, whatever it was when the map was drawn.
+  await m.poke({rp: {lqi: 180, via: '0x4F2A', direct: false}});
+  await p.run(`location.hash='#map/0x3B9C'`);
+  await has(w('2 steps to the coordinator', '經過 2 段到達協調器'), 'its way now');
+  ok(/71%[^%]*Hall ceiling light/.test(await p.run(`document.querySelector('.mpan').innerText`)), 'by whom it goes now, and how well', await p.run(`document.querySelector('.mpan').innerText`));
+  // One that goes by this one on the map: they don't lead to each other.
+  await m.poke({rp: {via: '0xB6E0'}});
+  await has(w('Straight to the coordinator', '直接連到協調器'), 'never in a circle');
+  await m.poke({rp: {lqi: 214, via: '0x0000', direct: true}});
+  ok(!(await p.run('over')).length, 'and never one name over the other', await p.run('over.slice(0,4)'));
+  // The same without a picture; a coordinator that counts in halves isn't a weak one.
+  await p.run(`location.hash='#map'`);
+  await p.until(`!document.querySelector('.mpan .hdr')`);
+  await p.run(`document.querySelector('[data-a=mapView][data-v=list]').click()`);
+  await p.until(`!!document.querySelector('.mlist')`, 'the list');
+  const rows = await p.run(`[...document.querySelectorAll('.mlist [data-v^="#map/"]')].map(e=>[e.querySelector('.t1').innerText,(e.querySelector('.sg b')||{}).innerText||''])`);
+  ok(rows.length === 13 && rows.some(r => r[0] === 'Hall ceiling light' && r[1] === '84%') && rows.some(r => r[0] === '後陽台插座' && r[1] === '19%') && rows.some(r => r[0] === '0x90AE'), 'everybody, under the names there are', rows);
+  const own = (await m.get('devices')).devices.map(d => d.name).filter(n => n && !rows.some(r => r[0] === n)), all = await p.run(`document.querySelector('.mlist').innerText`);
+  ok(own.length > 9 && !own.some(n => all.includes(n)) && !(zh ? /橋接器/ : /the bridge\b/).test(all), 'and nothing of the bridge\'s own', all);
+  await pic('list');
+  await p.run(`document.querySelector('[data-a=mapView][data-v="3d"]').click()`);
+  await p.run(`document.querySelector('[data-a=back]').click()`);
+  await p.until(`location.hash==='#repeater'`, 'back to the tab');
+  // Names come by themselves when the map is where one arrives.
+  await m.poke({rp: {state: 'online', names: {at: m.base.replace('http://', '')}}});
+  await p.open(m.base + '/?again' + lang + '#map');
+  await p.until(`!!document.querySelector('.mpan')`);
+  for (let i = 0; i < 60 && !(await m.get('zigbee')).names.count; i++) await sleep(200);
+  ok((await m.get('zigbee')).names.count === 55, 'the names were read for it');
+  // Another network has another map, and its own is back with its own role.
+  await m.api('POST', '/api/zigbee/repeater', {do: 'leave'});
+  await go('#repeater', w('Join the Network to Strengthen', '加入要增強的網路'));
+  await go('#map', w('Join a network first', '加入網路後'), 'gone with the network');
+  await m.poke({rp: {state: 'online'}});
+  ok((await m.get('map')).at === 0, 'at the bridge as well');
+  await m.api('PUT', '/api/zigbee', {on: true, repeater: false});
+  for (let i = 0; i < 60 && (await m.api('GET', '/api/info').catch(() => ({}))).role !== 'coordinator'; i++) await sleep(300);
+  await p.open(m.base + '/?own' + lang + '#map');
+  await has(w('19 devices', '19 個裝置'), 'its own again');
+  ok(!(await text()).includes(w('This one', '這台')), 'as it was');
+};
+
 // In that network: what its pages show, and what goes wrong there.
 const strengthens = async (p, m, lang) => {
   const {text, act, shot} = lampTools(p), zh = lang !== 'en', has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, 20000), pic = n => shot(lang, 'rp-' + n);
@@ -329,11 +418,11 @@ const strengthens = async (p, m, lang) => {
 
   // The other tabs: what works, and what rests in one row.
   await go('#bridge', zh ? 'Zigbee 無線模組' : 'Zigbee Radio');
-  ok(await p.run(`!document.querySelector('[data-v="#map"]')&&!document.querySelector('[data-v="#drivers"]')&&!document.querySelector('.r [role=switch]')`), 'no map, drivers or Zigbee switch');
+  ok(await p.run(`!document.querySelector('[data-v="#map"]')&&!document.querySelector('[data-v="#drivers"]')&&!document.querySelector('.r [role=switch]')`), 'no drivers or Zigbee switch, and the map is on the first tab');
   await pic('bridge');
   await go('#zigbee', 'EmberZNet');
   ok(await p.run(`!document.querySelector('[data-a=rpAsk]')&&!!document.querySelector('[data-a=zbFw]')`), 'the radio and its firmware, nothing else', await text());
-  for (const gone of ['groups', 'group/1', 'map', 'drivers']) {
+  for (const gone of ['groups', 'group/1', 'drivers']) {
     await p.run(`location.hash='#${gone}'`);
     await p.until(`location.hash==='#repeater'`, gone + ' leads to the first tab');
   }
@@ -3259,9 +3348,11 @@ const FLOWS = {
   repeaterEn: (p, m) => strengthen(p, m, 'en'),
   repeaterInZh: (p, m) => strengthens(p, m, 'zh-Hant'),
   repeaterInEn: (p, m) => strengthens(p, m, 'en'),
+  repeaterMapZh: (p, m) => strengthMap(p, m, 'zh-Hant'),
+  repeaterMapEn: (p, m) => strengthMap(p, m, 'en'),
   // Its screens in every state, on the narrowest phone.
   async repeaterNarrow(p, m) {
-    const rp = d => m.poke({rp: d}), HERE = ['repeater', 'rpnear', 'rpinfo', 'rprest', 'devices', 'triggers', 'trigger/new', 'add', 'bridge', 'zigbee'];
+    const rp = d => m.poke({rp: d}), HERE = ['repeater', 'map', 'rpnear', 'rpinfo', 'rprest', 'devices', 'triggers', 'trigger/new', 'add', 'bridge', 'zigbee'];
     const STATES = [[{state: 'online', lqi: 214}, HERE], ...['', 'hidden', 'locked'].map(how => [{state: 'online', lqi: 215, names: {how}}, ['rpnear', 'rpnear']]), [{state: 'online', lqi: 0, via: null, direct: false, children: 0}, ['repeater', 'rpinfo']], [{state: 'online', lqi: 40, direct: false, via: '0x1E64'}, ['repeater', 'rpinfo']],
       ...['none', 'closed', 'failed', 'removed', ''].map(error => [{state: 'no_network', error}, ['repeater']]), [{state: 'choosing'}, ['repeater']], [{state: 'joining'}, ['repeater']], [{state: 'searching'}, ['repeater']],
       [{state: 'no_answer'}, ['repeater', 'rpinfo']], [{state: 'old_firmware'}, ['repeater', 'add']]];

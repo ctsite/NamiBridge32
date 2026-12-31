@@ -31,10 +31,11 @@ function loadMap() {
 }
 // What the scan has found, and for those it hasn't asked yet what was known.
 function soFar(m) {
-  var old = M.full || {links: [], routes: []}, told = {}, sent = {}, from = function (l) { return l[0]; };
+  var old = m.at && M.full || {links: [], routes: [], nodes: []}, told = {}, sent = {}, from = function (l) { return l[0]; };
   m.links.forEach(function (l) { told[from(l)] = 1; });
   m.routes.forEach(function (l) { sent[from(l)] = 1; });
-  return Object.assign({}, m, {links: m.links.concat(old.links.filter(function (l) { return !told[from(l)]; })), routes: m.routes.concat(old.routes.filter(function (l) { return !sent[from(l)]; }))});
+  return Object.assign({}, m, {links: m.links.concat(old.links.filter(function (l) { return !told[from(l)]; })), routes: m.routes.concat(old.routes.filter(function (l) { return !sent[from(l)]; })),
+    nodes: m.nodes && m.nodes.concat((old.nodes || []).filter(function (n) { return !m.nodes.some(function (x) { return x[0] === n[0]; }); }))});
 }
 // The links that are new begin to grow, those next to the bridge first, one
 // after the other until the next answer.
@@ -56,22 +57,24 @@ function opening(now) {
 // ---- Who goes through whom -------------------------------------------------------
 
 // Fills M.node: address -> {d, up: the next step to the bridge, hops, lqi
-// of that step, x, y, z}. The bridge is 0.
+// of that step, x, y, z}. The bridge is 0. In another network that is its
+// coordinator, and who is there is told with the map.
 function model() {
-  var m = M.data, q = {}, up = {}, by = {}, k, key = pair;
+  var m = M.data, q = {}, up = {}, by = {}, k, key = pair, far = rpMode(), scale = far ? rmScale(m) : 0;
   if (!m) return;
   // A link is as good as its worse direction. 0 is a neighbour that didn't
   // tell, not a bad signal.
   m.links.forEach(function (l) {
-    var i = key(l[0], l[1]), v = (l[0] ? l[2] : heardAs(l[2])) || null;
+    var i = key(l[0], l[1]), v = (l[0] ? l[2] : far ? Math.min(254, l[2] * scale) : heardAs(l[2])) || null;
     q[i] = q[i] && v ? Math.min(q[i], v) : q[i] || v;
     if (l[3] === 1) up[l[1]] = l[0];
   });
   m.routes.forEach(function (r) { if (r[1] === 0) up[r[0]] = r[2]; });
+  if (far) rmOwn(m, up, q);
   M.q = q;
   M.links = Object.keys(q).map(function (i) { var p = i.split('/'); return [+p[0], +p[1], q[i]]; });
   by[0] = {n: 0, hops: 0, kids: [], hang: []};
-  D.list.forEach(function (d) { if (d.node != null) by[d.node] = {n: d.node, d: d, kids: [], hang: [], silent: m.silent.indexOf(d.node) >= 0}; });
+  (far ? rmDevs(m) : D.list).forEach(function (d) { if (d.node != null) by[d.node] = {n: d.node, d: d, kids: [], hang: [], silent: m.silent.indexOf(d.node) >= 0}; });
   for (k in by) {
     if (+k === 0) continue;
     var x = by[k], best = -1;
@@ -173,15 +176,17 @@ function worst(o) {
   c.forEach(function (s, i) { if (i < c.length - 1 && s.lqi != null && (w == null || s.lqi < w.lqi)) w = s; });
   return w;
 }
-function mapName(o) { return o.n === 0 ? bridgeName() : devName(o.d); }
+function mapName(o) { return rpMode() ? rmName(o) : o.n === 0 ? bridgeName() : devName(o.d); }
+// Where every way leads, within a sentence.
+function mapTo() { return {to: t(rpMode() ? 'rp.toCo' : 'mp.toBr')}; }
 // The bridge can be picked where it has more to tell than its name.
-function mapNode(id) { var d = D.by[id]; return id === 'bridge' ? arcs().length ? M.node[0] : null : d && M.node[d.node]; }
+function mapNode(id) { var d = D.by[id]; return id === 'bridge' ? arcs().length || M.data && (M.data.nodes || []).length ? M.node[0] : null : rpMode() ? M.node[parseInt(id, 16)] : d && M.node[d.node]; }
 function arcs() { return can('relay') && M.data ? rlArcs() : []; }
 
 // ---- The page --------------------------------------------------------------------
 
 // One picked in the list is shown in the picture, and Back leads to the list.
-var mapBack = cameFrom('#bridge');
+function mapBack() { return cameFrom(rpMode() ? '#repeater' : '#bridge')(); }
 BACK.map = function () { return M.back && !M.asList ? '#map' : mapBack(); };
 ENTER.map = function (ieee, from) {
   if (from !== 'map') M.back = M.back && trail.back;
@@ -191,11 +196,15 @@ ENTER.map = function (ieee, from) {
   M.vy = M.vp = 0;
   if (from !== 'map') { M.born = 0; M.at = {}; M.mine = false; }
   if (ieee) M.asList = false;
-  loadDevices().then(loadMap).then(R);
-  if (can('relay')) loadRelays().then(rlMap).then(R);
+  // Not the one of the network it was in before it changed its role.
+  if (M.data && !!M.data.nodes !== rpMode()) { M.data = M.full = null; M.spot = {}; }
+  mapLoad().then(R);
+  if (can('relay')) (rpMode() ? loadBridge() : loadRelays().then(rlMap)).then(R);
 };
+function mapLoad() { return (rpMode() ? rpLoad() : loadDevices()).then(loadMap); }
+function mapDead() { return (rpMode() ? S.zb || {} : D).state !== 'online'; }
 LEAVE.map = function (to) { M.last = 0; if (to !== 'map') { cancelAnimationFrame(M.raf); M.raf = 0; } };
-POLL.map = [function () { return M.data && M.data.running ? 1000 : 10000; }, function () { return Promise.all([loadDevices().then(loadMap), can('relay') && Promise.resolve(rlPoll()).then(function (r) { return r !== 0 && rlMap(); })]); }];
+POLL.map = [function () { return M.data && M.data.running ? 1000 : 10000; }, function () { return Promise.all([mapLoad(), can('relay') && Promise.resolve(rlPoll()).then(function (r) { return r !== 0 && rlMap(); })]); }];
 A.mapScan = function () {
   api('POST', '/api/map/scan').then(function (r) { if (r.ok) { if (M.data) M.data.running = true; S.lastPoll = 0; } else fail(r); R(); });
 };
@@ -228,30 +237,32 @@ function wayOf(o) {
 function reachText(o) {
   if (cutOff(o.d)) return t('ci.' + powerOf(o.d));
   if (byWifi(o.d)) return t('wp.nowT', {by: rlName(o.d.relay.by)});
-  if (o.hops == null) return t('mp.lone');
+  if (o.hops == null) return t('mp.lone', mapTo());
   var w = worst(o), c = chain(o);
-  if (!w) return o.hops === 1 ? t('mp.direct') : tn('mp.hops', o.hops);
-  if (o.hops === 1) return t('mp.directQ', {q: t('lq.' + lqiOf(w.lqi))});
-  return tn('mp.hops', o.hops) + t('gap') + (lqiOf(w.lqi) === 'good' ? t('mp.allGood') : t('mp.worst', {a: mapName(w), b: mapName(M.node[w.up]), q: t('lq.' + lqiOf(w.lqi)), n: c.length}));
+  if (!w) return o.hops === 1 ? t('mp.direct', mapTo()) : tn('mp.hops', o.hops, mapTo());
+  if (o.hops === 1) return t('mp.directQ', Object.assign(mapTo(), {q: t('lq.' + lqiOf(w.lqi))}));
+  return tn('mp.hops', o.hops, mapTo()) + t('gap') + (lqiOf(w.lqi) === 'good' ? t('mp.allGood') : t('mp.worst', {a: mapName(w), b: mapName(M.node[w.up]), q: t('lq.' + lqiOf(w.lqi)), n: c.length}));
 }
-function mapRuns(m) { return '<p class="live">' + spin(16) + '<span>' + T('mp.run', {a: m.asked, b: m.total}) + '</span></p>'; }
+function mapRuns(m) { return '<p class="live">' + spin(16) + '<span>' + (m.total ? T('mp.run', {a: m.asked, b: m.total}) : T('loading')) + '</span></p>'; }
+function mapAsk() { return btn(t('mp.scan'), 'mapScan', {cls: 'sm', off: mapDead()}); }
+function mapLead() { return T(rpMode() ? 'rp.mapLead' : 'mp.firstLead'); }
 function mapPanel() {
   var m = M.data, o = M.sel && mapNode(M.sel), h = '';
   if (o) {
     h = '<div class="mpan" role="status"><div class="hdr"><b class="el"' + langAttr(mapName(o)) + '>' + esc(mapName(o)) + '</b><button type="button" class="ib" data-a="mapNone" aria-label="' + T('closeBtn') + '">' + ic('cross', 18) + '</button></div>';
-    if (!o.n) return h + '<p>' + T('wp.coord', {product: productName()}) + '</p>' + rlEnds(o) + '</div>';
-    return h +
-      (o.hops || byWifi(o.d) ? wayOf(o) : '') + '<p>' + esc(reachText(o)) + (o.guess && !byWifi(o.d) ? ' ' + T('mp.guess') : '') + '</p>' + facts(o.d) + (can('relay') ? rlEnds(o) : '') + btn(t('mp.open'), 'nav', {v: '#device/' + o.d.ieee, cls: 'b2 sm'}) + '</div>';
+    if (!o.n) return h + (rpMode() ? rmSub(o) : '<p>' + T('wp.coord', {product: productName()}) + '</p>') + (can('relay') ? rlEnds(o) : '') + '</div>';
+    return h + (o.d.far ? rmSub(o) : '') +
+      (o.hops || byWifi(o.d) ? wayOf(o) : '') + '<p>' + esc(reachText(o)) + (o.guess && !byWifi(o.d) ? ' ' + T('mp.guess') : '') + '</p>' + (o.d.me ? rmThru() : '') + facts(o.d) + (can('relay') ? rlEnds(o) : '') + (o.d.far ? '' : btn(t('mp.open'), 'nav', {v: '#device/' + o.d.ieee, cls: 'b2 sm'})) + '</div>';
   }
   if (m.running) return '<div class="mpan">' + mapRuns(m) + '</div>';
-  if (!m.at) return '<div class="mpan"><b>' + T('mp.first') + '</b><p>' + T('mp.firstLead') + '</p>' + btn(t('mp.scan'), 'mapScan', {cls: 'sm', off: D.state !== 'online'}) + '</div>';
+  if (!m.at) return '<div class="mpan"><b>' + T(rpMode() ? 'rp.mapFirst' : 'mp.first') + '</b><p>' + mapLead() + '</p>' + mapAsk() + '</div>';
   var weak = M.list.filter(function (x) { return x.n && x.lqi != null && lqiOf(x.lqi) === 'weak'; }).length;
   var mute = M.list.filter(function (x) { return x.n && x.silent && !cutOff(x.d) && !byWifi(x.d); }).length; // no power is no silence
-  h = '<div class="mpan slim"><p>' + esc(tn('dvCount', M.list.length - 1) + t('gap') + tn('mp.weak', weak) + (mute ? t('gap') + tn('mp.silent', mute) : '')) + '<br><small>' + (S.now / 1000 - m.at < 90 ? T('mp.now') : T('mp.at', {t: dur(S.now / 1000 - m.at)})) + (arcs().length ? '<br>' + T('wp.hint') : '') + '</small></p>';
+  h = '<div class="mpan slim"><p>' + esc((rpMode() ? tn('dvCount', M.list.length - 2) + t('gap') + tn('rp.thru', rmKids().length) : tn('dvCount', M.list.length - 1)) + t('gap') + tn('mp.weak', weak) + (mute ? t('gap') + tn('mp.silent', mute) : '')) + '<br><small>' + (S.now / 1000 - m.at < 90 ? T('mp.now') : T('mp.at', {t: dur(S.now / 1000 - m.at)})) + (arcs().length ? '<br>' + T('wp.hint') : '') + '</small></p>';
   return h + '<button type="button" class="pill" data-a="mapScan">' + T('mp.again') + '</button></div>';
 }
 V.map = function () {
-  if (zbOff()) return '<h1>' + T('tab.map') + '</h1>' + zbOffCard();
+  if (rpMode() ? mapDead() && S.zb && !(M.data && M.data.at) : zbOff()) return '<h1>' + T('tab.map') + '</h1>' + (rpMode() ? '<p class="wait">' + T('rp.mapOff') + '</p>' : zbOffCard());
   var h = '<div class="mtop"><h1>' + T('tab.map') + '</h1><div class="seg" role="group" aria-label="' + T('mp.view') + '">' + [['3d', 'mp.v3d'], ['list', 'mp.vList']].map(function (v) {
     return '<button type="button" data-a="mapView" data-v="' + v[0] + '" aria-pressed="' + ((v[0] === 'list') === M.asList) + '">' + T(v[1]) + '</button>';
   }).join('') + '</div></div>';
@@ -264,13 +275,13 @@ V.map = function () {
 };
 function mapList() {
   var run = M.data.running;
-  if (!M.data.at) return card('<div class="cs"><p class="lead">' + T('mp.firstLead') + '</p>' + (run ? mapRuns(M.data) : btn(t('mp.scan'), 'mapScan', {cls: 'sm', off: D.state !== 'online'})) + '</div>', 'm16');
+  if (!M.data.at) return card('<div class="cs"><p class="lead">' + mapLead() + '</p>' + (run ? mapRuns(M.data) : mapAsk()) + '</div>', 'm16');
   var list = M.list.filter(function (o) { return o.n; }).map(function (o) { var w = worst(o); return {o: o, q: o.hops == null ? -1 : w ? w.lqi : 256}; }).sort(function (a, b) { return a.q - b.q; });
-  return '<p class="lead">' + T('mp.listLead') + '</p>' + (arcs().length ? rlRows() : '') + card(list.map(function (x) {
+  return '<p class="lead">' + T('mp.listLead', mapTo()) + '</p>' + (arcs().length ? rlRows() : '') + card(list.map(function (x) {
     var o = x.o, c = chain(o).slice(1), q = x.q < 0 ? null : x.q;
-    return '<button type="button" class="r" data-a="nav" data-v="#map/' + o.d.ieee + '">' + devMark(o.d) + '<span class="tx"><span class="t1 el2"' + langAttr(mapName(o)) + '>' + esc(mapName(o)) + '</span><span class="t2">' + esc(o.hops == null || byWifi(o.d) ? reachText(o) : c.length < 2 ? t('mp.direct') : t('mp.via', {v: c.slice(0, -1).map(mapName).join(t('sep'))})) +
+    return '<button type="button" class="r" data-a="nav" data-v="#map/' + o.d.ieee + '">' + devMark(o.d) + '<span class="tx"><span class="t1 el2"' + langAttr(mapName(o)) + '>' + esc(mapName(o)) + '</span><span class="t2">' + esc(o.hops == null || byWifi(o.d) ? reachText(o) : c.length < 2 ? t('mp.direct', mapTo()) : t('mp.via', {v: c.slice(0, -1).map(mapName).join(t('sep'))})) +
       '</span></span><span class="' + (byWifi(o.d) || q == null && cutOff(o.d) ? '' : q == null ? 'bad' : lqiCls(q)) + ' sg">' + (byWifi(o.d) ? wfMark(o.d, 18, 'b') : q == null ? cutOff(o.d) ? '' : T('mp.none') : q === 256 ? '' : lqiBars(q) + '<b>' + esc(lqiPct(q)) + '</b><span class="vh"> ' + T('lq.' + lqiOf(q)) + '</span>') + '</span></button>';
-  }).join(''), 'm16') + '<div class="ac">' + (run ? mapRuns(M.data) : btn(t('mp.again'), 'mapScan', {cls: 'b2 sm'})) + '</div>';
+  }).join(''), 'm16') + '<div class="ac">' + (run ? mapRuns(M.data) : btn(t('mp.again'), 'mapScan', {cls: 'b2 sm'})) + '</div>' + (rpMode() ? rnCard(S.zb || {}) : '');
 }
 
 // ---- Drawing ---------------------------------------------------------------------
@@ -350,6 +361,7 @@ function paint(now) {
   var ring = function (r) { x.beginPath(); for (var i = 0; i <= 72; i++) { var a = i * Math.PI / 36, p = pr(Math.cos(a) * r, -H3, Math.sin(a) * r); if (i) x.lineTo(p.x, p.y); else x.moveTo(p.x, p.y); } };
   var on = {}, sel = M.sel && mapNode(M.sel), way = sel ? wayNow(sel) : [], air = sel && sel.d && byWifi(sel.d) && way.length > 2 ? pair(way[0].n, way[1].n) : '';
   way.forEach(function (s) { on[s.n] = 1; });
+  if (sel && sel.n && sel.d.me) rmKids().forEach(function (o) { on[o.n] = 1; }); // and who comes this way
   // While it is built, one is there when its line has reached it.
   var lit = function (o) { return !o.n || !M.grow || o.up != null && part(o.n, o.up) >= 1; };
   var seen = M.list.filter(function (o) { return lit(o) || live; });
@@ -442,7 +454,9 @@ function paint(now) {
     x.beginPath(); x.arc(p.x, p.y, rad, 0, 7);
     x.fillStyle = o.n ? P.card : P.sea; x.fill();
     x.lineWidth = hot ? 3 : up ? 2 : 1.5; x.strokeStyle = bad ? P.bad : hot || on[o.n] ? P.accent : lost ? P.sub : P.sea; x.setLineDash(lost ? [3, 3] : []); x.stroke(); x.setLineDash([]);
-    var im = pic(o.n ? 'd.' + kindOf(o.d) : 'hero', o.n ? bad ? P.bad : P.text : P.card), z = rad * (o.n ? 1.2 : 1.35);
+    // This one, in somebody else's network.
+    if (o.n && o.d.me) { x.lineWidth = 2; x.strokeStyle = P.accent; x.beginPath(); x.arc(p.x, p.y, rad + 5, 0, 7); x.stroke(); }
+    var im = pic(o.n ? 'd.' + kindOf(o.d) : rpMode() ? 'bridge' : 'hero', o.n ? bad ? P.bad : P.text : P.card), z = rad * (o.n ? 1.2 : 1.35);
     if (im) x.drawImage(im, p.x - z / 2, p.y - z / 2, z, z);
   }
   // Under each device its name, and how well its step to the bridge is
@@ -451,9 +465,11 @@ function paint(now) {
   function names() {
     var list = seen.filter(function (o) { return (!sel || on[o.n]) && lit(o); }), taken = list.map(function (o) { return [o.p.x - o.r, o.p.y - o.r, o.p.x + o.r, o.p.y + o.r, o.n]; }), font = getComputedStyle(document.body).fontFamily;
     taken.push([M.w - 60, 0, M.w, 190, -1], [0, 0, M.w - 60, 28, -1]); // the buttons, and what the colours mean
-    var free = function (b, n) { return !taken.some(function (k) { return k[4] !== n && k[0] < b[2] && k[2] > b[0] && k[1] < b[3] && k[3] > b[1]; }); };
+    var hits = function (k, b) { return k[0] < b[2] && k[2] > b[0] && k[1] < b[3] && k[3] > b[1]; };
+    var free = function (b, n) { return !taken.some(function (k) { return k[4] !== n && hits(k, b); }); };
+    var clear = function (b) { return !taken.some(function (k) { return k[4] < 0 && hits(k, b); }); };
     var write = function (s, px, py, colour) { x.globalAlpha = 1; x.strokeStyle = P.bg; x.lineWidth = 3.5; x.strokeText(s, px, py); x.fillStyle = colour; x.fillText(s, px, py); };
-    var rank = function (o) { return (on[o.n] ? 1e6 : 0) + (o.n ? 0 : 1e5) + (lqiOf(o.lqi) === 'weak' ? 2e4 : 0) + (o.low ? -5e3 : 0) + (o.at.told ? 60 : 0) + o.p.d; };
+    var rank = function (o) { return (on[o.n] ? 1e6 : 0) + (o.n && !o.d.me ? 0 : 1e5) + (lqiOf(o.lqi) === 'weak' ? 2e4 : 0) + (o.low ? -5e3 : 0) + (o.at.told ? 60 : 0) + o.p.d; };
     list.sort(function (a, b) { return rank(b) - rank(a); });
     x.textBaseline = 'top'; x.lineJoin = 'round';
     // Each arc says what it is, not by its colour alone.
@@ -482,23 +498,30 @@ function paint(now) {
       }
       return -1;
     };
+    // In somebody else's network these two are what one looks for: before the numbers.
+    var ends = function (o) { return rpMode() && (!o.n || o.d.me); }, tell = function (o) {
+      var s = mapName(o);
+      if (s.length > 18) s = s.slice(0, 17) + '…';
+      x.font = (on[o.n] || !o.n ? '600 13px ' : '12px ') + font;
+      // Near an edge the name moves in, rather than being cut off.
+      var w = x.measureText(s).width / 2 + 3, mid = Math.max(w + 4, Math.min(M.w - w - 4, o.p.x)), under = o.p.y + o.r + (o.sig ? 16 : 3), c, y;
+      var spots = [[mid, under], [mid, o.p.y - o.r - 18]];
+      if (ends(o)) spots.push([o.p.x + o.r + 8 + w, o.p.y - 8], [o.p.x - o.r - 8 - w, o.p.y - 8]);
+      var fits = function (ok) { return spots.some(function (at) { c = at[0]; y = at[1]; return c - w > 2 && c + w < M.w - 2 && ok([c - w, y, c + w, y + 16], o.n); }); };
+      o.at.told = fits(free);
+      // These two always have one: over a device or a line then, but not over each other's.
+      if (!o.at.told && ends(o)) { o.at.told = true; if (!fits(clear)) { c = mid; y = under; } }
+      if (!o.at.told) return;
+      taken.push([c - w, y, c + w, y + 16, -1]);
+      x.textAlign = 'center'; write(s, c, y, o.low && !on[o.n] ? P.sub : P.text);
+    };
+    list.forEach(function (o) { o.sig = 0; if (ends(o)) tell(o); });
     list.forEach(function (o) {
       var p = o.p, r = o.r;
       o.sig = o.lqi != null && !tag(o.lqi, [[p.x, p.y + r + 2, 0.5], [p.x + r + 2, p.y - 7, 0], [p.x - r - 2, p.y - 7, 1], [p.x, p.y - r - 15, 0.5]], o.n);
     });
     near.forEach(function (l) { tag(l[0], l[1]); });
-    list.forEach(function (o) {
-      var s = mapName(o);
-      if (s.length > 18) s = s.slice(0, 17) + '…';
-      x.font = (on[o.n] || !o.n ? '600 13px ' : '12px ') + font;
-      // Near an edge the name moves in, rather than being cut off.
-      var w = x.measureText(s).width / 2 + 3, c = Math.max(w + 4, Math.min(M.w - w - 4, o.p.x)), y = o.p.y + o.r + (o.sig ? 16 : 3);
-      if (!free([c - w, y, c + w, y + 16], o.n)) y = o.p.y - o.r - 18;
-      o.at.told = free([c - w, y, c + w, y + 16], o.n);
-      if (!o.at.told) return;
-      taken.push([c - w, y, c + w, y + 16, -1]);
-      x.textAlign = 'center'; write(s, c, y, o.low && !on[o.n] ? P.sub : P.text);
-    });
+    list.forEach(function (o) { if (!ends(o)) tell(o); });
   }
 }
 function tilt(p) { return Math.max(-0.3, Math.min(1.5, p)); }

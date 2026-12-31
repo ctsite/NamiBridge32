@@ -809,6 +809,39 @@ class Home:
             ("0x0000", "coordinator", 168), ("0x4F2A", "router", 231), ("0x91C3", "router", 188), ("0x2D07", "end", 0), ("0xB6E0", "router", 152),
             ("0x7A15", "end", 0), ("0xC3D8", "router", 96), ("0x1E64", "router", 58)])]
 
+    # Its map: [who, by whom it gets to the coordinator, how that hears it, kind].
+    # The coordinator's own numbers are half of the others': a CC2652's are lower as well.
+    RP_WAYS = [("0x4F2A", "0x0000", 214, "router"), ("0x91C3", "0x0000", 176, "router"), ("0xB6E0", "0x3B9C", 152, "router"), ("0x1E64", "0x4F2A", 92, "router"),
+               ("0xC3D8", "0x3B9C", 96, "router"), ("0x2D07", "0x3B9C", 188, "end"), ("0x7A15", "0x3B9C", 204, "end"), ("0x5D40", "0xB6E0", 47, "router"),
+               ("0x66F1", "0x4F2A", 131, "end"), ("0x8B22", "0x1E64", 120, "end"), ("0x90AE", "0x91C3", 143, "end"), ("0xA771", "0x5D40", 101, "end")]
+    RP_SIDE = [("0x4F2A", "0x91C3", 166), ("0xB6E0", "0xC3D8", 118), ("0x91C3", "0xC3D8", 71), ("0x1E64", "0x5D40", 38), ("0x3B9C", "0x4F2A", 231), ("0x3B9C", "0x91C3", 188), ("0x3B9C", "0x1E64", 58)]
+
+    def rp_map(self, live):
+        me, num, r = 0x3B9C, lambda t: int(t, 16), self.rp
+        ways = [(me, 0, 168, "router")] + [(num(a), num(b), q, k) for a, b, q, k in self.RP_WAYS]
+        named = {num(k): v for k, v in self.RP_NAMES.items()} | {0x5D40: "後陽台插座", 0x66F1: "Front door"} if "read" in r["names"] else {}
+        scan = r.get("scan", {"at": 0, "from": 0})
+        routers = [0] + [a for a, b, q, k in ways if k == "router" and a != me]
+        asked = min(len(routers), int((time.time() - scan["from"]) / (0.3 if self.still else 1))) if scan["from"] else len(routers)
+        if scan["from"] and asked == len(routers):
+            r["scan"] = scan = {"at": int(time.time()), "from": 0}
+        running, mute = bool(scan["from"]), 0xC3D8
+        o = {"running": running, "live": running and live, "asked": asked if scan["at"] or running else 0, "total": len(routers) if scan["at"] or running else 0, "at": scan["at"],
+             "silent": [], "self": 0, "nodes": [], "links": [], "routes": []}
+        if not (running and live or scan["at"]):
+            return o
+        told = {me, *routers[:asked]} if running and live else {me, *routers}
+        both = lambda a, b, q: [[a, b, q if a else q // 2, 2], [b, a, q if b else q // 2, 2]]
+        links = [x for a, b, q, k in ways for x in ([[b, a, q, 1]] if k == "end" else both(a, b, q))] + [x for a, b, q in self.RP_SIDE for x in both(num(a), num(b), q)]
+        links = [x for x in links if x[0] in told and x[0] != mute]
+        there = [me, 0] + [n for n in dict.fromkeys(x[1] for x in links) if n not in (0, me)]
+        kind = {0: "coordinator", **{a: k for a, b, q, k in ways}}
+        o.update(self=me, links=links, routes=[[a, 0, b] for a, b, q, k in ways if k == "router" and a in told and a != mute], silent=[mute] if not running and mute in there else [],
+                 nodes=[[n, kind[n]] + ([named[n]] if n in named else [self.RP_NAME] if not n and named else []) for n in there])
+        return o
+
+    RP_NAME = "Upstairs bridge"
+
     # Four questions to the next hop, one after the other.
     def rp_test(self):
         ms, n = [18, 27, 41, 22], min(4, int((time.time() - self.rp["test"]) / 0.5))
@@ -836,6 +869,7 @@ class Home:
             r.update(state="joining", pan=d["pan"], until=time.time() + 1.5)
         elif do == "leave":
             r.update(state="no_network", error="")
+            r.pop("scan", None)
         elif do == "test":
             if r["state"] != "online":
                 return "offline"
@@ -1012,13 +1046,21 @@ class Home:
                 return {"devices": self.rp_near(self.rp.get("pan") == "0x5A22")} if self.rp["state"] == "online" else "offline"
             if what == ("POST", "zigbee/near/names"):
                 return self.rp_ask(d)
+            if what == ("GET", "map"):
+                return self.rp_map(bool(query.get("live")))
+            if what == ("POST", "map/scan"):
+                if self.rp["state"] != "online":
+                    return "offline"
+                scan = self.rp.setdefault("scan", {"at": 0, "from": 0})
+                scan["from"] = scan["from"] or time.time()
+                return None
             if what == ("POST", "zigbee/repeater"):
                 return self.repeater_do(d)
             if what == ("PUT", "groups"):
                 return self.put_groups(d, "repeater")
             if what in (("POST", "groups/command"), ("POST", "zigbee/new-network"), ("PUT", "zigbee/network")):
                 return "repeater"
-            if what in (("POST", "zigbee/permit"), ("POST", "map/scan"), ("GET", "zigbee/network")):
+            if what in (("POST", "zigbee/permit"), ("GET", "zigbee/network")):
                 return "offline"
         if what == ("GET", "zigbee"):
             if self.radio != "online":

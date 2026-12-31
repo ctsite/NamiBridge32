@@ -140,8 +140,8 @@ A lamp is then in `GET devices` with `"ble": true`, `0002` before its id, and `l
 
 | Request | |
 |---|---|
-| `GET map`, `GET map?live=1` | `running`, `asked`, `total`, `at`, `live`, `silent`, `links` `[from, to, lqi, relation]` (`lqi` 0: not told), `routes` `[from, to, via]`, by node. While the bridge asks, this is the last map that was finished; with `live=1` it is what has been told so far, and `live` is true |
-| `POST map/scan` | asks every router for its neighbors and routes |
+| `GET map`, `GET map?live=1` | `running`, `asked`, `total`, `at`, `live`, `silent`, `links` `[from, to, lqi, relation]` (`lqi` 0: not told), `routes` `[from, to, via]`, by node. While the bridge asks, this is the last map that was finished; with `live=1` it is what has been told so far, and `live` is true. As a repeater it is the map of the other network, and has `self`, the repeater's own node, and `nodes` `[node, kind, name]` besides: `kind` is `coordinator`, `router`, `end` or `unknown`, and the name is there when it was read |
+| `POST map/scan` | asks every router for its neighbors and routes. As a repeater it begins with whom it hears, goes on to whomever those name, and asks two at a time. `offline` without a network |
 | `GET`, `PUT rules` | [triggers.md](triggers.md). A refused document says `where`. One with a `rev` that isn't the current one any more gets `changed` (409): get it and make the change again |
 | `GET rules/status`, `POST rules/run` | when each ran and how often, `loop` while it rests, links as `link/<id>`; `{"id"}` runs one now |
 | `GET`, `PUT groups` | [Groups](#groups) |

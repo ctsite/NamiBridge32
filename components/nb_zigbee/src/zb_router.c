@@ -9,6 +9,7 @@
 #include "zb_router.h"
 
 #include "zb_radio_ezsp.h"
+#include "zb_walk.h"
 #include "zb_zcl.h"
 
 #include <stdio.h>
@@ -77,6 +78,7 @@ static void no_network(const char *why)
     r.st.looked = looked + 1;
     r.n_near = 0;
     r.told = r.heard = r.spoke = false;
+    zb_walk_drop(); // the next network is another
     ez_enter(ZB_RADIO_NO_NETWORK);
 }
 
@@ -408,12 +410,43 @@ static void answered(const zb_aps_in_t *in)
     t->avg = (uint16_t)((r.ask.total + t->answered / 2) / t->answered);
 }
 
+// ---- The map ------------------------------------------------------------------------
+
+static bool ask_far(uint16_t node, uint16_t cluster, const uint8_t *data, uint8_t len)
+{
+    const zb_aps_out_t o = {.to = ZB_TO_NODE, .dst = node, .cluster = cluster, .data = data, .len = len};
+    return zb_radio_ezsp.send(&o);
+}
+
+static void draw_tick(void)
+{
+    const zb_radio_state_t st = radio();
+    if (st == ZB_RADIO_ONLINE && !r.doing) {
+        if (!r.st.test.running) { // that one measures how long an answer takes
+            zb_walk_tick(now(), ask_far);
+        }
+    } else if (st != ZB_RADIO_RESUMING && st != ZB_RADIO_STARTING) {
+        zb_walk_stop();
+    }
+}
+
+bool zb_router_map(void)
+{
+    const zb_neighbor_t *near;
+    if (r.doing || radio() != ZB_RADIO_ONLINE) {
+        return false;
+    }
+    const int n = zb_router_near(&near, true);
+    return radio() == ZB_RADIO_ONLINE && zb_walk_start(r.node, r.st.hop, near, n, now());
+}
+
 static void rt_tick(void)
 {
     up_ms += now() - up_seen;
     up_seen = now();
     tell_tick();
     test_tick();
+    draw_tick();
     const uint32_t since = now() - r.at;
     if (r.doing) {
         if (since > (r.doing == CHOOSING ? 180000 : 30000)) {
@@ -511,6 +544,10 @@ static void rt_aps(void *ctx, const zb_aps_in_t *in)
         answered(in);
         return;
     }
+    if (!in->profile && (in->cluster == 0x8031 || in->cluster == 0x8032)) {
+        zb_walk_told(in);
+        return;
+    }
     if (!in->profile && (in->cluster == 0x8021 || in->cluster == 0x8022 || in->cluster == 0x8033)) {
         if (carrier && in->len <= 255) {
             carrier->heard(in->src, 0, in->cluster, 0, in->lqi, in->data, (uint8_t)in->len); // the answer to a binding
@@ -593,6 +630,7 @@ static void rt_start(const zb_port_t *port, const zb_radio_events_t *ev)
     r.st.error = "";
     r.st.hop = 0xFFFF;
     r.st.looked = looked + 1;
+    zb_walk_stop();
     ez_start_as(&ROUTER, port, &MINE);
     ev->state(ev->ctx, ZB_RADIO_OFF);
 }

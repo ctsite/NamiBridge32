@@ -1914,6 +1914,33 @@ def called(b, home):
     return first
 
 
+def others_map(b, first):
+    """The network it strengthens, drawn by asking everybody in it."""
+    zb, _, _ = RP(b)
+    get = lambda live=False: b.api("GET", "map?live=1" if live else "map")
+    m = get()
+    check((m["at"], m["running"], m.get("nodes"), m["links"]) == (0, False, [], []), "no map of it yet", m)
+    near = {int(x["node"], 16): x for x in b.api("GET", "zigbee/near")["devices"]}
+    b.api("POST", "map/scan")
+    check(get()["running"] and get(True)["running"], "it is being drawn at once")
+    soon("what was found so far is shown", lambda: get(True)["live"] and len(get(True)["nodes"]) > len(near) + 1, 9)
+    check(not get()["nodes"], "but not as the last one")
+    b.api("POST", "map/scan")   # nothing more than the one that runs
+    soon("it ends", lambda: not get()["running"], 60)
+    m = get()
+    me = int(zb()["node"], 16)
+    kinds, names = {n[0]: n[1] for n in m["nodes"]}, {n[0]: n[2] for n in m["nodes"] if len(n) > 2}
+    links, ways = {(x[0], x[1]): x[2:] for x in m["links"]}, {x[0]: x[2] for x in m["routes"]}
+    check(m["self"] == me and set(kinds) == {me, 0, 0xB222, 0xC301, 0xC302, 0xD401} | set(near), "everybody who is there", m["nodes"])
+    check([kinds[x] for x in (0, me, 0xB222, 0xD401)] == ["coordinator", "router", "router", "end"], "as what they are", kinds)
+    check(names.get(first) == "Behind a lock" and near[first]["name"] == names[first], "under the names there are", names)
+    check(links[0, 0xC301] == [60, 2] and links[0xC301, 0] == [60, 2] and links[0xC301, 0xD401] == [110, 1] and (0xD401, 0xC301) not in links, "who hears whom", links)
+    check(all((me, x) in links for x in near) and (0xC302, 0xC301) not in links and len(links) == len(m["links"]), "and whom it hears itself", links)
+    check(ways[me] == 0xB222 and ways[0xB222] == 0 and ways[0xC301] == 0xB222 and all(x[1] == 0 for x in m["routes"]), "and by whom they get there", m["routes"])
+    check(m["silent"] == [0xC302] and m["asked"] == m["total"] == sum(k != "end" for k in kinds.values()) - 1 and m["at"] >= 0, "one says nothing", m)
+    check(get(True)["live"] is False and get(True)["nodes"] == m["nodes"], "the same to whoever looks while none runs")
+
+
 def repeater(b):
     """The radio strengthens another network and comes back to its own."""
     THERMO = "A4C138005A01"
@@ -1952,6 +1979,7 @@ def repeater(b):
     refused(b, "GET", "zigbee/network", None, "offline")
     refused(b, "POST", "zigbee/permit", {"seconds": 60}, "offline")
     refused(b, "POST", "zigbee/repeater", {"do": "leave"}, "offline")
+    refused(b, "POST", "map/scan", {}, "offline")
     refused(b, "POST", "zigbee/repeater", {"do": "x"}, "bad_request")
 
     # Two are open: which one is for the person to say.
@@ -1985,6 +2013,7 @@ def repeater(b):
     refused(b, "GET", "zigbee/network", None, "offline")
     home = Coordinators()
     first = "0x%04X" % called(b, home)
+    others_map(b, int(first, 16))
 
     # Bluetooth goes on, and nothing of that network is stored but those names.
     if ble:
@@ -2014,6 +2043,8 @@ def repeater(b):
     b.ask("kick")
     soon("thrown out", lambda: (zb()["state"], zb()["error"]) == ("no_network", "removed"))
     refused(b, "POST", "zigbee/near/names", {}, "offline")
+    refused(b, "POST", "map/scan", {}, "offline")
+    soon("the map is gone with the network", lambda: (lambda m: not m["at"] and not m["nodes"] and not m["links"])(b.api("GET", "map")), 5)
     time.sleep(3)
     check(net()["joins"] == 1 and zb()["state"] == "no_network", "and it stays out")
 
@@ -2024,6 +2055,7 @@ def repeater(b):
     y, n = zb(), net()
     check(strip(b.devices()) == before and y["repeater"] is False and "names" not in y, "everything is back")
     check((y["pan"], y["channel"]) == (z["pan"], z["channel"]) and n["type"] == 1, "in its own network", y, n)
+    check(not {"self", "nodes"} & set(b.api("GET", "map")), "whose map has the bridge's own devices")
     again = b.api("GET", "zigbee/network")
     other = [k for k in ("pan", "ext_pan", "channel", "key", "tc_key", "key_seq") if again.get(k) != keys[k]]
     check(not other, "with its keys, half told as they are", other, again, keys)    # made up ones, all of them

@@ -16,7 +16,8 @@
 # test_zb_znp runs the ZNP coordinator against a simulated CC2652
 # (fake_znp.c); `VERBOSE=1 build/test_zb_znp` shows its log.
 # test_zb_tasmota reads what a Tasmota bridge says of its network and devices.
-# test_zb_router has the radio strengthen another network, and come back.
+# test_zb_router has the radio strengthen another network, and come back;
+# test_zb_walk draws the map of such a network.
 # test_zb_xmodem uploads radio firmware to a simulated bootloader.
 # test_zb_bsl does the same with a simulated CC2652P.
 # test_rules covers the triggers of nb_rules against the Berry scripts they replace.
@@ -58,7 +59,7 @@ WEB_DIR := $(ROOT)/components/nb_web/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_walk test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -108,9 +109,13 @@ $(BUILD)/test_zb_znp: test_zb_znp.c fake_znp.c fake_znp.h nb_features.h check.h 
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_zb_znp.c fake_znp.c $(ZB_ZNP) $(BUILD)/cJSON.o -lm
 
-$(BUILD)/test_zb_router: test_zb_router.c fake_ncp.c fake_ncp.h check.h $(ZB_RADIO) $(ZB)/src/zb_router.c $(ZB)/src/zb_zcl.c $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h)
+$(BUILD)/test_zb_router: test_zb_router.c fake_ncp.c fake_ncp.h check.h $(ZB_RADIO) $(ZB)/src/zb_router.c $(ZB)/src/zb_walk.c $(ZB)/src/zb_zcl.c $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -o $@ test_zb_router.c fake_ncp.c $(ZB_RADIO) $(ZB)/src/zb_router.c $(ZB)/src/zb_zcl.c -lm
+	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_zb_router.c fake_ncp.c $(ZB_RADIO) $(ZB)/src/zb_router.c $(ZB)/src/zb_walk.c $(ZB)/src/zb_zcl.c -lm
+
+$(BUILD)/test_zb_walk: test_zb_walk.c nb_features.h check.h $(ZB)/src/zb_walk.c $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_zb_walk.c $(ZB)/src/zb_walk.c -lm
 
 $(BUILD)/test_zb_xmodem: test_zb_xmodem.c fake_boot.c fake_boot.h check.h $(ZB)/src/zb_xmodem.c $(ZB)/include/zb_xmodem.h
 	@mkdir -p $(dir $@)

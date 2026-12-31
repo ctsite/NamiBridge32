@@ -233,7 +233,7 @@ function rpMode() { return S.info.role === 'repeater'; }
 function tabsNow() { return rpMode() ? RP_TABS : TABS; }
 function firstTab() { return '#' + tabsNow()[0][0]; }
 // Pages that only one of the two has.
-var RP_ONLY = {repeater: 1, rpnear: 1, rpinfo: 1, rprest: 1}, RP_NOT = {groups: 1, group: 1, map: 1, drivers: 1};
+var RP_ONLY = {repeater: 1, rpnear: 1, rpinfo: 1, rprest: 1}, RP_NOT = {groups: 1, group: 1, drivers: 1};
 function notNow(s) { return !!(rpMode() ? RP_NOT : RP_ONLY)[s]; }
 // Screens without an entry are one task to finish or leave: no tabs there.
 var TAB_OF = {devices: 'devices', device: 'devices', groups: 'groups', triggers: 'triggers', map: 'bridge', bridge: 'bridge', net: 'bridge', info: 'bridge', logs: 'bridge', mqtt: 'bridge',
@@ -243,6 +243,7 @@ var TAB_OF = {devices: 'devices', device: 'devices', groups: 'groups', triggers:
 function tabOf(s) {
   var first = (PATH[0] || '').slice(1);
   if (s === 'map' && TAB_OF[first] === first) return first;
+  if (s === 'map' && rpMode()) return 'repeater';
   return s === 'around' && first === 'bridge' ? first : TAB_OF[s];
 }
 var SHEETS = {};

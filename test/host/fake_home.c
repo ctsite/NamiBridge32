@@ -379,8 +379,54 @@ static void beside_tick(void)
 static void (*to_devices)(const zb_aps_out_t *m);
 static char wrote[3000];        // what it sent since the last question: <node>:<cluster>:<ep>:<frame>
 
+// Who hears whom there, both ways; the last one is asleep at the third's. What is
+// near the repeater besides hears the first.
+static const struct {
+    uint16_t a, b;
+    uint8_t lqi;
+} THERE[] = {{0x0000, 0xB222, 180}, {0x0000, 0xC301, 60}, {0xB222, 0xC301, 150}, {0xC301, 0xC302, 90}, {0xC301, 0xD401, 110}};
+#define MUTE 0xC302
+
+static void tells(const zb_aps_out_t *m)
+{
+    uint8_t b[64] = {m->data[0], 0};
+    zb_wr_t w = zb_wr(b, sizeof(b));
+    w.len = 2;
+    if (m->cluster == 0x0032) {
+        zb_wn(&w, (const uint8_t *)"\x01\x00\x01\x00\x00\x00", 6);
+        zb_w16(&w, m->dst == 0xB222 ? 0x0000 : 0xB222);
+    } else {
+        uint16_t to[8];
+        uint8_t lqi[8], n = 0;
+        for (int i = 0; i < N(THERE); i++) {
+            if (THERE[i].a == m->dst || (THERE[i].b == m->dst && THERE[i].a != m->dst)) {
+                to[n] = THERE[i].a == m->dst ? THERE[i].b : THERE[i].a;
+                lqi[n++] = THERE[i].lqi;
+            }
+        }
+        if (!n) {
+            to[n] = 0xB222;
+            lqi[n++] = 100;
+        }
+        const uint8_t give = n - m->data[1] > 2 ? 2 : (uint8_t)(n - m->data[1]); // two to an answer
+        zb_w8(&w, n);
+        zb_w8(&w, m->data[1]);
+        zb_w8(&w, give);
+        for (uint8_t i = m->data[1]; i < m->data[1] + give; i++) {
+            zb_wfill(&w, 0xAA, 16);
+            zb_w16(&w, to[i]);
+            zb_w8(&w, !to[i] ? 0x24 : to[i] == 0xD401 ? 0x12 : 0x25);
+            zb_w8(&w, 2);
+            zb_w8(&w, 1);
+            zb_w8(&w, lqi[i]);
+        }
+    }
+    ncp_incoming(60, m->dst, 0, m->cluster | 0x8000, 0, 0, 0, 170, b, w.len);
+}
+
 static void note(const zb_aps_out_t *m)
 {
+    const bool who = ncp.node_type == 2 && !m->profile && m->len == 2 && (m->cluster == 0x0031 || m->cluster == 0x0032);
     if (ncp.node_type == 2) {
         size_t k = strlen(wrote);
         if (k + 2 * m->len + 20 < sizeof(wrote)) {
@@ -394,7 +440,11 @@ static void note(const zb_aps_out_t *m)
             ncp_incoming(20, m->dst, 0, 0x8002, 0, 0, 0, 170, a, sizeof(a));
         }
     }
-    to_devices(m);
+    if (!who) {
+        to_devices(m);
+    } else if (m->dst != MUTE) {
+        tells(m); // for the bridge's own devices as well, which are in that network here
+    }
 }
 
 // The key of the network the devices were paired in: no other hears them.

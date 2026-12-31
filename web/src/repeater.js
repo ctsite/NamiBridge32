@@ -38,14 +38,14 @@ LEAVE.repeater = function () { S.rpWas = ''; };
 // Which bridge the coordinator is, as far as the Wi-Fi path or the names
 // of its devices tell: it is asked for its name once, and anything else than an
 // answer changes nothing.
-var RPC = {ip: '', name: ''};
+var RPC = {ip: '', name: '', product: ''};
 function rnHas(z) { return !!z && !!z.names && z.names.count != null; }
 function rpHost(z) {
   var ip = z.carrier && z.carrier.bridge || rnHas(z) && z.names.host || '';
   if (ip === RPC.ip) return;
-  RPC = {ip: ip, name: ''};
+  RPC = {ip: ip, name: '', product: ''};
   if (ip) reach('http://' + ip).then(function (d) {
-    if (RPC.ip === ip && d && typeof d.name === 'string') { RPC.name = d.name.slice(0, 40); R(); }
+    if (RPC.ip === ip && d && typeof d.name === 'string') { RPC.name = d.name.slice(0, 40); RPC.product = typeof d.product === 'string' ? d.product.slice(0, 40) : ''; R(); }
   });
 }
 // Who comes next on the way, for people: its name, or what it is.
@@ -80,7 +80,7 @@ V.repeater = function () {
   if (z.state === 'online') {
     q = rpLink(z);
     h = rpWay(z) + (rpFresh(z) ? head(t('rp.t.on'), t('rp.s.fresh')) : head(t(q === 'weak' ? 'rp.t.weak' : 'rp.t.on'), te('rp.s.', q)));
-    h += card(rpNextRow(z) + navRow(t('rp.near'), z.near, '#rpnear') + row(t('rp.kids'), z.children || t('rp.noKids')), 'm16') + '<p class="note">' + T('rp.onNote') + '</p>';
+    h += card(rpNextRow(z) + navRow(t('rp.near'), z.near, '#rpnear') + row(t('rp.kids'), z.children || t('rp.noKids')) + navRow(t('tab.map'), ' ', '#map'), 'm16') + '<p class="note">' + T('rp.onNote') + '</p>';
     if (can('relay')) h += rlCarry(z.carrier);
     return h + card(navRow(t('rp.info'), ' ', '#rpinfo'), 'm24') + rpExits(z);
   }
@@ -142,6 +142,60 @@ V.rpnear = function () {
   }).join(''), 'm16') + rnCard(z);
 };
 
+// ---- On the network map -------------------------------------------------------------------
+
+// Those in this network, as map.js wants devices. Their short address is what
+// they go by: the bridge's own devices rest, and theirs are of another network.
+function rmDevs(m) {
+  return (m.nodes || []).filter(function (n) { return n[0]; }).map(function (n) {
+    var end = n[1] !== 'router';
+    return {node: n[0], ieee: '0x' + hex4(n[0]), name: n[2], type: end ? 'end' : 'router', sleepy: end, kind: end ? 'other' : 'relay', eps: [], far: 1, me: n[0] === m.self};
+  });
+}
+function rmName(o) {
+  if (o.n) return o.d.me ? t('rp.me') : o.d.name || o.d.ieee;
+  return RPC.name || ((M.data.nodes || []).filter(function (n) { return !n[0]; })[0] || [])[2] || t('rp.co');
+}
+// What it is, below its name: this one under its own, others with their address.
+function rmSub(o) {
+  if (!o.n) return '<p class="t2">' + T('rp.co') + (RPC.product ? T('sep') + esc(RPC.product) : '') + '</p>';
+  var is = t(o.d.sleepy ? 'rp.batt' : 'rp.router');
+  return '<p class="t2">' + esc(o.d.me ? bridgeName() : o.d.name ? o.d.ieee + t('sep') + is.charAt(0).toLowerCase() + is.slice(1) : is) + '</p>' + (o.silent ? '<p>' + T('rp.mute') + '</p>' : '');
+}
+// Which way this one sends, and how well, is what its tab says now, not what it
+// was when the map was drawn: the radio finds a better way in its first minutes.
+// Not when that one goes by this one on the map, or they would lead to each other.
+function rmOwn(m, up, q) {
+  var z = S.zb, v = z && z.state === 'online' && z.via ? parseInt(z.via, 16) : -1, at = v, n = 0;
+  if (!(m.nodes || []).some(function (x) { return x[0] === v; })) return;
+  while (at && at !== m.self && up[at] != null && n++ < 40) at = up[at];
+  if (at === m.self) return;
+  up[m.self] = v;
+  if (z.lqi) q[pair(m.self, v)] = z.lqi;
+}
+// Whose way to the coordinator goes by this one, as far as they said so.
+function rmKids() {
+  return M.list.filter(function (o) {
+    var c = chain(o), i;
+    for (i = 0; i < c.length - 1 && !c[i].guess; i++) if (c[i + 1].n === M.data.self) return true;
+    return false;
+  });
+}
+function rmThru() {
+  var k = rmKids().map(mapName), more = k.length > 3 ? k.length - 2 : 0;
+  if (more) k.length = 2;
+  return '<p>' + (k.length ? T('rp.thruL', {names: more ? t('rp.others', {a: k.join(t('sep')), n: more}) : k.join(t('sep'))}) : Tn('rp.thru', 0)) + '</p>';
+}
+// The coordinator's radio may count signals on another scale: a CC2652's numbers
+// are far below the others'. What both ends say of the same links tells.
+function rmScale(m) {
+  var said = {}, r = [];
+  (m ? m.links : []).forEach(function (l) { said[l[0] + '/' + l[1]] = l[2]; });
+  (m ? m.links : []).forEach(function (l) { var o = said[l[1] + '/0']; if (!l[0] && l[2] && o) r.push(o / l[2]); });
+  r.sort(function (a, b) { return a - b; });
+  return r.length < 3 ? 1 : Math.max(1, Math.min(3, r[r.length >> 1]));
+}
+
 // ---- What they are called ----------------------------------------------------------------
 
 // The names are at the coordinator. The bridge finds it by itself when it is a
@@ -168,7 +222,7 @@ function rnRead(body) {
   }
   S.busy.rn = true;
   return api('POST', '/api/zigbee/near/names', body).then(function (r) {
-    if (r.ok) return more().then(function () { if (S.zb) rpHost(S.zb); return S.scr === 'rpnear' ? loadNear() : null; }).then(function () { return r; });
+    if (r.ok) return more().then(function () { if (S.zb) rpHost(S.zb); return S.scr === 'rpnear' ? loadNear() : S.scr === 'map' ? loadMap() : null; }).then(function () { return r; });
     return r;
   }).then(function (r) { S.busy.rn = false; R(); return r; });
 }

@@ -6,6 +6,7 @@
 #include "check.h"
 #include "fake_ncp.h"
 #include "zb_router.h"
+#include "zb_walk.h"
 
 static const zb_radio_t *const OWN = &zb_radio_ezsp, *const RP = &zb_radio_router;
 
@@ -699,6 +700,117 @@ static void carrying(void)
     zb_router_carrier(NULL);
 }
 
+// ---- The map ---------------------------------------------------------------------------
+
+static struct {
+    int asked, late;        // questions; the coordinator answers none while late is set
+    uint16_t options;
+} walk;
+
+static void nothing(void) {}
+static int64_t some_time(void)
+{
+    return 1700000000;
+}
+
+// The coordinator hears two routers, and each of them the other one.
+static void on_walk(const zb_aps_out_t *m)
+{
+    on_any(m);
+    if (m->profile || (m->cluster != 0x0031 && m->cluster != 0x0032)) {
+        return;
+    }
+    CHECK(m->to == ZB_TO_NODE && !m->src_ep && !m->dst_ep && m->len == 2);
+    walk.asked++;
+    walk.options = ncp.options;
+    uint8_t b[60] = {m->data[0], 0};
+    zb_wr_t w = zb_wr(b, sizeof(b));
+    w.len = 2;
+    if (m->cluster == 0x0032) {
+        zb_wn(&w, (const uint8_t *)"\x01\x00\x01\x00\x00\x00\x00\x00", 8);
+    } else {
+        const uint16_t to = m->dst == 0xB222 ? 0xB333 : 0xB222;
+        zb_wn(&w, (const uint8_t *)"\x01\x00\x01", 3);
+        zb_wfill(&w, 0, 16);
+        zb_w16(&w, to);
+        zb_wn(&w, (const uint8_t *)"\x25\x02\x01\xB4", 4);
+    }
+    if (!walk.late || m->dst) {
+        ncp_incoming(50, m->dst, 0, m->cluster | 0x8000, 0, 0, 0, 180, b, w.len);
+    }
+}
+
+static void drawing(void)
+{
+    static const zb_carrier_t C = {.about = c_about, .ready = c_ready, .key = c_key, .heard = c_heard, .sent = c_sent,
+                                   .network = c_network, .build = c_build};
+    memset(&cy, 0, sizeof(cy));
+    memset(&walk, 0, sizeof(walk));
+    ncp_new();
+    zb_router_carrier(&C);
+    zb_walk_host(nothing, nothing, some_time);
+    start();
+    CHECK(until("no_network", 5000));
+    CHECK(!zb_router_map() && !zb_walk(true));
+    join_first(false);
+    ncp.way_home = ncp.neighbors[0] = 0xB222;
+    ncp.child = 0xC111;
+    ncp.on_send = on_walk;
+    ncp.deliver = 1;
+    run(RP, 3000);
+    walk.late = 1;
+    CHECK(zb_router_map() && zb_walk(true) && !zb_router_map());
+    CHECK(zb_walk(true)->n_nodes == 4 && zb_walk(true)->map.n_links == 2 && zb_walk(true)->map.n_routes == 1);
+    run(RP, 1000);
+    // Whoever carries messages goes on meanwhile, in both directions.
+    CHECK(zb_walk(true) && walk.asked);
+    const int asked = walk.asked, gone = cy.gone;
+    CHECK(zb_router_send(0xB222, 0x0104, 0x0006, 3, 0x85, (const uint8_t *)"\x01\x42\x02", 3));
+    run(RP, 200);
+    CHECK(cy.sent == 1 && cy.tag == 0x85 && cy.ok);
+    cy.ready = cy.keeps = true;
+    from(0xB222, 0x0104, 0x0006, 3, "18420A00001001");
+    CHECK(cy.heard == 1 && walk.asked == asked);
+    CHECK(until("online", 100));
+    run(RP, 8000);
+    CHECK(!zb_walk(true) && zb_walk(false)->map.at && zb_walk(false)->map.n_silent == 1 && !zb_walk(false)->map.silent[0]);
+    CHECK(walk.options & 0x0100); // over as many steps as it takes
+    walk.late = 0;
+    CHECK(zb_router_map());
+    run(RP, 2000);
+    const zb_walk_t *w = zb_walk(false);
+    CHECK(!zb_walk(true) && w->n_nodes == 5 && w->map.n_links == 5 && w->map.n_routes == 3 && !w->map.n_silent && w->map.asked == 3);
+    CHECK(cy.gone == gone && above.others == 0);
+
+    // While the first hop is tried nothing else is asked.
+    zb_aps_in_t in = {.src = 0xB222};
+    zb_walk_told(&in); // to nothing
+    CHECK(zb_router_map());
+    run(RP, 40);
+    CHECK(zb_router_test());
+    walk.asked = 0;
+    run(RP, 6000);
+    CHECK(zb_router_status()->test.sent == 2 && zb_router_status()->test.running && !walk.asked && zb_walk(true));
+    run(RP, 20000);
+    CHECK(!zb_router_status()->test.running && !zb_walk(true) && zb_walk(false)->n_nodes == 5);
+
+    // The module starts anew in the middle of it: the one before is still the network's.
+    CHECK(zb_router_map());
+    run(RP, 40);
+    ncp_crash();
+    run(RP, 10000);
+    CHECK_STR(state(), "online");
+    CHECK(!zb_walk(true) && zb_walk(false)->n_nodes == 5);
+    CHECK(zb_router_map());
+    run(RP, 40);
+    CHECK(zb_walk(true));
+    ncp_removed(10);
+    CHECK(until("no_network", 5000));
+    CHECK(!zb_walk(true) && !zb_walk(false)->n_nodes && !zb_router_map());
+    CHECK(above.others == 0 && ncp.bad_commands == 0);
+    zb_router_carrier(NULL);
+}
+
 int main(int argc, char **argv)
 {
     ncp_verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -708,5 +820,6 @@ int main(int argc, char **argv)
     answering();
     first_hop();
     carrying();
+    drawing();
     return report("test_zb_router");
 }
