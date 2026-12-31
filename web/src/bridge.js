@@ -27,7 +27,6 @@ function loadNames() {
 }
 function loadDrivers() { return api('GET', '/api/drivers').then(function (r) {
   if (!r.ok) return;
-  S.drvOwn = r.data.builtin || [];
   S.drv = r.data.drivers;
   S.drv.forEach(function (d) { d.name = d.name.replace(/\.zb$/, ''); });
 }); }
@@ -314,14 +313,8 @@ V.drivers = function () {
     return '<div class="r"><span class="tx"><span class="t1 mono">' + esc(d.name) + '.zb</span>' + drUsed(d) + '</span><button type="button" class="ib" data-a="drRm" data-v="' + esc(d.name) + '" aria-label="' + T('mbRm', {name: d.name}) + '">' + ic('cross', 18) + '</button></div>';
   }).join(''), 'm16');
   h += btn(t('dr.add'), 'drAdd', {cls: 'mt'}) + '<p class="note">' + T('dr.note') + '</p>';
-  return h + (S.drvOwn.length ? hd(t('dr.own')) + card(S.drvOwn.map(function (d) {
-    var k = DR_KIND[d.manuf] || DR_KIND[d.model] || 'other';
-    return '<div class="r"><span class="tile dv">' + ic('d.' + k, 24) + '</span><span class="tx"><span class="t1">' + T('kind.' + k) + '</span><span class="t2">' + esc([d.model, d.manuf].join(t('sep'))) + '</span>' +
-      (d.devices ? '<span class="t2">' + Tn('dr.used', d.devices) + '</span>' : '') + '</span></div>';
-  }).join(''), 't0') + '<p class="note">' + T('dr.ownNote') + (can('tuya_devices') ? ' ' + T('dr.tuya') : '') + '</p>' : '');
+  return h;
 };
-// What the devices of zb_builtin.c are, by maker or model.
-var DR_KIND = {_TZE200_68nvbio9: 'curtain', _TZ3000_ywagc4rj: 'climate', _TZ3000_k4ej3ww2: 'water', 'SNZB-06P': 'motion', ZBMicro: 'switch'};
 // While Zigbee rests the bridge doesn't say how many devices it fits.
 function drUsed(d) {
   return [d.builtin !== 'same' && d.devices != null ? tn('dr.used', d.devices) : '', d.builtin ? t(d.builtin === 'same' ? 'dr.same' : 'dr.other') : ''].map(function (x) {
@@ -340,7 +333,11 @@ A.drAdd = function () {
       name = (name.replace(/^_+|_+$/g, '').slice(0, 18) || 'driver') + '-' + sum;
     }
     api('PUT', '/api/drivers/' + enc(name) + '.zb', f, {type: 'text/plain'}).then(function (r) {
-      if (r.ok) { toast(t('dr.added')); loadDrivers().then(R); } else S.drErr = {f: f.name, t: (r.data && r.data.line ? t('dr.line', {n: r.data.line}) + ' ' : '') + errText(r)};
+      // What the firmware brings isn't listed, so a file that says the same says so.
+      if (r.ok) loadDrivers().then(function () {
+        toast(t((S.drv || []).some(function (d) { return d.name === name && d.builtin === 'same'; }) ? 'dr.twin' : 'dr.added'));
+        R();
+      }); else S.drErr = {f: f.name, t: (r.data && r.data.line ? t('dr.line', {n: r.data.line}) + ' ' : '') + errText(r)};
       R();
     });
   });

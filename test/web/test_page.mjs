@@ -4099,16 +4099,27 @@ const FLOWS = {
   // Drivers that come with the firmware, on the board that has them.
   async driversOwn(p, m) {
     const {shot} = lampTools(p);
-    await fetch(m.base + '/api/drivers/ZBMicro.zb', {method: 'PUT', headers: {'X-Nami': '1', 'Content-Type': 'text/plain'}, body: '#Z2Tv1\n:ZBMicro,SONOFF\n'});
+    const give = (name, text) => p.run(`(()=>{const f=document.getElementById('f-any'),t=new DataTransfer();t.items.add(new File([${JSON.stringify(text)}],${JSON.stringify(name)}));f.files=t.files;f.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    const row = name => `[...document.querySelectorAll('.main .r')].find(r=>r.innerText.includes('${name}.zb'))?.innerText||''`;
     for (const lang of ['en', 'zh-Hant']) {
+      const w = (en, zh) => lang === 'en' ? en : zh, add = w('Add a .zb File', '加入 .zb 檔案');
       await m.api('PUT', '/api/lang', {lang});
       await p.open(m.base + '/?' + lang + '#drivers');
-      await p.until(`document.querySelectorAll('.main .r .tile').length===5`, 'five built in');
+      await p.until(`(${row('TS0044_buttons')}).length>0`, 'the file that is there');
       const text = await p.run('document.body.innerText');
-      ok(text.includes('_TZE200_68nvbio9') && text.includes(lang === 'en' ? 'Built in' : '已內建'), 'and which', text);
-      ok(text.includes(lang === 'en' ? 'You can remove this file' : '可以移除這個檔案'), 'a file that says the same is not needed');
-      ok(await p.run(`document.querySelectorAll('.main .ib').length`) === 2, 'only files can be removed');
+      ok(await p.run(`document.querySelectorAll('.main .r').length`) === 1 && !/_TZE200_68nvbio9|ZBMicro|SNZB-06P/.test(text), lang + ': what is built in isn\'t listed', text);
       await shot(lang, 'drivers');
+      await p.run(`HTMLInputElement.prototype.click=function(){}`);
+      await p.tap(add);
+      await give('plug.zb', '#Z2Tv1\n:TS011F,*\n');
+      await p.until(`document.querySelector('.toast')?.innerText.includes('${w('Driver added', '已加入驅動')}')`, lang + ': another one is added');
+      ok(!/built-in|內建/.test(await p.run(row('plug'))), lang + ': and says nothing of what is built in', await p.run(row('plug')));
+      await p.tap(add);
+      await give('ZBMicro.zb', '#Z2Tv1\n:ZBMicro,SONOFF\n');
+      await p.until(`document.querySelector('.toast')?.innerText.includes('${w('the same driver is built in', '和內建的驅動重複')}')`, lang + ': the same as a built-in one says so at once');
+      ok((await p.run(row('ZBMicro'))).includes(w('You can remove this file', '可以移除')), lang + ': and in its row', await p.run(row('ZBMicro')));
+      await shot(lang, 'drivers-same');
+      for (const f of ['plug', ...(lang === 'en' ? ['ZBMicro'] : [])]) await m.api('DELETE', '/api/drivers/' + f + '.zb');
     }
     // While Zigbee is off nothing is said about devices, but which one counts is.
     await fetch(m.base + '/api/drivers/_TZE200_68nvbio9.zb', {method: 'PUT', headers: {'X-Nami': '1', 'Content-Type': 'text/plain'}, body: '#Z2Tv1\n:TS0601\n'});
