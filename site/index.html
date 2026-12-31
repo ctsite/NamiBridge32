@@ -7,7 +7,7 @@
 <script>try{if(!localStorage.lang&&!document.referrer.startsWith(location.origin)){const to=[["en",""],["zh-hant","zh-TW/"],["zh-hk","zh-TW/"],["zh-mo","zh-TW/"],["zh-tw","zh-TW/"]];for(const l of navigator.languages){const m=to.find(x=>l.toLowerCase().startsWith(x[0]));if(m){if(m[1])location.replace(''+m[1]+''+location.search+location.hash);break}}}}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NamiBridge32 | Zigbee bridge firmware that runs by itself</title>
-<meta name="description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself.">
+<meta name="description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: Zigbee and Bluetooth devices of many makers, run from the bridge’s own web page. No app, no cloud.">
 <link rel="canonical" href="https://namibridge32.ctsite.cc/">
 <link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/">
 <link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/">
@@ -15,7 +15,7 @@
 <meta property="og:site_name" content="NamiBridge32">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NamiBridge32 | Zigbee bridge firmware that runs by itself">
-<meta property="og:description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself.">
+<meta property="og:description" content="Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: Zigbee and Bluetooth devices of many makers, run from the bridge’s own web page. No app, no cloud.">
 <meta property="og:url" content="https://namibridge32.ctsite.cc/">
 <meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-en.jpg?v=12b7a60115">
 <meta property="og:image:type" content="image/jpeg">
@@ -27,9 +27,10 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
 <link rel="preload" href="assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/site.css?v=848c111a5f">
-<script src="assets/site.js?v=e7fe563dba" defer></script>
+<link rel="stylesheet" href="assets/site.css?v=44c03be216">
+<script src="assets/site.js?v=d5f4758779" defer></script>
 <script src="assets/analytics.js?v=e37b8994a3" data-id="G-4CPXP3PELD" data-host="namibridge32.ctsite.cc" data-lang="en" data-page="home" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoObject", "name": "NamiBridge32 and ZigRouter: your Zigbee home, reached even behind a metal door", "description": "NamiBridge32 is free, open-source firmware that turns an ESP32 Zigbee gateway into a bridge of its own: Zigbee devices from many makers, and Bluetooth ones where the gateway has it, on one page in your browser. No app, no account, no cloud, and it goes on working when the internet is down. ZigRouter is its sister project: firmware that makes a second box a Zigbee router. When a metal door closes and Zigbee no longer reaches a lamp, the bridge sends the message over your home Wi-Fi to the ZigRouter near it, which hands it on by Zigbee. The lamp itself needs no Wi-Fi.", "thumbnailUrl": "https://namibridge32.ctsite.cc/assets/film/en-16x9.jpg?v=67b7fc6a97", "contentUrl": "https://namibridge32.ctsite.cc/assets/film/en-16x9.mp4?v=eac9785c01", "duration": "PT35S", "inLanguage": "en"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -47,7 +48,7 @@
 <div class="wrap top">
   <div class="say">
     <h1 id="top-h">Your whole Zigbee home on one small bridge</h1>
-    <p class="lede">NamiBridge32 is firmware for ESP32 Zigbee gateways. Your switches, lamps and sensors, and everything they set off, live on the bridge itself. It has a web page to run them and MQTT for whatever else listens. No server beside it, no account, no cloud.</p>
+    <p class="lede">NamiBridge32 is firmware for ESP32 Zigbee gateways. Zigbee and Bluetooth devices of many makers share one list, on a web page that comes from the bridge itself. Where Zigbee doesn’t get through, a ZigRouter takes the message over your <span class="nb">Wi-Fi</span>. No app, no account, no cloud.</p>
     <p class="act"><a class="btn" href="install/">Install</a><a class="btn quiet" href="#demo">Try the demo</a></p>
     <p class="rel">There is no release yet. Until there is, you can <a href="https://github.com/ctsite/NamiBridge32#building">build it yourself</a>.</p>
   </div>
@@ -79,52 +80,93 @@
 </div>
 </section>
 
-<section class="wrap boards" id="boards" aria-labelledby="boards-h">
-  <h2 id="boards-h">Three boards can run it</h2>
-  <table>
-    <thead><tr><th scope="col">Board</th><th scope="col">Speaks</th><th scope="col">How it gets on</th></tr></thead>
-    <tbody>
-<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="Speaks">Zigbee, Bluetooth, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
-<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee gateway</span></th><td data-h="Speaks">Zigbee, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
-<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="Speaks">Zigbee, Bluetooth, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Flashed from the browser, by <span class="nb">USB-C</span>.</td></tr>
-    </tbody>
-  </table>
-  <p class="note">To flash a Sonoff or a <span class="nb">ZB-GW03</span> from the browser, its case has to be opened once, to connect a USB serial adapter.</p>
-</section>
-
-<section class="wrap two pic" id="keys" aria-labelledby="keys-h">
-  <div>
-    <h2 id="keys-h">Every key has a name and knows its lamp</h2>
-    <p>A wall switch with three keys is three lights, so it is shown as three. You run each one straight from the list.</p>
-    <div class="facts">
-    <div><h3>Lamps behind a switch</h3><p>When a wall switch cuts the power, a smart lamp goes silent. NamiBridge32 knows which key feeds it, so it says <em>No power</em> instead of calling the lamp broken. Turn the lamp on, and the bridge turns on the key first. On the <span class="nb">ZB-GW03</span> from 0.13.0 on.</p></div>
-<div><h3>Groups</h3><p>Give them names, see who is in them, and run several lamps with one message. Groups that were in the network before are found, by a <span class="nb">ZB-GW03</span> from 0.13.0 on.</p></div>
-<div><h3>Two-way switches</h3><p>Link two keys, and each follows the other. They don’t set each other off in circles.</p></div>
-    </div>
+<section class="wrap film" id="film" aria-labelledby="film-h">
+  <h2 id="film-h">See it in a short film</h2>
+  <div class="stage">
+    <a class="film-play" href="assets/film/en-16x9.mp4?v=eac9785c01" data-tall="assets/film/en-4x5.mp4?v=199055f518" data-title="NamiBridge32 and ZigRouter: your Zigbee home, reached even behind a metal door">
+      <picture><source media="(max-width: 640px)" srcset="assets/film/en-4x5.jpg?v=b5263e4776" width="864" height="1080"><img src="assets/film/en-16x9.jpg?v=67b7fc6a97" width="1600" height="900" alt="" decoding="async"></picture>
+      <span class="btn"><svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6 3.6v12.8L16.5 10z"/></svg><span>Play the film<small>35 seconds, with music</small></span></span>
+    </a>
   </div>
-  <picture class="shot "><source srcset="assets/img/devices-en-dark.webp?v=6d77b9b7d7" media="(prefers-color-scheme: dark)"><img src="assets/img/devices-en-light.webp?v=d5da7a1b87" width="390" height="780" loading="lazy" decoding="async" alt="The device list: under the hall switch hang the lamps that its keys feed. The lit key and its lamps are yellow."></picture>
+  <p class="note">An illustration. The way over <span class="nb">Wi-Fi</span> is set up once on the bridge’s page, for each device: you choose the ZigRouter near it. Not every device is supported, and Bluetooth depends on the gateway. The bridge looks for new firmware once a day.</p>
+  <details class="said"><summary>What the film says</summary><ol><li>Many makers. One home.</li><li>One small bridge for them all. NamiBridge32: firmware for Zigbee gateways.</li><li>Zigbee, and Bluetooth too.</li><li>No app. Just open a browser. On your phone, tablet or computer.</li><li>No account. No cloud. Devices and triggers run on the bridge.</li><li>Internet down? Home still works.</li><li>Out of reach? Add a ZigRouter. It passes Zigbee on to devices nearby.</li><li>A metal door closes. Zigbee stops.</li><li>The message takes your <span class="nb">Wi-Fi</span>.</li><li>ZigRouter hands it to the lamp. By Zigbee. The lamp needs no <span class="nb">Wi-Fi</span>.</li><li>Door shut. Light on.</li><li>Zigbee first. <span class="nb">Wi-Fi</span> when it can’t. NamiBridge32 and ZigRouter, together.</li><li>NamiBridge32, ZigRouter: Free and open source. See if your gateway can run them: namibridge32.ctsite.cc, zigrouter.ctsite.cc</li></ol></details>
 </section>
 
-<section class="wrap two pic left" id="triggers" aria-labelledby="triggers-h">
-  <div>
-    <h2 id="triggers-h">A door opens, the hall lights up</h2>
-    <p>A trigger reads like a sentence: when this happens, and only if that is so, do these things.</p>
-    <div class="facts">
-    <div><h3>When</h3><p>A key is pressed, a sensor changes, the clock says so, the sun rises or sets, or the bridge starts.</p></div>
-<div><h3>Do</h3><p>Switch a device or a group, wait, call a web address, or send a message over MQTT.</p></div>
-    </div>
-    <p>Triggers run on the bridge, so they go on when your computer and your internet connection don’t.</p>
+<section class="wrap" id="brands" aria-labelledby="brands-h">
+  <h2 id="brands-h">Any maker’s devices, in one list</h2>
+  <p>Zigbee is a standard, and the bridge speaks it. A lamp, a plug, a wall switch or a sensor that keeps to it is paired, named and run here, whoever made it. Bluetooth sensors and lamps stand in the same list. So a Bluetooth sensor can turn on a Zigbee lamp, and a Zigbee switch a Bluetooth one.</p>
+  <div class="grid">
+  <div><h3>Zigbee, standard or not</h3><p>Devices that keep to the standard need nothing extra. The bridge also understands much of what devices of Tuya, Aqara, Xiaomi and Sonoff say in a way of their own.</p></div>
+<div><h3>Tuya’s TS0601 family</h3><p>These devices say everything in numbered data points, and what a number means depends on the maker. The bridge knows them for some 1,400 makers’ codes, by the definitions of <span class="nb">zigbee-herdsman-converters</span>. For a device that is missing, upload a driver file.</p></div>
+<div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. Sensors that need a key from a Xiaomi account aren’t read. On the Bridge Pro and the <span class="nb">SLZB-MR5U</span>; the <span class="nb">ZB-GW03</span> has no Bluetooth.</p></div>
+<div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. The <span class="nb">ZB-GW03</span> has no Bluetooth, so it runs the Yeelight ones.</p></div>
   </div>
-  <picture class="shot "><source srcset="assets/img/triggers-en-dark.webp?v=bcad49dd34" media="(prefers-color-scheme: dark)"><img src="assets/img/triggers-en-light.webp?v=279afc80c8" width="390" height="560" loading="lazy" decoding="async" alt="The triggers page: a night light when the front door opens after dark, and one key that turns everything off."></picture>
 </section>
 
-<section class="deep" id="map" aria-labelledby="map-h">
+<section class="deep above" id="wifi" aria-labelledby="wifi-h">
+  <div class="wrap path">
+    <div class="path-say">
+      <h2 id="wifi-h">Where Zigbee doesn’t get through, <span class="nb">Wi-Fi</span> does</h2>
+      <p>Zigbee devices pass messages on to each other and find a way around most things, but not always through a metal door, a wall or a floor. Put a <a href="https://zigrouter.ctsite.cc/">ZigRouter</a> beside the device behind it. What Zigbee doesn’t deliver, the bridge then hands to the ZigRouter over your home’s <span class="nb">Wi-Fi</span>, and the ZigRouter passes it on by Zigbee. ZigRouter is this project’s sister: firmware that turns the older Sonoff ZBBridge into a Zigbee router.</p>
+    </div>
+    <div class="path-art shut by-wifi" data-wifi="The door is shut. The message went over Wi-Fi." data-first="Zigbee didn’t deliver it, so it went over Wi-Fi." data-zigbee="The door is open. The message went by Zigbee." data-opened="The door is open. Zigbee gets through again." data-shut="The door is shut. Press the key." data-open="Open the door" data-close="Shut the door">
+<svg viewBox="0 0 520 380" role="img" aria-label="Two rooms with a shut metal door between them. The Zigbee message from the bridge stops at the door. A dashed arc marked Wi-Fi leads over the wall to a ZigRouter beside the lamp, which passes the message on by Zigbee. The lamp is lit.">
+<defs><clipPath id="path-doorway"><rect x="244" y="196" width="32" height="136"/></clipPath></defs>
+<path class="floor" d="M16 332H504"/>
+<g class="ways"><path data-way="zigbee" d="M112 294L405.5 181.3"/><path data-way="stop" d="M112 294L242 244"/><path data-way="wifi" d="M66 292C88 -44 332 -44 350 300L368 300L422.3 200.5"/></g>
+<path class="zb zb-a" d="M112 294L243 243.7"/>
+<path class="zb zb-b" d="M277 230.6L405.5 181.3"/>
+<path class="zb hop" d="M368 300L422.3 200.5"/>
+<path class="arc" d="M66 292C88 -44 332 -44 350 300"/>
+<text class="name way" x="208" y="27">Wi-Fi</text>
+<text class="name way" x="186" y="308">Zigbee</text>
+<text class="name way" x="456" y="272">Zigbee</text>
+<g clip-path="url(#path-doorway)"><g class="gate"><rect x="249" y="190" width="22" height="142"/><path d="M249 212h22M249 230h22M249 248h22M249 266h22M249 284h22M249 302h22M249 320h22"/></g></g>
+<path class="wall" d="M246 96a4 4 0 0 1 4-4h20a4 4 0 0 1 4 4V186h3a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H243a3 3 0 0 1-3-3v-12a3 3 0 0 1 3-3h3Z"/>
+<path class="stop" d="M225 240l13 13M238 240l-13 13"/>
+<g class="lamp on" transform="translate(440 168)"><circle class="halo" r="76"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<g class="box" transform="translate(84 312)"><rect x="-38" y="-20" width="76" height="40" rx="10"/><circle cx="-21" r="3.5"/><circle cx="-9" r="3.5"/></g>
+<g class="box" transform="translate(356 316)"><rect x="-30" y="-16" width="60" height="32" rx="8"/><circle cx="-15" r="3.5"/></g>
+<text class="name" x="84" y="364">Bridge</text>
+<text class="name" x="356" y="364">ZigRouter</text>
+<circle class="pulse" r="8" hidden=""/>
+</svg>
+      <p class="says" role="status">The door is shut. The message went over Wi-Fi.</p>
+      <p class="try" hidden><span class="plate"><button type="button" class="pkey on"><i></i>Garage</button></span><button type="button" class="btn quiet" data-gate>Open the door</button></p>
+    </div>
+    <ol class="path-steps">
+      <li>The bridge sends by Zigbee, as always.</li>
+      <li>The metal door is shut, and the message doesn’t arrive.</li>
+      <li>The bridge hands it to the ZigRouter, over <span class="nb">Wi-Fi</span>.</li>
+      <li>The ZigRouter stands in the same room as the lamp and passes it on by Zigbee.</li>
+    </ol>
+  </div>
+  <div class="wrap grid">
+  <div><h3>The devices stay Zigbee devices</h3><p>They need no <span class="nb">Wi-Fi</span> and no change. The ZigRouter joins the bridge’s own Zigbee network as a router, and what a device reports comes back the same way.</p></div>
+<div><h3>Zigbee goes first</h3><p>As long as Zigbee delivers, nothing goes over <span class="nb">Wi-Fi</span>. After a message that didn’t arrive, the next ones take the <span class="nb">Wi-Fi</span> path at once, until the bridge hears the device over Zigbee again.</p></div>
+<div><h3>Chosen device by device</h3><p>On a device’s page you pick the ZigRouter that stands near it, and the page tests the path without switching anything. It is for devices on mains power, such as lamps, plugs and wall switches. What runs on a battery sleeps and isn’t reached this way, and neither is a command for a whole group.</p></div>
+<div><h3>A second bridge can carry, too</h3><p>A <span class="nb">ZB-GW03</span> or <span class="nb">SLZB-MR5U</span> that runs NamiBridge32 as a repeater does what a ZigRouter does. On a network cable, the message goes by cable and takes only its last hop by Zigbee.</p></div>
+  </div>
+</section>
+
+<section class="deep below" id="map" aria-labelledby="map-h">
   <div class="wrap two pic">
     <div>
       <h2 id="map-h">See how the signal travels</h2>
       <p>Zigbee devices pass messages on to each other. The map asks each of them whom it hears, and draws the network in three dimensions while they answer. A weak step is red, so you see where a repeater would help.</p>
     </div>
     <picture class="shot big"><img src="assets/img/map-en-dark.webp?v=46ecdc7ad1" width="560" height="620" loading="lazy" decoding="async" alt="The network map: the bridge in the middle, devices around it, and lines whose colour tells how strong each link is."></picture>
+  </div>
+</section>
+
+<section class="wrap" id="local" aria-labelledby="local-h">
+  <h2 id="local-h">No app, no account, no cloud</h2>
+  <p>The bridge serves its own web page, in English and 繁體中文. Open it in the browser of a phone, a tablet or a computer on your home network. Nothing has to be installed, nobody has to sign up, and no server outside your home stands between you and your lamps.</p>
+  <div class="grid">
+  <div><h3>A page instead of an app</h3><p>Pairing, names, switching, triggers, links between switches, groups and the network map are all on it. A phone can keep it on its home screen, one tap away.</p></div>
+<div><h3>It works without the internet</h3><p>All of that goes on when your internet connection is down, and so does MQTT to a server in your home. Only what leads outside needs it: a web address that a trigger calls, and updates. Triggers that go by the clock need the time, which the bridge takes from the internet or, without it, from your browser when you open the page.</p></div>
+<div><h3>What does go out</h3><p>By itself the bridge asks the internet for little, such as the time and whether there is a new version. It shares usage statistics only if you say yes. The <a href="privacy/">privacy page</a> lists all of it.</p></div>
+<div><h3>MQTT for everything else</h3><p>Every reading goes to the server you name, as JSON, and every device takes commands. Home Assistant finds them by itself. On a Bridge Pro, switch that on among the MQTT settings.</p></div>
   </div>
 </section>
 
@@ -144,14 +186,43 @@
   <div class="phone"><iframe src="demo/?l=en" title="Demo: the page of a bridge with a made-up home" loading="lazy"></iframe></div>
 </section>
 
-<section class="wrap" id="more" aria-labelledby="more-h">
-  <h2 id="more-h">What else it speaks</h2>
-  <div class="grid">
-  <div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth.</p></div>
-<div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. The <span class="nb">ZB-GW03</span> has no Bluetooth, so it runs the Yeelight ones.</p></div>
-<div><h3>Tuya</h3><p>The TS0601 family too, by the definitions of <span class="nb">zigbee-herdsman-converters</span>. For anything missing, upload a driver file.</p></div>
-<div><h3>MQTT</h3><p>Every reading goes out as JSON, and every device takes commands. Home Assistant finds them by itself. On a Bridge Pro, switch that on among the MQTT settings.</p></div>
+<section class="wrap two pic left" id="keys" aria-labelledby="keys-h">
+  <div>
+    <h2 id="keys-h">Every key has a name and knows its lamp</h2>
+    <p>A wall switch with three keys is three lights, so it is shown as three. You run each one straight from the list.</p>
+    <div class="facts">
+    <div><h3>Lamps behind a switch</h3><p>When a wall switch cuts the power, a smart lamp goes silent. NamiBridge32 knows which key feeds it, so it says <em>No power</em> instead of calling the lamp broken. Turn the lamp on, and the bridge turns on the key first. On the <span class="nb">ZB-GW03</span> from 0.13.0 on.</p></div>
+<div><h3>Groups</h3><p>Give them names, see who is in them, and run several lamps with one message. Groups that were in the network before are found, by a <span class="nb">ZB-GW03</span> from 0.13.0 on.</p></div>
+<div><h3>Two-way switches</h3><p>Link two keys, and each follows the other. They don’t set each other off in circles.</p></div>
+    </div>
   </div>
+  <picture class="shot "><source srcset="assets/img/devices-en-dark.webp?v=6d77b9b7d7" media="(prefers-color-scheme: dark)"><img src="assets/img/devices-en-light.webp?v=d5da7a1b87" width="390" height="780" loading="lazy" decoding="async" alt="The device list: under the hall switch hang the lamps that its keys feed. The lit key and its lamps are yellow."></picture>
+</section>
+
+<section class="wrap two pic" id="triggers" aria-labelledby="triggers-h">
+  <div>
+    <h2 id="triggers-h">A door opens, the hall lights up</h2>
+    <p>A trigger reads like a sentence: when this happens, and only if that is so, do these things.</p>
+    <div class="facts">
+    <div><h3>When</h3><p>A key is pressed, a sensor changes, the clock says so, the sun rises or sets, or the bridge starts.</p></div>
+<div><h3>Do</h3><p>Switch a device or a group, wait, call a web address, or send a message over MQTT.</p></div>
+    </div>
+    <p>Triggers run on the bridge, so they go on when your computer and your internet connection don’t.</p>
+  </div>
+  <picture class="shot "><source srcset="assets/img/triggers-en-dark.webp?v=bcad49dd34" media="(prefers-color-scheme: dark)"><img src="assets/img/triggers-en-light.webp?v=279afc80c8" width="390" height="560" loading="lazy" decoding="async" alt="The triggers page: a night light when the front door opens after dark, and one key that turns everything off."></picture>
+</section>
+
+<section class="wrap boards" id="boards" aria-labelledby="boards-h">
+  <h2 id="boards-h">Three boards can run it</h2>
+  <table>
+    <thead><tr><th scope="col">Board</th><th scope="col">Speaks</th><th scope="col">How it gets on</th></tr></thead>
+    <tbody>
+<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="Speaks">Zigbee, Bluetooth, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
+<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee gateway</span></th><td data-h="Speaks">Zigbee, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="Speaks">Zigbee, Bluetooth, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Flashed from the browser, by <span class="nb">USB-C</span>.</td></tr>
+    </tbody>
+  </table>
+  <p class="note">To flash a Sonoff or a <span class="nb">ZB-GW03</span> from the browser, its case has to be opened once, to connect a USB serial adapter.</p>
 </section>
 
 <section class="wrap" id="installing" aria-labelledby="installing-h">
@@ -183,6 +254,7 @@
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/mqtt.md">MQTT</a> <span>topics, messages, commands</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/triggers.md">Triggers and links</a> <span>everything they can do</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/circuits.md">Circuits</a> <span>lamps behind a wall switch</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/wifi-backup.md">The Wi-Fi path</a> <span>when Zigbee doesn’t get through</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/drivers.md">Device drivers</a> <span>for what isn’t known yet</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/http-api.md">HTTP API</a> <span>what the page itself uses</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/firmware-update.md">Updates</a> <span>how they go in, and what protects them</span></li>
@@ -194,7 +266,7 @@
   <p>NamiBridge32 has two sister projects by the same author, free and open source like this one.</p>
   <div class="grid family">
     <div><h3><img src="assets/family/kazebridge32.svg?v=fc1a690402" alt="" width="40" height="40" loading="lazy">KazeBridge32</h3><p class="for">Air conditioners and fans in HomeKit or Matter</p><p>Firmware that adds HomeKit or Matter to compatible Daikin, Mitsubishi, Panasonic and Hitachi air conditioners, Airzone controllers and Dyson fans. Their own app and remote go on working. It needs an ESP32 of its own and doesn’t run on a Zigbee bridge.</p><p><a class="go" href="https://kazebridge32.ctsite.cc/">Visit the KazeBridge32 site</a></p></div>
-    <div><h3><img src="assets/family/zigrouter.svg?v=5341e923f4" alt="" width="40" height="40" loading="lazy">ZigRouter</h3><p class="for">For Zigbee devices that keep dropping off</p><p>Firmware that turns a Sonoff ZBBridge into a Zigbee router: plugged in halfway, it passes messages on for the devices around it. It is for the older ZBBridge, without the P, and works beside NamiBridge32.</p><p><a class="go" href="https://zigrouter.ctsite.cc/">Visit the ZigRouter site</a></p></div>
+    <div><h3><img src="assets/family/zigrouter.svg?v=5341e923f4" alt="" width="40" height="40" loading="lazy">ZigRouter</h3><p class="for">For Zigbee devices that keep dropping off</p><p>Firmware that turns a Sonoff ZBBridge into a Zigbee router: plugged in halfway, it passes messages on for the devices around it. It is for the older ZBBridge, without the P. For NamiBridge32 it also carries over <span class="nb">Wi-Fi</span> what Zigbee didn’t deliver.</p><p><a class="go" href="https://zigrouter.ctsite.cc/">Visit the ZigRouter site</a></p></div>
   </div>
 </section>
 

@@ -18,7 +18,9 @@ All text is in i18n/site.json, with the same keys in every language. In it
 `code`, *what the bridge's page says*, **bold** and [text](address) are the only
 markup, {name} is a value, {ui:key} what the bridge's page calls something,
 {home:name} a name in the demo's home, and \\n in a headline is where it breaks. The
-drawing is site/parts/hero.svg; styles and scripts are edited in site/assets/.
+drawings are site/parts/hero.svg and path.svg; styles and scripts are edited in
+site/assets/. The film is in site/assets/film/, and its section is left out as
+long as it isn't.
 Headlines are set in a font that has only the characters of
 site/assets/font/chars.txt: tools/site_images.mjs --font fetches another.
 """
@@ -28,6 +30,7 @@ import html
 import json
 import re
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -46,6 +49,14 @@ GH_MARK = ('<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><
 # Every page shows it, so it is no secret; "" builds the site without it.
 GA_ID = "G-4CPXP3PELD"
 BOBA, PAYPAL = "https://tasict.bobaboba.me", "https://paypal.me/tasict"
+PLAY = '<svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6 3.6v12.8L16.5 10z"/></svg>'
+# The film, in site/assets/film/: for a language <name>-16x9.mp4 and, for
+# phones, <name>-4x5.mp4, each with its first picture as a .jpg of the same
+# name. <name> is the language's code in the texts or its folder, zh-Hant or
+# zh-TW. FILM_DATE is when it came out, for search engines, with time and zone
+# as in 2027-01-01T12:00:00+08:00.
+FILM_SHAPES = ("16x9", "4x5")
+FILM_DATE = ""
 
 
 def languages():
@@ -84,6 +95,60 @@ def stamp(name):
     return f"assets/{name}?v={hashlib.sha256((SITE / 'assets' / name).read_bytes()).hexdigest()[:10]}"
 
 
+def jpeg_size(f):
+    """Width and height of a JPEG."""
+    b, i = f.read_bytes(), 2
+    while i + 9 < len(b) and b[i] == 0xFF:
+        if 0xC0 <= b[i + 1] <= 0xCF and b[i + 1] not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(b[i + 7:i + 9], "big"), int.from_bytes(b[i + 5:i + 7], "big")
+        i += 2 + int.from_bytes(b[i + 2:i + 4], "big")
+    raise Failed(f"{f.name} is no JPEG")
+
+
+def mp4_seconds(f):
+    """How long an MP4 plays, from its movie header."""
+    try:
+        return movie_seconds(f)
+    except (struct.error, IndexError):
+        raise Failed(f"{f.name} is cut short") from None
+
+
+def movie_seconds(f):
+    with f.open("rb") as h:
+        def boxes(end):
+            while h.tell() + 8 <= end:
+                at = h.tell()
+                n, kind = struct.unpack(">I4s", h.read(8))
+                n = struct.unpack(">Q", h.read(8))[0] if n == 1 else n or end - at
+                if n < 8:
+                    return
+                yield kind, at + n
+                h.seek(at + n)
+        for kind, end in boxes(f.stat().st_size):
+            if kind == b"moov":
+                for inner, _ in boxes(end):
+                    if inner == b"mvhd":
+                        wide = h.read(4)[0] == 1
+                        h.read(16 if wide else 8)
+                        scale, long = struct.unpack(">IQ" if wide else ">II", h.read(12 if wide else 8))
+                        if scale:
+                            return round(long / scale)
+    raise Failed(f"{f.name} doesn't say how long it plays")
+
+
+def film_of(lang):
+    """The film in a language, or else in the default one: whose it is, how
+    long it plays and, for each shape, the video, its first picture and that
+    one's size. None as long as there is no film."""
+    for code, _, tag, short, _ in (lang, LANGS[0]):
+        for name in (code, short):
+            files = {shape: [SITE / f"assets/film/{name}-{shape}.{ext}" for ext in ("mp4", "jpg")] for shape in FILM_SHAPES}
+            if all(f.is_file() for pair in files.values() for f in pair):
+                return {"lang": tag, "seconds": mp4_seconds(files["16x9"][0]),
+                        **{shape: (f"film/{video.name}", f"film/{still.name}", *jpeg_size(still)) for shape, (video, still) in files.items()}}
+    return None
+
+
 def same(a, b, at):
     """Every language says the same things, in the same places."""
     if type(a) is not type(b):
@@ -118,7 +183,7 @@ def texts():
 
 class Page:
     def __init__(self, t, lang, release, installer=False, path=""):
-        self.t, (self.code, self.dir, self.html, self.hreflang, _) = t, lang
+        self.t, self.lang, (self.code, self.dir, self.html, self.hreflang, _) = t, lang, lang
         self.release, self.path = release, path
         self.up = "../" * (self.dir + path).count("/")      # to the site's top
         # The web installer picks its language itself, what stands in for it doesn't.
@@ -131,7 +196,7 @@ class Page:
         # What the bridge's page calls something, and the names in the demo's home.
         s = re.sub(r"\{ui:([^}]+)\}", lambda m: self.ui()[m.group(1)], s)
         s = re.sub(r"\{home:([^}]+)\}", lambda m: self.t["pic_names"][m.group(1)], s)
-        v = {"build": f"{REPO}#building", "google": "https://policies.google.com/technologies/partner-sites", "source": f"{REPO}/blob/main/relay/usage/worker.mjs", "issues": f"{REPO}/issues", "license": f"{REPO}/blob/main/LICENSE", **self.release, **more}
+        v = {"build": f"{REPO}#building", "privacy": f"{self.up}{self.dir}privacy/", "google": "https://policies.google.com/technologies/partner-sites", "source": f"{REPO}/blob/main/relay/usage/worker.mjs", "issues": f"{REPO}/issues", "license": f"{REPO}/blob/main/LICENSE", **self.release, **more}
         s = re.sub(r"\{(\w+)\}", lambda m: v[m.group(1)], s)
         s = words(s).replace("\n", "<br>")
         s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
@@ -145,7 +210,7 @@ class Page:
     def asset(self, name):
         return self.up + stamp(name)
 
-    def head(self, title, desc, index=True):
+    def head(self, title, desc, index=True, more=()):
         o, addr = [], lambda d: BASE + d + self.path
         o += [f'<html lang="{self.html}">', "<head>", '<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">',
               f"<title>{esc(title)}</title>", f'<meta name="description" content="{esc(desc)}">']
@@ -162,7 +227,7 @@ class Page:
         o += ['<meta name="theme-color" content="#0B2443">', '<meta name="color-scheme" content="light dark">',
               f'<link rel="icon" href="{self.asset("icon.svg")}" type="image/svg+xml">',
               f'<link rel="preload" href="{self.up}assets/font/title.woff2" as="font" type="font/woff2" crossorigin>',
-              f'<link rel="stylesheet" href="{self.asset("site.css")}">', f'<script src="{self.asset("site.js")}" defer></script>', *self.analytics(), "</head>"]
+              f'<link rel="stylesheet" href="{self.asset("site.css")}">', f'<script src="{self.asset("site.js")}" defer></script>', *self.analytics(), *more, "</head>"]
         # A first visit from elsewhere gets the browser's language; a link on
         # the site, or a language that was picked before, is followed.
         if not self.dir:
@@ -234,6 +299,50 @@ class Page:
         s = s.replace("{label}", esc(t["art_label"])).replace("{hint}", esc(t["art_hint"]))
         return s.strip()
 
+    def path_art(self):
+        """The way over Wi-Fi: the drawing, what it says of the last message,
+        and a key and a door for it, which only site.js shows."""
+        t = self.t
+        s = re.sub(r"<!--.*?-->\s*", "", (SITE / "parts/path.svg").read_text("utf8"), flags=re.S)
+        s = s.replace("{label}", esc(t["wifi_art"])).replace("{bridge}", esc(t["wifi_bridge"])).strip()
+        says = " ".join(f'data-{k}="{esc(v)}"' for k, v in t["wifi_says"].items())
+        return f'''<div class="path-art shut by-wifi" {says} data-open="{esc(t['wifi_open'])}" data-close="{esc(t['wifi_shut'])}">
+{s}
+      <p class="says" role="status">{esc(t['wifi_says']['wifi'])}</p>
+      <p class="try" hidden><span class="plate"><button type="button" class="pkey on"><i></i>{esc(t['wifi_key'])}</button></span><button type="button" class="btn quiet" data-gate>{esc(t['wifi_open'])}</button></p>
+    </div>'''
+
+    def film_ld(self, film):
+        """The film for search engines."""
+        t, (video, still, *_) = self.t, film["16x9"]
+        d = {"@context": "https://schema.org", "@type": "VideoObject", "name": t["film_title"], "description": t["film_desc"],
+             "thumbnailUrl": BASE + stamp(still), "contentUrl": BASE + stamp(video), "duration": f"PT{film['seconds']}S", "inLanguage": film["lang"]}
+        if FILM_DATE:
+            d["uploadDate"] = FILM_DATE
+        return '<script type="application/ld+json">' + json.dumps(d, ensure_ascii=False).replace("</", "<\\/") + "</script>"
+
+    def film_part(self, film):
+        """The film: a link to the video with its first picture as part of the
+        page. site.js puts the player in its place, so nothing of the video is
+        loaded before somebody asks for it, and without scripts the link opens
+        the video itself. What it says on screen is on the page as well."""
+        t = self.t
+        (wide, wide_still, w, h), (tall, tall_still, tw, th) = film["16x9"], film["4x5"]
+        words = "".join(f"<li>{self.mark(w)}</li>" for w in t["film_words"])
+        return f'''
+<section class="wrap film" id="film" aria-labelledby="film-h">
+  <h2 id="film-h">{self.text('film_h2')}</h2>
+  <div class="stage">
+    <a class="film-play" href="{self.asset(wide)}" data-tall="{self.asset(tall)}" data-title="{esc(t['film_title'])}">
+      <picture><source media="(max-width: 640px)" srcset="{self.asset(tall_still)}" width="{tw}" height="{th}"><img src="{self.asset(wide_still)}" width="{w}" height="{h}" alt="" decoding="async"></picture>
+      <span class="btn">{PLAY}<span>{esc(t['film_play'])}<small>{self.text('film_len', seconds=str(film['seconds']))}</small></span></span>
+    </a>
+  </div>
+  <p class="note">{self.text('film_note')}</p>
+  {f'<details class="said"><summary>{esc(t["film_words_h"])}</summary><ol>{words}</ol></details>' if words else ''}
+</section>
+'''
+
     def release_line(self):
         r = self.release
         return self.text("rel_stable" if "version" in r else "rel_beta" if "beta" in r else "rel_none")
@@ -245,11 +354,12 @@ class Page:
         board = lambda b: (f'<tr><th scope="row"><b>{words(b[0])}</b>' + (f"<span>{words(b[1])}</span>" if b[1] else "") +
                            f'</th><td data-h="{esc(t["boards_head"][1])}">{words(b[2])}</td><td data-h="{esc(t["boards_head"][2])}">{words(b[3])}</td></tr>')
         doc = f"{REPO}/blob/main/docs/"
+        film = film_of(self.lang)
         demo = f"{self.up}demo/?l={self.code}"
         return f'''<!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Made by tools/build_site.py from i18n/site.json. Don't edit it here. -->
-{self.head(t['title'], t['desc'])}
+{self.head(t['title'], t['desc'], more=[self.film_ld(film)] if film else ())}
 <body>
 <a class="skip" href="#main">{esc(t['skip'])}</a>
 {self.masthead()}
@@ -268,48 +378,46 @@ class Page:
   </div>
 </div>
 </section>
-
-<section class="wrap boards" id="boards" aria-labelledby="boards-h">
-  {h2('boards_h2', 'boards')}
-  <table>
-    <thead><tr>{''.join(f'<th scope="col">{esc(x)}</th>' for x in t['boards_head'])}</tr></thead>
-    <tbody>
-{chr(10).join(board(b) for b in t['boards'])}
-    </tbody>
-  </table>
-  <p class="note">{T('boards_note')}</p>
-</section>
-
-<section class="wrap two pic" id="keys" aria-labelledby="keys-h">
-  <div>
-    {h2('keys_h2', 'keys')}
-    <p>{T('keys_p')}</p>
-    <div class="facts">
-    {dl('keys_list')}
-    </div>
+{self.film_part(film) if film else ''}
+<section class="wrap" id="brands" aria-labelledby="brands-h">
+  {h2('brands_h2', 'brands')}
+  <p>{T('brands_p')}</p>
+  <div class="grid">
+  {dl('brands')}
   </div>
-  {self.picture('devices', 390, 780, t['keys_alt'])}
 </section>
 
-<section class="wrap two pic left" id="triggers" aria-labelledby="triggers-h">
-  <div>
-    {h2('trig_h2', 'triggers')}
-    <p>{T('trig_p')}</p>
-    <div class="facts">
-    {dl('trig_list')}
+<section class="deep above" id="wifi" aria-labelledby="wifi-h">
+  <div class="wrap path">
+    <div class="path-say">
+      {h2('wifi_h2', 'wifi')}
+      <p>{T('wifi_p')}</p>
     </div>
-    <p>{T('trig_after')}</p>
+    {self.path_art()}
+    <ol class="path-steps">
+{chr(10).join(f'      <li>{self.mark(x)}</li>' for x in t['wifi_steps'])}
+    </ol>
   </div>
-  {self.picture('triggers', 390, 560, t['trig_alt'])}
+  <div class="wrap grid">
+  {dl('wifi_list')}
+  </div>
 </section>
 
-<section class="deep" id="map" aria-labelledby="map-h">
+<section class="deep below" id="map" aria-labelledby="map-h">
   <div class="wrap two pic">
     <div>
       {h2('map_h2', 'map')}
       <p>{T('map_p')}</p>
     </div>
     {self.picture('map', 560, 620, t['map_alt'], 'big', True)}
+  </div>
+</section>
+
+<section class="wrap" id="local" aria-labelledby="local-h">
+  {h2('local_h2', 'local')}
+  <p>{T('local_p')}</p>
+  <div class="grid">
+  {dl('local')}
   </div>
 </section>
 
@@ -326,11 +434,38 @@ class Page:
   <div class="phone"><iframe src="{demo}" title="{esc(t['demo_frame'])}" loading="lazy"></iframe></div>
 </section>
 
-<section class="wrap" id="more" aria-labelledby="more-h">
-  {h2('more_h2', 'more')}
-  <div class="grid">
-  {dl('more')}
+<section class="wrap two pic left" id="keys" aria-labelledby="keys-h">
+  <div>
+    {h2('keys_h2', 'keys')}
+    <p>{T('keys_p')}</p>
+    <div class="facts">
+    {dl('keys_list')}
+    </div>
   </div>
+  {self.picture('devices', 390, 780, t['keys_alt'])}
+</section>
+
+<section class="wrap two pic" id="triggers" aria-labelledby="triggers-h">
+  <div>
+    {h2('trig_h2', 'triggers')}
+    <p>{T('trig_p')}</p>
+    <div class="facts">
+    {dl('trig_list')}
+    </div>
+    <p>{T('trig_after')}</p>
+  </div>
+  {self.picture('triggers', 390, 560, t['trig_alt'])}
+</section>
+
+<section class="wrap boards" id="boards" aria-labelledby="boards-h">
+  {h2('boards_h2', 'boards')}
+  <table>
+    <thead><tr>{''.join(f'<th scope="col">{esc(x)}</th>' for x in t['boards_head'])}</tr></thead>
+    <tbody>
+{chr(10).join(board(b) for b in t['boards'])}
+    </tbody>
+  </table>
+  <p class="note">{T('boards_note')}</p>
 </section>
 
 <section class="wrap" id="installing" aria-labelledby="installing-h">

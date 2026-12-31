@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The keys on the drawing, the demo's way back, which language was chosen, and
-// what is counted for a visitor who allowed it. Everything else on the page
-// works without this.
+// The keys on the drawing, the film's player, the door and the key of the way
+// over Wi-Fi, the demo's way back, which language was chosen, and what is
+// counted for a visitor who allowed it. Everything else on the page works
+// without this.
 (() => {
   // Not there without a yes (analytics.js).
   const track = (name, params) => window.nbTrack?.(name, params);
@@ -47,20 +48,28 @@
     phone.addEventListener('load', e => e.target.contentWindow.addEventListener('pointerdown', () => { if (!used) track('demo_use'); used = true; }), true);
   }
 
-  const art = document.querySelector('.art'), svg = art?.querySelector('svg');
-  if (!svg) return;
-  const says = art.querySelector('[role=status]'), pulse = svg.querySelector('.pulse'), hint = svg.querySelector('.hint');
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  svg.setAttribute('role', 'group');
-  hint.removeAttribute('hidden');
-  hint.setAttribute('aria-hidden', 'true');
+  // The film: the player takes the place of its first picture, in the shape
+  // that fits the screen. Without this the link opens the video itself.
+  document.querySelectorAll('.film-play').forEach(a => a.addEventListener('click', e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    const v = document.createElement('video'), still = a.querySelector('img');
+    v.src = matchMedia('(max-width: 640px)').matches ? a.dataset.tall : a.href;
+    v.width = still.naturalWidth; v.height = still.naturalHeight;
+    v.controls = v.playsInline = true;
+    v.poster = still.currentSrc;
+    v.setAttribute('aria-label', a.dataset.title);
+    a.replaceWith(v);
+    v.focus({preventScroll: true});
+    v.play().catch(() => { /* its controls start it */ });
+  }));
 
-  // The message goes from drop to drop, and the lamp answers when it is there.
-  const send = (way, done) => {
-    if (calm.matches) return done();
-    const dot = pulse.cloneNode(), long = way.getTotalLength(), t0 = performance.now(), ms = 520;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  // A message on its way: a dot along a line of a drawing, then what follows.
+  const glide = (dot, way, ms, done) => {
+    if (calm.matches) { dot.remove(); return done(); }
+    const long = way.getTotalLength(), t0 = performance.now();
     dot.removeAttribute('hidden');
-    svg.querySelector('.drops').after(dot);
     const step = now => {
       const k = Math.min(1, (now - t0) / ms), at = way.getPointAtLength(long * k);
       dot.setAttribute('cx', at.x); dot.setAttribute('cy', at.y);
@@ -68,6 +77,61 @@
       dot.remove(); done();
     };
     requestAnimationFrame(step);
+  };
+
+  // The way over Wi-Fi. The bridge tries Zigbee until a message didn't arrive,
+  // then goes by the ZigRouter at once, until the door is open again.
+  const path = document.querySelector('.path-art');
+  if (path) {
+    const draw = path.querySelector('svg'), told = path.querySelector('[role=status]'), key = path.querySelector('.pkey'), door = path.querySelector('[data-gate]');
+    const lamp = draw.querySelector('.lamp'), spot = draw.querySelector('.pulse');
+    let on = true, shut = true, failed = true, turn = 0;
+    const go = (name, done) => {
+      const dot = spot.cloneNode(), way = draw.querySelector(`[data-way="${name}"]`);
+      spot.before(dot);
+      glide(dot, way, way.getTotalLength() / .8, done);
+    };
+    key.setAttribute('role', 'switch');
+    key.setAttribute('aria-checked', on);
+    path.querySelector('.try').hidden = false;
+    key.addEventListener('click', () => {
+      const mine = ++turn;
+      on = !on;
+      key.classList.toggle('on', on);
+      key.setAttribute('aria-checked', on);
+      const there = by => () => { if (mine === turn) { lamp.classList.toggle('on', on); told.textContent = path.dataset[by]; } };
+      if (!shut) go('zigbee', there('zigbee'));
+      else if (failed) go('wifi', there('wifi'));
+      else go('stop', () => {
+        if (mine !== turn) return;
+        failed = true;
+        path.classList.add('by-wifi');
+        go('wifi', there('first'));
+      });
+    });
+    door.addEventListener('click', () => {
+      turn++;
+      shut = !shut; failed = false;
+      path.classList.toggle('shut', shut);
+      path.classList.remove('by-wifi');
+      lamp.classList.toggle('on', on);
+      door.textContent = shut ? path.dataset.open : path.dataset.close;
+      told.textContent = shut ? path.dataset.shut : path.dataset.opened;
+    });
+  }
+
+  const art = document.querySelector('.art'), svg = art?.querySelector('svg');
+  if (!svg) return;
+  const says = art.querySelector('[role=status]'), pulse = svg.querySelector('.pulse'), hint = svg.querySelector('.hint');
+  svg.setAttribute('role', 'group');
+  hint.removeAttribute('hidden');
+  hint.setAttribute('aria-hidden', 'true');
+
+  // The message goes from drop to drop, and the lamp answers when it is there.
+  const send = (way, done) => {
+    const dot = pulse.cloneNode();
+    svg.querySelector('.drops').after(dot);
+    glide(dot, way, 520, done);
   };
 
   svg.querySelectorAll('.key').forEach(key => {

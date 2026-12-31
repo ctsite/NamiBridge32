@@ -6,7 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體</title>
-<meta name="description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑。">
+<meta name="description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：不同品牌的 Zigbee 和藍牙裝置，用橋接器自己的網頁操作。不用裝 App，不經過雲端。">
 <link rel="canonical" href="https://namibridge32.ctsite.cc/zh-TW/">
 <link rel="alternate" hreflang="en" href="https://namibridge32.ctsite.cc/">
 <link rel="alternate" hreflang="zh-TW" href="https://namibridge32.ctsite.cc/zh-TW/">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="NamiBridge32">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體">
-<meta property="og:description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑。">
+<meta property="og:description" content="給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：不同品牌的 Zigbee 和藍牙裝置，用橋接器自己的網頁操作。不用裝 App，不經過雲端。">
 <meta property="og:url" content="https://namibridge32.ctsite.cc/zh-TW/">
 <meta property="og:locale" content="zh_TW">
 <meta property="og:image" content="https://namibridge32.ctsite.cc/assets/og-zh-TW.jpg?v=b4a725d1f5">
@@ -27,9 +27,10 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="../assets/icon.svg?v=177c66dfd5" type="image/svg+xml">
 <link rel="preload" href="../assets/font/title.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=848c111a5f">
-<script src="../assets/site.js?v=e7fe563dba" defer></script>
+<link rel="stylesheet" href="../assets/site.css?v=44c03be216">
+<script src="../assets/site.js?v=d5f4758779" defer></script>
 <script src="../assets/analytics.js?v=e37b8994a3" data-id="G-4CPXP3PELD" data-host="namibridge32.ctsite.cc" data-lang="zh-TW" data-page="home" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoObject", "name": "NamiBridge32 與 ZigRouter：鐵門關著，Zigbee 的燈照樣開得了", "description": "NamiBridge32 是免費、開放原始碼的韌體，讓 ESP32 Zigbee 閘道器變成獨立運作的橋接器：不同品牌的 Zigbee 裝置，以及閘道器支援時的藍牙裝置，都在瀏覽器裡的同一個頁面上操作。不用裝 App、不用註冊帳號、不經過雲端，外面的網路斷了，家裡照常運作。ZigRouter 是它的姊妹專案，把另一台小盒子變成 Zigbee 路由器。鐵門一關，Zigbee 傳不到門外那盞燈時，橋接器會把訊息改由家裡的 Wi-Fi 送到燈旁邊的 ZigRouter，再由它用 Zigbee 交給那盞燈；燈本身不需要 Wi-Fi。", "thumbnailUrl": "https://namibridge32.ctsite.cc/assets/film/zh-Hant-16x9.jpg?v=446bf1fece", "contentUrl": "https://namibridge32.ctsite.cc/assets/film/zh-Hant-16x9.mp4?v=6c18c590ba", "duration": "PT35S", "inLanguage": "zh-Hant-TW"}</script>
 </head>
 <body>
 <a class="skip" href="#main">跳到內容</a>
@@ -47,7 +48,7 @@
 <div class="wrap top">
   <div class="say">
     <h1 id="top-h">整個家的 Zigbee<br>交給一台小橋接器</h1>
-    <p class="lede">NamiBridge32 是給 ESP32 Zigbee 閘道器用的韌體。開關、燈、感應器，還有它們會觸發的事，全都在橋接器上執行。平常用網頁操作，其他系統用 MQTT 就能接上。不用另外開一台主機，不用註冊帳號，也不經過雲端。</p>
+    <p class="lede">NamiBridge32 是給 ESP32 Zigbee 閘道器用的韌體。不同品牌的 Zigbee 和藍牙裝置都在同一張清單，用橋接器自己的網頁操作。Zigbee 連不到的地方，可以由 ZigRouter 經 <span class="nb">Wi-Fi</span> 轉送。不用裝 App，不用帳號，不走雲端。</p>
     <p class="act"><a class="btn" href="../zh-TW/install/">安裝</a><a class="btn quiet" href="#demo">線上試用</a></p>
     <p class="rel">目前還沒有正式版，想先用可以<a href="https://github.com/ctsite/NamiBridge32#building">自己建置</a>。</p>
   </div>
@@ -79,52 +80,93 @@
 </div>
 </section>
 
-<section class="wrap boards" id="boards" aria-labelledby="boards-h">
-  <h2 id="boards-h">三款硬體可以裝</h2>
-  <table>
-    <thead><tr><th scope="col">硬體</th><th scope="col">連線方式</th><th scope="col">怎麼裝</th></tr></thead>
-    <tbody>
-<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="連線方式">Zigbee、藍牙、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
-<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee 閘道器</span></th><td data-h="連線方式">Zigbee、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
-<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="連線方式">Zigbee、藍牙、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">接上 <span class="nb">USB-C</span>，用網頁燒錄。</td></tr>
-    </tbody>
-  </table>
-  <p class="note">用網頁燒錄 Sonoff 或 <span class="nb">ZB-GW03</span> 時，要拆開外殼一次，接 USB 轉序列埠的線。</p>
-</section>
-
-<section class="wrap two pic" id="keys" aria-labelledby="keys-h">
-  <div>
-    <h2 id="keys-h">按鍵都有名字<br>也認得自己的燈</h2>
-    <p>三個按鍵的牆面開關，管的是三盞燈，所以畫面上就是三個按鍵。每一個都能直接在清單上開關。</p>
-    <div class="facts">
-    <div><h3>接在開關後面的燈</h3><p>牆上的開關一關，後面的智慧燈就斷電，問它也不會回答。NamiBridge32 知道哪個按鍵供電給哪盞燈，會寫「沒通電」，不會當成故障。你要開那盞燈時，它會先把按鍵打開。<span class="nb">ZB-GW03</span> 從 0.13.0 起支援。</p></div>
-<div><h3>群組</h3><p>可以取名字、看裡面有誰，一則訊息就同時控制好幾盞燈。網路裡原本就有的群組也找得出來（<span class="nb">ZB-GW03</span> 從 0.13.0 起）。</p></div>
-<div><h3>雙切開關</h3><p>把兩個按鍵設成連動，按哪一個，另一個都會跟上，也不會互相觸發個沒完。</p></div>
-    </div>
+<section class="wrap film" id="film" aria-labelledby="film-h">
+  <h2 id="film-h">先看一段影片</h2>
+  <div class="stage">
+    <a class="film-play" href="../assets/film/zh-Hant-16x9.mp4?v=6c18c590ba" data-tall="../assets/film/zh-Hant-4x5.mp4?v=a4aee327a9" data-title="NamiBridge32 與 ZigRouter：鐵門關著，Zigbee 的燈照樣開得了">
+      <picture><source media="(max-width: 640px)" srcset="../assets/film/zh-Hant-4x5.jpg?v=d078d58f13" width="864" height="1080"><img src="../assets/film/zh-Hant-16x9.jpg?v=446bf1fece" width="1600" height="900" alt="" decoding="async"></picture>
+      <span class="btn"><svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6 3.6v12.8L16.5 10z"/></svg><span>播放影片<small>35 秒，有音樂</small></span></span>
+    </a>
   </div>
-  <picture class="shot "><source srcset="../assets/img/devices-zh-TW-dark.webp?v=13ae443cae" media="(prefers-color-scheme: dark)"><img src="../assets/img/devices-zh-TW-light.webp?v=30de36872b" width="390" height="780" loading="lazy" decoding="async" alt="裝置清單：玄關開關底下掛著它的按鍵供電的燈，亮著的按鍵和燈是黃色。"></picture>
+  <p class="note">影片是示意圖。<span class="nb">Wi-Fi</span> 路徑要先在橋接器的網頁上，為每個裝置選好附近的 ZigRouter。並非每一款裝置都支援，藍牙要看閘道器有沒有。橋接器每天會上網查一次新版韌體。</p>
+  <details class="said"><summary>影片的文字內容</summary><ol><li>好多品牌，一個家。</li><li>一台小橋接器，全部接起來。NamiBridge32：Zigbee 閘道器的開源韌體</li><li>Zigbee，還有藍牙。</li><li>不用裝 App，打開瀏覽器就好。手機、平板、電腦都能用。</li><li>不用帳號，不經過雲端。裝置和觸發，都在橋接器上執行。</li><li>外面斷網，家裡照常運作。</li><li>訊號到不了？加一台 ZigRouter。它替附近的裝置轉送 Zigbee 訊號。</li><li>鐵門一關，Zigbee 過不去。</li><li>訊息改走家裡的 <span class="nb">Wi-Fi</span>。</li><li>ZigRouter 再交給那盞燈。最後一段走 Zigbee，燈不需要 <span class="nb">Wi-Fi</span>。</li><li>門關著，燈照樣亮。</li><li>平常走 Zigbee，到不了才走 <span class="nb">Wi-Fi</span>。NamiBridge32 搭配 ZigRouter。</li><li>NamiBridge32、ZigRouter：免費、開放原始碼。看看你的閘道器能不能裝：namibridge32.ctsite.cc、zigrouter.ctsite.cc</li></ol></details>
 </section>
 
-<section class="wrap two pic left" id="triggers" aria-labelledby="triggers-h">
-  <div>
-    <h2 id="triggers-h">門一開<br>走廊的燈就亮</h2>
-    <p>觸發讀起來就像一句話：發生什麼事的時候，如果符合條件，就做這些事。</p>
-    <div class="facts">
-    <div><h3>什麼時候</h3><p>按下按鍵、感應器有變化、時間到了、日出日落，或橋接器開機。</p></div>
-<div><h3>做什麼</h3><p>開關裝置或群組、等一下、呼叫網址，或送出 MQTT 訊息。</p></div>
-    </div>
-    <p>觸發在橋接器上執行，電腦關機或外面的網路斷線時照樣會動。</p>
+<section class="wrap" id="brands" aria-labelledby="brands-h">
+  <h2 id="brands-h">不挑品牌<br>都在同一張清單</h2>
+  <p>Zigbee 是公開的標準，橋接器照著標準走。燈、插座、牆面開關、感應器，只要照標準做，不管是哪一家出的，都能加入、取名和操作。藍牙的感應器和燈也在同一張清單，所以藍牙感應器可以點亮 Zigbee 的燈，Zigbee 開關也能控制藍牙的燈。</p>
+  <div class="grid">
+  <div><h3>Zigbee，不管照不照標準</h3><p>照標準做的裝置不需要另外設定。塗鴉、Aqara、小米和 Sonoff 的裝置有些訊息用的是自家的格式，橋接器大多看得懂。</p></div>
+<div><h3>塗鴉的 TS0601 系列</h3><p>這個系列的訊息全是編了號的資料點，同一個編號在不同廠商代表不同的意思。橋接器依照 <span class="nb">zigbee-herdsman-converters</span> 的定義，認得大約 1,400 個廠商代碼。還不認得的裝置，可以自己上傳驅動檔。</p></div>
+<div><h3>藍牙感應器</h3><p>小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。要向小米帳號取得金鑰才能讀的感應器不支援。Bridge Pro 和 <span class="nb">SLZB-MR5U</span> 有藍牙，<span class="nb">ZB-GW03</span> 沒有。</p></div>
+<div><h3>不是 Zigbee 的燈</h3><p><span class="nb">Wi-Fi</span> 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一張清單裡。<span class="nb">ZB-GW03</span> 沒有藍牙，只能接 Yeelight。</p></div>
   </div>
-  <picture class="shot "><source srcset="../assets/img/triggers-zh-TW-dark.webp?v=d48495efbb" media="(prefers-color-scheme: dark)"><img src="../assets/img/triggers-zh-TW-light.webp?v=d4345da064" width="390" height="560" loading="lazy" decoding="async" alt="觸發頁面：天黑後大門打開就點亮玄關燈，以及長按一個按鍵就全部關燈。"></picture>
 </section>
 
-<section class="deep" id="map" aria-labelledby="map-h">
+<section class="deep above" id="wifi" aria-labelledby="wifi-h">
+  <div class="wrap path">
+    <div class="path-say">
+      <h2 id="wifi-h">Zigbee 連不到的地方<br>改走 <span class="nb">Wi-Fi</span></h2>
+      <p>Zigbee 裝置會互相轉送訊息，大部分的障礙繞得過去，但遇到鐵門、牆或隔一層樓就不一定了。在那個裝置旁邊放一台 <a href="https://zigrouter.ctsite.cc/zh-TW/">ZigRouter</a>，Zigbee 送不到的訊息，橋接器就改經家裡的 <span class="nb">Wi-Fi</span> 交給它，再由它用 Zigbee 轉送。ZigRouter 是姊妹專案，把舊款的 Sonoff ZBBridge 變成 Zigbee 路由器。</p>
+    </div>
+    <div class="path-art shut by-wifi" data-wifi="鐵門關著，訊息走 Wi-Fi。" data-first="Zigbee 送不到，改走 Wi-Fi。" data-zigbee="鐵門開著，訊息走 Zigbee。" data-opened="鐵門打開了，Zigbee 又連得到。" data-shut="鐵門關上了，按按鍵試試。" data-open="打開鐵門" data-close="關上鐵門">
+<svg viewBox="0 0 520 380" role="img" aria-label="兩個房間，中間隔著一道關上的鐵門。橋接器用 Zigbee 送出的訊息停在門前。一道標著 Wi-Fi 的虛線弧越過牆，通到燈旁邊的 ZigRouter，再由它用 Zigbee 轉送給燈。燈亮著。">
+<defs><clipPath id="path-doorway"><rect x="244" y="196" width="32" height="136"/></clipPath></defs>
+<path class="floor" d="M16 332H504"/>
+<g class="ways"><path data-way="zigbee" d="M112 294L405.5 181.3"/><path data-way="stop" d="M112 294L242 244"/><path data-way="wifi" d="M66 292C88 -44 332 -44 350 300L368 300L422.3 200.5"/></g>
+<path class="zb zb-a" d="M112 294L243 243.7"/>
+<path class="zb zb-b" d="M277 230.6L405.5 181.3"/>
+<path class="zb hop" d="M368 300L422.3 200.5"/>
+<path class="arc" d="M66 292C88 -44 332 -44 350 300"/>
+<text class="name way" x="208" y="27">Wi-Fi</text>
+<text class="name way" x="186" y="308">Zigbee</text>
+<text class="name way" x="456" y="272">Zigbee</text>
+<g clip-path="url(#path-doorway)"><g class="gate"><rect x="249" y="190" width="22" height="142"/><path d="M249 212h22M249 230h22M249 248h22M249 266h22M249 284h22M249 302h22M249 320h22"/></g></g>
+<path class="wall" d="M246 96a4 4 0 0 1 4-4h20a4 4 0 0 1 4 4V186h3a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H243a3 3 0 0 1-3-3v-12a3 3 0 0 1 3-3h3Z"/>
+<path class="stop" d="M225 240l13 13M238 240l-13 13"/>
+<g class="lamp on" transform="translate(440 168)"><circle class="halo" r="76"/><g class="rays"><path d="M0-42V-52" transform="rotate(0)"/><path d="M0-42V-52" transform="rotate(45)"/><path d="M0-42V-52" transform="rotate(90)"/><path d="M0-42V-52" transform="rotate(135)"/><path d="M0-42V-52" transform="rotate(180)"/><path d="M0-42V-52" transform="rotate(225)"/><path d="M0-42V-52" transform="rotate(270)"/><path d="M0-42V-52" transform="rotate(315)"/></g><circle class="glass" r="31"/><path class="bulb" d="M-7 13V9.5C-12.5 6-15-1-13-7A13.5 13.5 0 0 1 13-7C15-1 12.5 6 7 9.5V13ZM-6 18H6"/></g>
+<g class="box" transform="translate(84 312)"><rect x="-38" y="-20" width="76" height="40" rx="10"/><circle cx="-21" r="3.5"/><circle cx="-9" r="3.5"/></g>
+<g class="box" transform="translate(356 316)"><rect x="-30" y="-16" width="60" height="32" rx="8"/><circle cx="-15" r="3.5"/></g>
+<text class="name" x="84" y="364">橋接器</text>
+<text class="name" x="356" y="364">ZigRouter</text>
+<circle class="pulse" r="8" hidden=""/>
+</svg>
+      <p class="says" role="status">鐵門關著，訊息走 Wi-Fi。</p>
+      <p class="try" hidden><span class="plate"><button type="button" class="pkey on"><i></i>車庫</button></span><button type="button" class="btn quiet" data-gate>打開鐵門</button></p>
+    </div>
+    <ol class="path-steps">
+      <li>橋接器照平常用 Zigbee 送出訊息。</li>
+      <li>鐵門關著，訊息送不到。</li>
+      <li>橋接器改經 <span class="nb">Wi-Fi</span>，把訊息交給 ZigRouter。</li>
+      <li>ZigRouter 和燈在同一個房間，用 Zigbee 轉送給它。</li>
+    </ol>
+  </div>
+  <div class="wrap grid">
+  <div><h3>裝置還是 Zigbee 裝置</h3><p>裝置不用連 <span class="nb">Wi-Fi</span>，也不用做任何改動。ZigRouter 以路由器的身分加入橋接器的 Zigbee 網路，裝置回報的狀態也循同一條路回來。</p></div>
+<div><h3>平常還是走 Zigbee</h3><p>Zigbee 送得到的時候，不會用到 <span class="nb">Wi-Fi</span>。有一則訊息送不到之後，接下來的就直接走 <span class="nb">Wi-Fi</span> 路徑，等橋接器又從 Zigbee 聽到那個裝置，再換回來。</p></div>
+<div><h3>一個裝置一個裝置選</h3><p>在裝置的頁面選它附近的那台 ZigRouter，網頁會馬上測試這條路徑，測試時不會切換任何東西。適用插電的裝置，例如燈、插座和牆面開關。用電池的裝置平常在休眠，不走這條路；給整個群組的指令也不走。</p></div>
+<div><h3>另一台橋接器也能轉送</h3><p>裝了 NamiBridge32、當增強器用的 <span class="nb">ZB-GW03</span> 或 <span class="nb">SLZB-MR5U</span>，可以做和 ZigRouter 一樣的事。它接著網路線的話，訊息先走網路線，只有最後一段用 Zigbee。</p></div>
+  </div>
+</section>
+
+<section class="deep below" id="map" aria-labelledby="map-h">
   <div class="wrap two pic">
     <div>
       <h2 id="map-h">看見訊號怎麼走</h2>
       <p>Zigbee 裝置會互相轉送訊息。網路圖會逐一詢問每個裝置聽得到誰，一邊問，一邊把整張網路畫成立體圖。訊號弱的那一段是紅色，哪裡該加一台中繼器一看就知道。</p>
     </div>
     <picture class="shot big"><img src="../assets/img/map-zh-TW-dark.webp?v=4ac2e7ef3a" width="560" height="620" loading="lazy" decoding="async" alt="網路圖：橋接器在中間，周圍是裝置，連線的顏色代表訊號強弱。"></picture>
+  </div>
+</section>
+
+<section class="wrap" id="local" aria-labelledby="local-h">
+  <h2 id="local-h">不用裝 App<br>斷網也照常運作</h2>
+  <p>橋接器自己提供網頁，有繁體中文和英文。手機、平板或電腦連上家裡的網路，用瀏覽器打開就能操作。不用安裝任何東西，不用註冊帳號，你和家裡的燈之間也沒有隔著外面的伺服器。</p>
+  <div class="grid">
+  <div><h3>網頁就是操作介面</h3><p>加入裝置、取名、開關、觸發、開關之間的連動、群組和網路圖，全都在這個網頁上。手機可以把它加到主畫面，點一下就打開。</p></div>
+<div><h3>外面的網路斷了也能用</h3><p>上面這些都不需要外面的網路，送到家裡 MQTT 伺服器的訊息也一樣。只有要連到外面的事才需要：觸發裡呼叫的外部網址，以及更新。依時間執行的觸發需要時鐘，橋接器平常從網際網路對時，連不上的時候，打開網頁就會跟瀏覽器對時。</p></div>
+<div><h3>哪些事會連到外面</h3><p>橋接器自己只會向網際網路查少數幾件事，例如對時和有沒有新版。使用統計要你同意才會分享。<a href="../zh-TW/privacy/">隱私權頁</a>列出了全部。</p></div>
+<div><h3>其他系統用 MQTT</h3><p>每個讀數都以 JSON 送到你指定的伺服器，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 要先在 MQTT 設定裡打開）。</p></div>
   </div>
 </section>
 
@@ -144,14 +186,43 @@
   <div class="phone"><iframe src="../demo/?l=zh-Hant" title="試用版：橋接器的網頁，裡面是一個虛構的家" loading="lazy"></iframe></div>
 </section>
 
-<section class="wrap" id="more" aria-labelledby="more-h">
-  <h2 id="more-h">還接得上這些</h2>
-  <div class="grid">
-  <div><h3>藍牙感應器</h3><p>小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。</p></div>
-<div><h3>不是 Zigbee 的燈</h3><p><span class="nb">Wi-Fi</span> 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。<span class="nb">ZB-GW03</span> 沒有藍牙，只能接 Yeelight。</p></div>
-<div><h3>塗鴉</h3><p>TS0601 系列也可以，依照 <span class="nb">zigbee-herdsman-converters</span> 的定義。缺少的裝置可以自己上傳驅動檔。</p></div>
-<div><h3>MQTT</h3><p>每個讀數都以 JSON 送出，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 要先在 MQTT 設定裡打開）。</p></div>
+<section class="wrap two pic left" id="keys" aria-labelledby="keys-h">
+  <div>
+    <h2 id="keys-h">按鍵都有名字<br>也認得自己的燈</h2>
+    <p>三個按鍵的牆面開關，管的是三盞燈，所以畫面上就是三個按鍵。每一個都能直接在清單上開關。</p>
+    <div class="facts">
+    <div><h3>接在開關後面的燈</h3><p>牆上的開關一關，後面的智慧燈就斷電，問它也不會回答。NamiBridge32 知道哪個按鍵供電給哪盞燈，會寫「沒通電」，不會當成故障。你要開那盞燈時，它會先把按鍵打開。<span class="nb">ZB-GW03</span> 從 0.13.0 起支援。</p></div>
+<div><h3>群組</h3><p>可以取名字、看裡面有誰，一則訊息就同時控制好幾盞燈。網路裡原本就有的群組也找得出來（<span class="nb">ZB-GW03</span> 從 0.13.0 起）。</p></div>
+<div><h3>雙切開關</h3><p>把兩個按鍵設成連動，按哪一個，另一個都會跟上，也不會互相觸發個沒完。</p></div>
+    </div>
   </div>
+  <picture class="shot "><source srcset="../assets/img/devices-zh-TW-dark.webp?v=13ae443cae" media="(prefers-color-scheme: dark)"><img src="../assets/img/devices-zh-TW-light.webp?v=30de36872b" width="390" height="780" loading="lazy" decoding="async" alt="裝置清單：玄關開關底下掛著它的按鍵供電的燈，亮著的按鍵和燈是黃色。"></picture>
+</section>
+
+<section class="wrap two pic" id="triggers" aria-labelledby="triggers-h">
+  <div>
+    <h2 id="triggers-h">門一開<br>走廊的燈就亮</h2>
+    <p>觸發讀起來就像一句話：發生什麼事的時候，如果符合條件，就做這些事。</p>
+    <div class="facts">
+    <div><h3>什麼時候</h3><p>按下按鍵、感應器有變化、時間到了、日出日落，或橋接器開機。</p></div>
+<div><h3>做什麼</h3><p>開關裝置或群組、等一下、呼叫網址，或送出 MQTT 訊息。</p></div>
+    </div>
+    <p>觸發在橋接器上執行，電腦關機或外面的網路斷線時照樣會動。</p>
+  </div>
+  <picture class="shot "><source srcset="../assets/img/triggers-zh-TW-dark.webp?v=d48495efbb" media="(prefers-color-scheme: dark)"><img src="../assets/img/triggers-zh-TW-light.webp?v=d4345da064" width="390" height="560" loading="lazy" decoding="async" alt="觸發頁面：天黑後大門打開就點亮玄關燈，以及長按一個按鍵就全部關燈。"></picture>
+</section>
+
+<section class="wrap boards" id="boards" aria-labelledby="boards-h">
+  <h2 id="boards-h">三款硬體可以裝</h2>
+  <table>
+    <thead><tr><th scope="col">硬體</th><th scope="col">連線方式</th><th scope="col">怎麼裝</th></tr></thead>
+    <tbody>
+<tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="連線方式">Zigbee、藍牙、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
+<tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee 閘道器</span></th><td data-h="連線方式">Zigbee、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="連線方式">Zigbee、藍牙、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">接上 <span class="nb">USB-C</span>，用網頁燒錄。</td></tr>
+    </tbody>
+  </table>
+  <p class="note">用網頁燒錄 Sonoff 或 <span class="nb">ZB-GW03</span> 時，要拆開外殼一次，接 USB 轉序列埠的線。</p>
 </section>
 
 <section class="wrap" id="installing" aria-labelledby="installing-h">
@@ -184,6 +255,7 @@
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/mqtt.md">MQTT</a> <span>主題、訊息和指令</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/triggers.md">觸發與連動</a> <span>能設定的全部內容</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/circuits.md">迴路</a> <span>接在牆面開關後面的燈</span></li>
+    <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/wifi-backup.md">Wi-Fi 路徑</a> <span>Zigbee 連不到的時候</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/drivers.md">裝置驅動檔</a> <span>給還不認得的裝置</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/http-api.md">HTTP API</a> <span>網頁自己用的介面</span></li>
     <li><a href="https://github.com/ctsite/NamiBridge32/blob/main/docs/firmware-update.md">更新</a> <span>怎麼安裝，有哪些保護</span></li>
@@ -195,7 +267,7 @@
   <p>NamiBridge32 還有兩個姊妹專案，出自同一位作者，同樣免費、開源。</p>
   <div class="grid family">
     <div><h3><img src="../assets/family/kazebridge32.svg?v=fc1a690402" alt="" width="40" height="40" loading="lazy">KazeBridge32</h3><p class="for">讓冷氣和風扇加入 HomeKit 或 Matter</p><p>為相容的大金、三菱電機、三菱重工、Panasonic 和日立冷氣、Airzone 控制器，以及 Dyson 風扇加上 HomeKit 或 Matter 的韌體。原廠 App 和遙控器照常使用。要另外準備一片 ESP32，不能裝在 Zigbee 橋接器上。</p><p><a class="go" href="https://kazebridge32.ctsite.cc/zh-TW/">前往 KazeBridge32 網站</a></p></div>
-    <div><h3><img src="../assets/family/zigrouter.svg?v=5341e923f4" alt="" width="40" height="40" loading="lazy">ZigRouter</h3><p class="for">給常斷線的 Zigbee 裝置</p><p>把 Sonoff ZBBridge 變成 Zigbee 路由器的韌體：插在中間，替附近的裝置轉送訊號。適用舊款 ZBBridge（型號沒有 P），可以和 NamiBridge32 一起使用。</p><p><a class="go" href="https://zigrouter.ctsite.cc/zh-TW/">前往 ZigRouter 網站</a></p></div>
+    <div><h3><img src="../assets/family/zigrouter.svg?v=5341e923f4" alt="" width="40" height="40" loading="lazy">ZigRouter</h3><p class="for">給常斷線的 Zigbee 裝置</p><p>把 Sonoff ZBBridge 變成 Zigbee 路由器的韌體：插在中間，替附近的裝置轉送訊號。適用舊款 ZBBridge（型號沒有 P）。搭配 NamiBridge32，Zigbee 送不到的訊息還能經 <span class="nb">Wi-Fi</span> 交給它轉送。</p><p><a class="go" href="https://zigrouter.ctsite.cc/zh-TW/">前往 ZigRouter 網站</a></p></div>
   </div>
 </section>
 

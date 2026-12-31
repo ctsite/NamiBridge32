@@ -6,9 +6,9 @@
     "nav_docs": "Documentation",
     "gh_label": "{repo} on GitHub",
     "title": "NamiBridge32 | Zigbee bridge firmware that runs by itself",
-    "desc": "Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: devices, triggers, a 3D network map and MQTT on the bridge itself.",
+    "desc": "Open firmware for the Sonoff Zigbee Bridge Pro and other ESP32 gateways: Zigbee and Bluetooth devices of many makers, run from the bridge’s own web page. No app, no cloud.",
     "h1": "Your whole Zigbee home on one small bridge",
-    "lede": "NamiBridge32 is firmware for ESP32 Zigbee gateways. Your switches, lamps and sensors, and everything they set off, live on the bridge itself. It has a web page to run them and MQTT for whatever else listens. No server beside it, no account, no cloud.",
+    "lede": "NamiBridge32 is firmware for ESP32 Zigbee gateways. Zigbee and Bluetooth devices of many makers share one list, on a web page that comes from the bridge itself. Where Zigbee doesn’t get through, a ZigRouter takes the message over your Wi-Fi. No app, no account, no cloud.",
     "cta_install": "Install",
     "cta_demo": "Try the demo",
     "rel_none": "There is no release yet. Until there is, you can [build it yourself]({build}).",
@@ -19,6 +19,74 @@
     "art_on": "{name}: on",
     "art_off": "{name}: off",
     "keys": ["Hall", "Porch", "Kitchen"],
+
+    "film_h2": "See it in a short film",
+    "film_play": "Play the film",
+    "film_len": "{seconds} seconds, with music",
+    "film_words_h": "What the film says",
+    "film_title": "NamiBridge32 and ZigRouter: your Zigbee home, reached even behind a metal door",
+    "film_desc": "NamiBridge32 is free, open-source firmware that turns an ESP32 Zigbee gateway into a bridge of its own: Zigbee devices from many makers, and Bluetooth ones where the gateway has it, on one page in your browser. No app, no account, no cloud, and it goes on working when the internet is down. ZigRouter is its sister project: firmware that makes a second box a Zigbee router. When a metal door closes and Zigbee no longer reaches a lamp, the bridge sends the message over your home Wi-Fi to the ZigRouter near it, which hands it on by Zigbee. The lamp itself needs no Wi-Fi.",
+    "film_note": "An illustration. The way over Wi-Fi is set up once on the bridge’s page, for each device: you choose the ZigRouter near it. Not every device is supported, and Bluetooth depends on the gateway. The bridge looks for new firmware once a day.",
+    "film_words": [
+      "Many makers. One home.",
+      "One small bridge for them all. NamiBridge32: firmware for Zigbee gateways.",
+      "Zigbee, and Bluetooth too.",
+      "No app. Just open a browser. On your phone, tablet or computer.",
+      "No account. No cloud. Devices and triggers run on the bridge.",
+      "Internet down? Home still works.",
+      "Out of reach? Add a ZigRouter. It passes Zigbee on to devices nearby.",
+      "A metal door closes. Zigbee stops.",
+      "The message takes your Wi-Fi.",
+      "ZigRouter hands it to the lamp. By Zigbee. The lamp needs no Wi-Fi.",
+      "Door shut. Light on.",
+      "Zigbee first. Wi-Fi when it can’t. NamiBridge32 and ZigRouter, together.",
+      "NamiBridge32, ZigRouter: Free and open source. See if your gateway can run them: namibridge32.ctsite.cc, zigrouter.ctsite.cc"
+    ],
+
+    "brands_h2": "Any maker’s devices, in one list",
+    "brands_p": "Zigbee is a standard, and the bridge speaks it. A lamp, a plug, a wall switch or a sensor that keeps to it is paired, named and run here, whoever made it. Bluetooth sensors and lamps stand in the same list. So a Bluetooth sensor can turn on a Zigbee lamp, and a Zigbee switch a Bluetooth one.",
+    "brands": [
+      ["Zigbee, standard or not", "Devices that keep to the standard need nothing extra. The bridge also understands much of what devices of Tuya, Aqara, Xiaomi and Sonoff say in a way of their own."],
+      ["Tuya’s TS0601 family", "These devices say everything in numbered data points, and what a number means depends on the maker. The bridge knows them for some 1,400 makers’ codes, by the definitions of zigbee-herdsman-converters. For a device that is missing, upload a driver file."],
+      ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. Sensors that need a key from a Xiaomi account aren’t read. On the Bridge Pro and the SLZB-MR5U; the ZB-GW03 has no Bluetooth."],
+      ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. The ZB-GW03 has no Bluetooth, so it runs the Yeelight ones."]
+    ],
+
+    "wifi_h2": "Where Zigbee doesn’t get through, Wi-Fi does",
+    "wifi_p": "Zigbee devices pass messages on to each other and find a way around most things, but not always through a metal door, a wall or a floor. Put a [ZigRouter](https://zigrouter.ctsite.cc/) beside the device behind it. What Zigbee doesn’t deliver, the bridge then hands to the ZigRouter over your home’s Wi-Fi, and the ZigRouter passes it on by Zigbee. ZigRouter is this project’s sister: firmware that turns the older Sonoff ZBBridge into a Zigbee router.",
+    "wifi_steps": [
+      "The bridge sends by Zigbee, as always.",
+      "The metal door is shut, and the message doesn’t arrive.",
+      "The bridge hands it to the ZigRouter, over Wi-Fi.",
+      "The ZigRouter stands in the same room as the lamp and passes it on by Zigbee."
+    ],
+    "wifi_list": [
+      ["The devices stay Zigbee devices", "They need no Wi-Fi and no change. The ZigRouter joins the bridge’s own Zigbee network as a router, and what a device reports comes back the same way."],
+      ["Zigbee goes first", "As long as Zigbee delivers, nothing goes over Wi-Fi. After a message that didn’t arrive, the next ones take the Wi-Fi path at once, until the bridge hears the device over Zigbee again."],
+      ["Chosen device by device", "On a device’s page you pick the ZigRouter that stands near it, and the page tests the path without switching anything. It is for devices on mains power, such as lamps, plugs and wall switches. What runs on a battery sleeps and isn’t reached this way, and neither is a command for a whole group."],
+      ["A second bridge can carry, too", "A ZB-GW03 or SLZB-MR5U that runs NamiBridge32 as a repeater does what a ZigRouter does. On a network cable, the message goes by cable and takes only its last hop by Zigbee."]
+    ],
+    "wifi_art": "Two rooms with a shut metal door between them. The Zigbee message from the bridge stops at the door. A dashed arc marked Wi-Fi leads over the wall to a ZigRouter beside the lamp, which passes the message on by Zigbee. The lamp is lit.",
+    "wifi_bridge": "Bridge",
+    "wifi_key": "Garage",
+    "wifi_open": "Open the door",
+    "wifi_shut": "Shut the door",
+    "wifi_says": {
+      "wifi": "The door is shut. The message went over Wi-Fi.",
+      "first": "Zigbee didn’t deliver it, so it went over Wi-Fi.",
+      "zigbee": "The door is open. The message went by Zigbee.",
+      "opened": "The door is open. Zigbee gets through again.",
+      "shut": "The door is shut. Press the key."
+    },
+
+    "local_h2": "No app, no account, no cloud",
+    "local_p": "The bridge serves its own web page, in English and 繁體中文. Open it in the browser of a phone, a tablet or a computer on your home network. Nothing has to be installed, nobody has to sign up, and no server outside your home stands between you and your lamps.",
+    "local": [
+      ["A page instead of an app", "Pairing, names, switching, triggers, links between switches, groups and the network map are all on it. A phone can keep it on its home screen, one tap away."],
+      ["It works without the internet", "All of that goes on when your internet connection is down, and so does MQTT to a server in your home. Only what leads outside needs it: a web address that a trigger calls, and updates. Triggers that go by the clock need the time, which the bridge takes from the internet or, without it, from your browser when you open the page."],
+      ["What does go out", "By itself the bridge asks the internet for little, such as the time and whether there is a new version. It shares usage statistics only if you say yes. The [privacy page]({privacy}) lists all of it."],
+      ["MQTT for everything else", "Every reading goes to the server you name, as JSON, and every device takes commands. Home Assistant finds them by itself. On a Bridge Pro, switch that on among the MQTT settings."]
+    ],
 
     "boards_h2": "Three boards can run it",
     "boards_head": ["Board", "Speaks", "How it gets on"],
@@ -68,14 +136,6 @@
     "demo_no": "The demo leaves this out.",
     "demo_ssid": "Home Wi-Fi",
 
-    "more_h2": "What else it speaks",
-    "more": [
-      ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On boards with Bluetooth."],
-      ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. The ZB-GW03 has no Bluetooth, so it runs the Yeelight ones."],
-      ["Tuya", "The TS0601 family too, by the definitions of zigbee-herdsman-converters. For anything missing, upload a driver file."],
-      ["MQTT", "Every reading goes out as JSON, and every device takes commands. Home Assistant finds them by itself. On a Bridge Pro, switch that on among the MQTT settings."]
-    ],
-
     "inst_h2": "Two ways to install it",
     "inst_p": "Choose your board on the install page, and it leads you through step by step.",
     "ways": [
@@ -101,6 +161,7 @@
       ["mqtt.md", "MQTT", "topics, messages, commands"],
       ["triggers.md", "Triggers and links", "everything they can do"],
       ["circuits.md", "Circuits", "lamps behind a wall switch"],
+      ["wifi-backup.md", "The Wi-Fi path", "when Zigbee doesn’t get through"],
       ["drivers.md", "Device drivers", "for what isn’t known yet"],
       ["http-api.md", "HTTP API", "what the page itself uses"],
       ["firmware-update.md", "Updates", "how they go in, and what protects them"]
@@ -110,7 +171,7 @@
     "family_p": "NamiBridge32 has two sister projects by the same author, free and open source like this one.",
     "family": [
       ["KazeBridge32", "Air conditioners and fans in HomeKit or Matter", "Firmware that adds HomeKit or Matter to compatible Daikin, Mitsubishi, Panasonic and Hitachi air conditioners, Airzone controllers and Dyson fans. Their own app and remote go on working. It needs an ESP32 of its own and doesn’t run on a Zigbee bridge.", "https://kazebridge32.ctsite.cc/", "Visit the KazeBridge32 site"],
-      ["ZigRouter", "For Zigbee devices that keep dropping off", "Firmware that turns a Sonoff ZBBridge into a Zigbee router: plugged in halfway, it passes messages on for the devices around it. It is for the older ZBBridge, without the P, and works beside NamiBridge32.", "https://zigrouter.ctsite.cc/", "Visit the ZigRouter site"]
+      ["ZigRouter", "For Zigbee devices that keep dropping off", "Firmware that turns a Sonoff ZBBridge into a Zigbee router: plugged in halfway, it passes messages on for the devices around it. It is for the older ZBBridge, without the P. For NamiBridge32 it also carries over Wi-Fi what Zigbee didn’t deliver.", "https://zigrouter.ctsite.cc/", "Visit the ZigRouter site"]
     ],
     "support_h2": "Support the project",
     "support_p": "NamiBridge32 is free. If it runs your home, you can help pay for the next board to test it on.",
@@ -209,9 +270,9 @@
     "nav_docs": "文件",
     "gh_label": "GitHub 上的 {repo}",
     "title": "NamiBridge32｜不必另開主機的 Zigbee 橋接器韌體",
-    "desc": "給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：裝置、觸發、立體網路圖和 MQTT 全在橋接器上跑。",
+    "desc": "給 Sonoff Zigbee Bridge Pro 等 ESP32 閘道器的開源韌體：不同品牌的 Zigbee 和藍牙裝置，用橋接器自己的網頁操作。不用裝 App，不經過雲端。",
     "h1": "整個家的 Zigbee\n交給一台小橋接器",
-    "lede": "NamiBridge32 是給 ESP32 Zigbee 閘道器用的韌體。開關、燈、感應器，還有它們會觸發的事，全都在橋接器上執行。平常用網頁操作，其他系統用 MQTT 就能接上。不用另外開一台主機，不用註冊帳號，也不經過雲端。",
+    "lede": "NamiBridge32 是給 ESP32 Zigbee 閘道器用的韌體。不同品牌的 Zigbee 和藍牙裝置都在同一張清單，用橋接器自己的網頁操作。Zigbee 連不到的地方，可以由 ZigRouter 經 Wi-Fi 轉送。不用裝 App，不用帳號，不走雲端。",
     "cta_install": "安裝",
     "cta_demo": "線上試用",
     "rel_none": "目前還沒有正式版，想先用可以[自己建置]({build})。",
@@ -222,6 +283,74 @@
     "art_on": "{name}：開",
     "art_off": "{name}：關",
     "keys": ["走廊", "門廊", "廚房"],
+
+    "film_h2": "先看一段影片",
+    "film_play": "播放影片",
+    "film_len": "{seconds} 秒，有音樂",
+    "film_words_h": "影片的文字內容",
+    "film_title": "NamiBridge32 與 ZigRouter：鐵門關著，Zigbee 的燈照樣開得了",
+    "film_desc": "NamiBridge32 是免費、開放原始碼的韌體，讓 ESP32 Zigbee 閘道器變成獨立運作的橋接器：不同品牌的 Zigbee 裝置，以及閘道器支援時的藍牙裝置，都在瀏覽器裡的同一個頁面上操作。不用裝 App、不用註冊帳號、不經過雲端，外面的網路斷了，家裡照常運作。ZigRouter 是它的姊妹專案，把另一台小盒子變成 Zigbee 路由器。鐵門一關，Zigbee 傳不到門外那盞燈時，橋接器會把訊息改由家裡的 Wi-Fi 送到燈旁邊的 ZigRouter，再由它用 Zigbee 交給那盞燈；燈本身不需要 Wi-Fi。",
+    "film_note": "影片是示意圖。Wi-Fi 路徑要先在橋接器的網頁上，為每個裝置選好附近的 ZigRouter。並非每一款裝置都支援，藍牙要看閘道器有沒有。橋接器每天會上網查一次新版韌體。",
+    "film_words": [
+      "好多品牌，一個家。",
+      "一台小橋接器，全部接起來。NamiBridge32：Zigbee 閘道器的開源韌體",
+      "Zigbee，還有藍牙。",
+      "不用裝 App，打開瀏覽器就好。手機、平板、電腦都能用。",
+      "不用帳號，不經過雲端。裝置和觸發，都在橋接器上執行。",
+      "外面斷網，家裡照常運作。",
+      "訊號到不了？加一台 ZigRouter。它替附近的裝置轉送 Zigbee 訊號。",
+      "鐵門一關，Zigbee 過不去。",
+      "訊息改走家裡的 Wi-Fi。",
+      "ZigRouter 再交給那盞燈。最後一段走 Zigbee，燈不需要 Wi-Fi。",
+      "門關著，燈照樣亮。",
+      "平常走 Zigbee，到不了才走 Wi-Fi。NamiBridge32 搭配 ZigRouter。",
+      "NamiBridge32、ZigRouter：免費、開放原始碼。看看你的閘道器能不能裝：namibridge32.ctsite.cc、zigrouter.ctsite.cc"
+    ],
+
+    "brands_h2": "不挑品牌\n都在同一張清單",
+    "brands_p": "Zigbee 是公開的標準，橋接器照著標準走。燈、插座、牆面開關、感應器，只要照標準做，不管是哪一家出的，都能加入、取名和操作。藍牙的感應器和燈也在同一張清單，所以藍牙感應器可以點亮 Zigbee 的燈，Zigbee 開關也能控制藍牙的燈。",
+    "brands": [
+      ["Zigbee，不管照不照標準", "照標準做的裝置不需要另外設定。塗鴉、Aqara、小米和 Sonoff 的裝置有些訊息用的是自家的格式，橋接器大多看得懂。"],
+      ["塗鴉的 TS0601 系列", "這個系列的訊息全是編了號的資料點，同一個編號在不同廠商代表不同的意思。橋接器依照 zigbee-herdsman-converters 的定義，認得大約 1,400 個廠商代碼。還不認得的裝置，可以自己上傳驅動檔。"],
+      ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。要向小米帳號取得金鑰才能讀的感應器不支援。Bridge Pro 和 SLZB-MR5U 有藍牙，ZB-GW03 沒有。"],
+      ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一張清單裡。ZB-GW03 沒有藍牙，只能接 Yeelight。"]
+    ],
+
+    "wifi_h2": "Zigbee 連不到的地方\n改走 Wi-Fi",
+    "wifi_p": "Zigbee 裝置會互相轉送訊息，大部分的障礙繞得過去，但遇到鐵門、牆或隔一層樓就不一定了。在那個裝置旁邊放一台 [ZigRouter](https://zigrouter.ctsite.cc/zh-TW/)，Zigbee 送不到的訊息，橋接器就改經家裡的 Wi-Fi 交給它，再由它用 Zigbee 轉送。ZigRouter 是姊妹專案，把舊款的 Sonoff ZBBridge 變成 Zigbee 路由器。",
+    "wifi_steps": [
+      "橋接器照平常用 Zigbee 送出訊息。",
+      "鐵門關著，訊息送不到。",
+      "橋接器改經 Wi-Fi，把訊息交給 ZigRouter。",
+      "ZigRouter 和燈在同一個房間，用 Zigbee 轉送給它。"
+    ],
+    "wifi_list": [
+      ["裝置還是 Zigbee 裝置", "裝置不用連 Wi-Fi，也不用做任何改動。ZigRouter 以路由器的身分加入橋接器的 Zigbee 網路，裝置回報的狀態也循同一條路回來。"],
+      ["平常還是走 Zigbee", "Zigbee 送得到的時候，不會用到 Wi-Fi。有一則訊息送不到之後，接下來的就直接走 Wi-Fi 路徑，等橋接器又從 Zigbee 聽到那個裝置，再換回來。"],
+      ["一個裝置一個裝置選", "在裝置的頁面選它附近的那台 ZigRouter，網頁會馬上測試這條路徑，測試時不會切換任何東西。適用插電的裝置，例如燈、插座和牆面開關。用電池的裝置平常在休眠，不走這條路；給整個群組的指令也不走。"],
+      ["另一台橋接器也能轉送", "裝了 NamiBridge32、當增強器用的 ZB-GW03 或 SLZB-MR5U，可以做和 ZigRouter 一樣的事。它接著網路線的話，訊息先走網路線，只有最後一段用 Zigbee。"]
+    ],
+    "wifi_art": "兩個房間，中間隔著一道關上的鐵門。橋接器用 Zigbee 送出的訊息停在門前。一道標著 Wi-Fi 的虛線弧越過牆，通到燈旁邊的 ZigRouter，再由它用 Zigbee 轉送給燈。燈亮著。",
+    "wifi_bridge": "橋接器",
+    "wifi_key": "車庫",
+    "wifi_open": "打開鐵門",
+    "wifi_shut": "關上鐵門",
+    "wifi_says": {
+      "wifi": "鐵門關著，訊息走 Wi-Fi。",
+      "first": "Zigbee 送不到，改走 Wi-Fi。",
+      "zigbee": "鐵門開著，訊息走 Zigbee。",
+      "opened": "鐵門打開了，Zigbee 又連得到。",
+      "shut": "鐵門關上了，按按鍵試試。"
+    },
+
+    "local_h2": "不用裝 App\n斷網也照常運作",
+    "local_p": "橋接器自己提供網頁，有繁體中文和英文。手機、平板或電腦連上家裡的網路，用瀏覽器打開就能操作。不用安裝任何東西，不用註冊帳號，你和家裡的燈之間也沒有隔著外面的伺服器。",
+    "local": [
+      ["網頁就是操作介面", "加入裝置、取名、開關、觸發、開關之間的連動、群組和網路圖，全都在這個網頁上。手機可以把它加到主畫面，點一下就打開。"],
+      ["外面的網路斷了也能用", "上面這些都不需要外面的網路，送到家裡 MQTT 伺服器的訊息也一樣。只有要連到外面的事才需要：觸發裡呼叫的外部網址，以及更新。依時間執行的觸發需要時鐘，橋接器平常從網際網路對時，連不上的時候，打開網頁就會跟瀏覽器對時。"],
+      ["哪些事會連到外面", "橋接器自己只會向網際網路查少數幾件事，例如對時和有沒有新版。使用統計要你同意才會分享。[隱私權頁]({privacy})列出了全部。"],
+      ["其他系統用 MQTT", "每個讀數都以 JSON 送到你指定的伺服器，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 要先在 MQTT 設定裡打開）。"]
+    ],
 
     "boards_h2": "三款硬體可以裝",
     "boards_head": ["硬體", "連線方式", "怎麼裝"],
@@ -271,14 +400,6 @@
     "demo_no": "試用版不提供這項功能。",
     "demo_ssid": "我家的 Wi-Fi",
 
-    "more_h2": "還接得上這些",
-    "more": [
-      ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。需要有藍牙的硬體。"],
-      ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一份清單裡。ZB-GW03 沒有藍牙，只能接 Yeelight。"],
-      ["塗鴉", "TS0601 系列也可以，依照 zigbee-herdsman-converters 的定義。缺少的裝置可以自己上傳驅動檔。"],
-      ["MQTT", "每個讀數都以 JSON 送出，每個裝置都能用指令控制，也支援 Home Assistant 自動探索（Bridge Pro 要先在 MQTT 設定裡打開）。"]
-    ],
-
     "inst_h2": "兩種安裝方式",
     "inst_p": "在安裝頁選好硬體，照著畫面一步一步做就行。",
     "ways": [
@@ -304,6 +425,7 @@
       ["mqtt.md", "MQTT", "主題、訊息和指令"],
       ["triggers.md", "觸發與連動", "能設定的全部內容"],
       ["circuits.md", "迴路", "接在牆面開關後面的燈"],
+      ["wifi-backup.md", "Wi-Fi 路徑", "Zigbee 連不到的時候"],
       ["drivers.md", "裝置驅動檔", "給還不認得的裝置"],
       ["http-api.md", "HTTP API", "網頁自己用的介面"],
       ["firmware-update.md", "更新", "怎麼安裝，有哪些保護"]
@@ -313,7 +435,7 @@
     "family_p": "NamiBridge32 還有兩個姊妹專案，出自同一位作者，同樣免費、開源。",
     "family": [
       ["KazeBridge32", "讓冷氣和風扇加入 HomeKit 或 Matter", "為相容的大金、三菱電機、三菱重工、Panasonic 和日立冷氣、Airzone 控制器，以及 Dyson 風扇加上 HomeKit 或 Matter 的韌體。原廠 App 和遙控器照常使用。要另外準備一片 ESP32，不能裝在 Zigbee 橋接器上。", "https://kazebridge32.ctsite.cc/zh-TW/", "前往 KazeBridge32 網站"],
-      ["ZigRouter", "給常斷線的 Zigbee 裝置", "把 Sonoff ZBBridge 變成 Zigbee 路由器的韌體：插在中間，替附近的裝置轉送訊號。適用舊款 ZBBridge（型號沒有 P），可以和 NamiBridge32 一起使用。", "https://zigrouter.ctsite.cc/zh-TW/", "前往 ZigRouter 網站"]
+      ["ZigRouter", "給常斷線的 Zigbee 裝置", "把 Sonoff ZBBridge 變成 Zigbee 路由器的韌體：插在中間，替附近的裝置轉送訊號。適用舊款 ZBBridge（型號沒有 P）。搭配 NamiBridge32，Zigbee 送不到的訊息還能經 Wi-Fi 交給它轉送。", "https://zigrouter.ctsite.cc/zh-TW/", "前往 ZigRouter 網站"]
     ],
     "support_h2": "支持這個專案",
     "support_p": "NamiBridge32 是免費的。如果它在你家派上用場，歡迎贊助下一塊測試用的板子。",

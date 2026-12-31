@@ -57,9 +57,11 @@ function balanced(html, name) {
   ok(!open.length, `${name}: ${open} stays open`);
 }
 
+const document_has_film = f => /film-play|ld\+json/.test(readFileSync(f, 'utf8'));
+
 // ---- in the browser ----
 
-const TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.xml': 'text/xml', '.txt': 'text/plain'};
+const TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.xml': 'text/xml', '.txt': 'text/plain', '.mp4': 'video/mp4'};
 const lost = [];
 const server = createServer((q, r) => {
   const path = decodeURIComponent(new URL(q.url, 'http://x').pathname), m = /^\/(\w+)(\/.*)$/.exec(path);
@@ -88,11 +90,17 @@ async function leads(links, name) {
   }
 }
 
+// The film is drawn elsewhere. As long as a language has none, and the default
+// one neither, its section is left out; with one, all of it has to be right.
+const filmed = name => ['16x9', '4x5'].every(shape => ['mp4', 'jpg'].every(ext => existsSync(join(ROOT, 'site/assets/film', `${name}-${shape}.${ext}`))));
+const hasFilm = (code, dir) => [code, dir.replace('/', ''), 'en'].some(n => n && filmed(n));
+
 const PAY = [...readFileSync(join(ROOT, '.github/FUNDING.yml'), 'utf8').matchAll(/https:\S+/g)].map(m => m[0]);     // the same as GitHub's button
 const LANGS = {'': ['en', 'en-US'], 'zh-TW/': ['zh-Hant', 'zh-TW']};
 try {
   for (const [dir, [code, lang]] of Object.entries(LANGS)) {
-    const t = T[code];
+    const t = T[code], film = hasFilm(code, dir);
+    if (!film) console.log(`the website: no film for ${lang} yet, so its section is left out`);
     for (const state of Object.keys(STATES)) {
       for (const page of ['', 'install/', 'privacy/']) {
         const f = join(tmp, state, dir, page, 'index.html');
@@ -118,7 +126,13 @@ try {
         mast:document.querySelector('.mast').offsetHeight,links:[...document.querySelectorAll('a')].map(a=>({href:a.href,text:a.textContent.trim(),h:seen(a)?a.getBoundingClientRect().height:99,btn:a.matches('.btn,nav a')})),
         gh:(g=>({href:g.href,right:Math.round(W-g.getBoundingClientRect().right),last:g===[...document.querySelectorAll('.mast a')].at(-1),say:g.getAttribute('aria-label')}))(document.querySelector('.mast .gh')),
         kin:[...document.querySelectorAll('#family .grid>div')].map(d=>({name:d.querySelector('h3').textContent,img:d.querySelector('img').currentSrc,href:[...d.querySelectorAll('a')].map(a=>a.href).join(),h:d.querySelector('a').getBoundingClientRect().height,top:d.getBoundingClientRect().top})),
-        late:[...document.querySelectorAll('main>section')].slice(-3).map(s=>s.id).join(),
+        late:[...document.querySelectorAll('main>section')].slice(-3).map(s=>s.id).join(),parts:[...document.querySelectorAll('main>section')].map(s=>s.id).filter(Boolean),
+        path:(a=>({say:a.querySelector('[role=status]').innerText,label:a.querySelector('svg').getAttribute('aria-label'),type:Math.min(...[...a.querySelectorAll('svg text')].map(x=>x.getBoundingClientRect().height)),
+          names:[...a.querySelectorAll('svg text')].map(x=>x.textContent).join(''),tap:[...a.querySelectorAll('.try button')].map(b=>b.getBoundingClientRect().height),in:a.getBoundingClientRect().right<=W,
+          steps:document.querySelectorAll('#wifi ol li').length,zig:[...document.querySelectorAll('#wifi a')].map(x=>x.href).join(),private:[...document.querySelectorAll('#local a')].map(x=>x.href).join()}))(document.querySelector('.path-art')),
+        film:(a=>a&&{href:a.href,tall:a.dataset.tall,still:a.querySelector('img').currentSrc,box:(b=>b.width/b.height)(a.querySelector('img').getBoundingClientRect()),in:(b=>b.top>=a.getBoundingClientRect().top&&b.bottom<=a.getBoundingClientRect().bottom+1)(a.querySelector('.btn').getBoundingClientRect()),
+          says:document.querySelectorAll('#film .said li').length,note:document.querySelector('#film .note').textContent,ld:JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent||'{}'),
+          asked:performance.getEntriesByType('resource').map(e=>e.name).filter(u=>/\.mp4/.test(u)).length})(document.querySelector('#film .film-play')),
         pay:[...document.querySelectorAll('#support a')].map(a=>a.href),low:document.getElementById('support')===document.querySelector('main').lastElementChild,phone:document.querySelector('.phone').offsetHeight,demo:document.querySelector('#demo a.btn').href,
         over:${width > 820}&&end>art.top+art.height*.8?1:0,font:document.fonts.check('20px "Nami Title"')}})()`);
       ok(r.mast < 90 && !r.over, `${name}: the top runs into itself (${r.mast} px, ${r.over})`);
@@ -134,6 +148,19 @@ try {
       ok(r.low && PAY.every(u => r.pay.some(a => a.startsWith(u))), `${name}: ways to support it at the end: ${r.pay}`);
       ok(r.late === 'docs,family,support' && r.kin.map(k => k.href).join() === ['kazebridge32', 'zigrouter'].map(s => `https://${s}.ctsite.cc/${dir}`).join()
         && r.kin.every(k => k.img.includes(`/family/${k.name.toLowerCase()}.svg`) && k.h >= 44) && (r.kin[0].top === r.kin[1].top) === (width > 820), `${name}: the sister projects after everything else ${r.late} ${JSON.stringify(r.kin)}`);
+      // Why this bridge comes before which boards and how: any maker's devices, the way over Wi-Fi beside the map, a page of its own.
+      ok(r.parts.filter(p => p !== 'film').join() === 'brands,wifi,map,local,demo,keys,triggers,boards,installing,safety,docs,family,support', `${name}: the page's order is ${r.parts}`);
+      ok(r.path.say === t.wifi_says.wifi && r.path.label === t.wifi_art && r.path.names === `Wi-FiZigbeeZigbee${t.wifi_bridge}ZigRouter` && r.path.steps === t.wifi_steps.length && r.path.in, `${name}: the way over Wi-Fi ${JSON.stringify(r.path)}`);
+      ok(r.path.type >= 13 && r.path.tap.length === 2 && r.path.tap.every(h => h >= 44), `${name}: the drawing's words are ${r.path.type} px high, its buttons ${r.path.tap}`);
+      ok(r.path.zig === `https://zigrouter.ctsite.cc/${dir}` && r.path.private === `${HOST}/none/${dir}privacy/`, `${name}: leads to ${r.path.zig} and ${r.path.private}`);
+      ok(!!r.film === film && (r.parts[0] === 'film') === film, `${name}: the film ${film ? 'is missing' : 'has no files'}: ${r.parts}`);
+      if (film) {
+        const shape = width <= 640 ? '4x5' : '16x9', want = shape === '4x5' ? 4 / 5 : 16 / 9;
+        ok(/\/assets\/film\/[\w-]+-16x9\.mp4\?v=\w+$/.test(r.film.href) && /-4x5\.mp4\?v=\w+$/.test(r.film.tall) && r.film.still.includes(`-${shape}.jpg`) && Math.abs(r.film.box - want) < .02 && r.film.in, `${name}: the film ${JSON.stringify(r.film)}`);
+        ok(!r.film.asked, `${name}: the film is loaded before anybody asked for it`);
+        ok(t.film_words.length && r.film.says === t.film_words.length && r.film.note === t.film_note, `${name}: what the film says isn't on the page: film_words in i18n/site.json`);
+        ok(r.film.ld['@type'] === 'VideoObject' && r.film.ld.name === t.film_title && r.film.ld.contentUrl.startsWith('https://namibridge32.ctsite.cc/assets/film/') && /^PT\d+S$/.test(r.film.ld.duration), `${name}: the film for search engines ${JSON.stringify(r.film.ld)}`);
+      } else ok(!r.film && !document_has_film(join(tmp, 'none', dir, 'index.html')), `${name}: a film without files`);
       ok(r.demo === `${HOST}/none/demo/?l=${code}` && (r.phone > 0) === (width > 820), `${name}: the demo ${r.demo}, ${r.phone} px`);
       ok(r.links.every(l => l.text && (!l.btn || l.h >= 44)), `${name}: a link without words, or a small button`);
       if (width === 320) await leads(r.links.map(l => l.href), name);
@@ -202,6 +229,45 @@ try {
       const used = `dataLayer.filter(a=>a[1]==='demo_use').length`;
       await p.until(poke, 'the demo'); await p.run(`document.querySelector('[data-reset]').click()`); await sleep(200); await p.until(poke, 'the demo again');
       ok(await p.run(used) === 1, `the demo counts ${await p.run(used)} times`); await p.close();
+    }
+
+    // The way over Wi-Fi: Zigbee until the door is shut, then one message that
+    // doesn't arrive, then by the ZigRouter at once. Also without motion.
+    for (const calm of [false, true]) {
+      const p = await b.page({width: 390, lang, calm}); await go(p, `/none/${dir}`);
+      const see = () => p.run(`(a=>({cls:a.className.split(' ').slice(1).sort().join(),lamp:!!a.querySelector('.lamp.on'),key:(k=>k.getAttribute('role')+k.getAttribute('aria-checked')+k.classList.contains('on'))(a.querySelector('.pkey')),
+        say:a.querySelector('[role=status]').textContent,door:a.querySelector('[data-gate]').textContent,dots:a.querySelectorAll('.pulse').length}))(document.querySelector('.path-art'))`);
+      const tap = q => p.run(`document.querySelector('.path-art ${q}').click()`), says = k => p.until(`document.querySelector('.path-art [role=status]').textContent===${JSON.stringify(t.wifi_says[k])}`, `"${t.wifi_says[k]}"`);
+      const is = async (want, what) => { const r = await see(); ok(Object.entries(want).every(([k, v]) => r[k] === v) && r.dots === 1, `the way over Wi-Fi${calm ? ', calm' : ''}: ${what} ${JSON.stringify(r)}`); };
+      await is({cls: 'by-wifi,shut', lamp: true, key: 'switchtruetrue', say: t.wifi_says.wifi, door: t.wifi_open}, 'at first');
+      await tap('.pkey'); await p.until('!document.querySelector(".path-art .lamp.on")', 'the lamp to go out');
+      await is({cls: 'by-wifi,shut', key: 'switchfalsefalse', say: t.wifi_says.wifi}, 'off by Wi-Fi');
+      await tap('[data-gate]'); await is({cls: '', lamp: false, say: t.wifi_says.opened, door: t.wifi_shut}, 'the door opens');
+      await tap('.pkey'); await says('zigbee'); await is({cls: '', lamp: true, key: 'switchtruetrue'}, 'on by Zigbee');
+      await tap('[data-gate]'); await is({cls: 'shut', lamp: true, say: t.wifi_says.shut, door: t.wifi_open}, 'the door shuts');
+      await tap('.pkey'); await says('first'); await is({cls: 'by-wifi,shut', lamp: false}, 'the first one after that');
+      await tap('.pkey'); await says('wifi'); await is({cls: 'by-wifi,shut', lamp: true}, 'and the next');
+      // A door that opens while a message is under way: the lamp is as the key says.
+      await tap('.pkey'); await tap('[data-gate]'); await p.until('(a=>!a.querySelector(".lamp.on")&&a.querySelectorAll(".pulse").length===1)(document.querySelector(".path-art"))', 'the message to arrive'); await is({cls: '', lamp: false, key: 'switchfalsefalse', say: t.wifi_says.opened}, 'the door opens meanwhile');
+      ok(!p.errors.length, String(p.errors)); await p.close();
+    }
+    { // Without scripts the drawing says it all, nothing looks like a button that isn't one, and the film is a link.
+      const p = await b.page({width: 390, lang}); await p.call('Emulation.setScriptExecutionDisabled', {value: true}); await go(p, `/none/${dir}`);
+      const r = await p.run(`(a=>({cls:a.className,try:a.querySelector('.try').getClientRects().length,say:a.querySelector('.says').innerText,lamp:!!a.querySelector('.lamp.on'),role:a.querySelector('.pkey').getAttribute('role'),
+        film:document.querySelector('.film-play')?.getAttribute('href')}))(document.querySelector('.path-art'))`);
+      ok(r.cls === 'path-art shut by-wifi' && !r.try && r.say === t.wifi_says.wifi && r.lamp && !r.role, `without scripts: ${JSON.stringify(r)}`);
+      ok(film ? /-16x9\.mp4\?v=/.test(r.film) : !r.film, `without scripts the film is ${r.film}`);
+      await p.close();
+    }
+    if (film) for (const width of [390, 1280]) { // The player takes the picture's place, in the shape of the screen.
+      const p = await b.page({width, lang}); await go(p, `/none/${dir}`);
+      const still = await p.run('(i=>({src:i.currentSrc,h:Math.round(i.getBoundingClientRect().height)}))(document.querySelector(".film-play img"))');
+      await p.run('document.querySelector(".film-play").click()');
+      const v = await p.run(`(v=>v&&{src:v.getAttribute('src'),controls:v.controls,inline:v.playsInline,poster:v.poster,label:v.getAttribute('aria-label'),h:Math.round(v.getBoundingClientRect().height),link:!!document.querySelector('.film-play'),focus:document.activeElement===v,
+        wide:document.documentElement.scrollWidth-document.documentElement.clientWidth})(document.querySelector('#film .stage video'))`);
+      ok(v && v.src.includes(`-${width <= 640 ? '4x5' : '16x9'}.mp4`) && v.controls && v.inline && v.poster === still.src && v.label === t.film_title && !v.link && v.focus, `the film's player at ${width}: ${JSON.stringify(v)}`);
+      ok(Math.abs(v.h - still.h) <= 1 && v.wide <= 0, `the film's player at ${width} moves the page: ${v.h} for ${still.h} px, ${v.wide} px too wide`);
+      await p.close();
     }
 
     // What it says of releases, and where "Install" leads.
