@@ -123,11 +123,16 @@ SHEETS.topic = function (sh) {
     errLine(sh.err) + sheetBtns(t(S.busy.tp ? 'saving' : 'save'), null, {type: 'submit', off: S.busy.tp || on && tpBad(n)}) + '</form>';
 };
 // Only what differs from always is kept, so that a device without wishes has
-// none.
+// none. It is noted here at once: the next change may come before the list does,
+// and would take this one back.
 function tpPut(d, mqtt) {
   S.busy.tp = true;
   R();
-  return api('PATCH', '/api/devices/' + d.ieee, {mqtt: mqtt}).then(function (r) { S.busy.tp = false; return r; });
+  return api('PATCH', '/api/devices/' + d.ieee, {mqtt: mqtt}).then(function (r) {
+    S.busy.tp = false;
+    if (r.ok && D.by[d.ieee]) D.by[d.ieee].mqtt = mqtt;
+    return r;
+  });
 }
 function tpOwn(d) { var m = copy(d.mqtt || {}); m.alone = m.alone || {}; return m; }
 A.tpSave = function () {

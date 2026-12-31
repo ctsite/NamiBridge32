@@ -484,6 +484,8 @@ const scripts = async (p, m, lang) => {
   await submit();
   await p.until(`document.body.innerText.includes('…/State')`, 'under its new name');
   ok(JSON.stringify((await dev(DOOR)).mqtt) === '{"alone":{"ZoneStatusChange":{"name":"State","retain":false}}}', 'only what differs is kept', (await dev(DOOR)).mqtt);
+  // From here on the list comes late, and the next change before it.
+  await p.run(`(()=>{const f=window.fetch;window.fetch=function(u){const r=f.apply(this,arguments);return /\\/api\\/devices(\\?|$)/.test(String(u))?r.then(x=>new Promise(k=>setTimeout(()=>k(x),1500))):r;};})()`);
   await edit('BatteryPercentage');
   await p.run(`document.getElementById('tp-on').click()`);
   await p.until(`!document.getElementById('tp-name')`, 'nothing to name when it is not sent');
@@ -2170,7 +2172,7 @@ const wifiPath = async (p, m, lang) => {
     if (wired.length) await pic('map-' + n);
     await p.open(m.base + '/?' + n + '2&' + lang + '#map/bridge');
     await p.until(`document.querySelectorAll('.wpg > div').length===2`, n + ': the bridge has both as well');
-    ok((await rows())[0].includes(wired.includes('bridge') ? cable : 'Wi-Fi'), n + ': itself first', await rows());
+    await p.until(`document.querySelector('.wpg > div').innerText.includes(${JSON.stringify(wired.includes('bridge') ? cable : 'Wi-Fi')})`, n + ': itself first');
     if (both) await pic('map-' + n + '-bridge');
     await p.open(m.base + '/?' + n + '3&' + lang + '#map/' + LAMP);
     await p.until(`!!document.querySelector('.route .wf')`, n + ': the way to the lamp');
