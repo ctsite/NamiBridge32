@@ -3875,7 +3875,10 @@ def carry(b):
 
 def reads(b):
     """Reading one that sleeps: it is asked when it says something, and the bridge tells who fell silent."""
-    check("read_later" in b.api("GET", "info")["features"], "the page is told of it")
+    if "read_later" not in b.api("GET", "info")["features"]:    # as on a ZB-GW03
+        refused(b, "POST", "devices/" + ieee(0x2B03) + "/reads", {"read": ["Temperature"]}, "not_found")
+        refused(b, "GET", "devices/" + ieee(0x2B03) + "/reads", None, "not_found")
+        return check(all("reads" not in d for d in b.devices().values()), "and the list has nothing of it")
     b.name_all()
     b.ask("quiet 1")
     air, path = ieee(0x2B03), "devices/" + ieee(0x2B03) + "/reads"
@@ -3896,8 +3899,22 @@ def reads(b):
     refused(b, "POST", "devices/0011223344556677/reads", {"read": ["Power"]}, "no_device")
     refused(b, "PATCH", path, {"often": True}, "not_running")
 
+    # Who follows the list hears of its beginning and of its end.
+    def follows(do, what):
+        rev = b.api("GET", "devices")["rev"]
+        do()
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            told = [d.get("reads") for d in b.api("GET", f"devices?since={rev}")["devices"] if d["ieee"] == air]
+            if told and told[0] == what:
+                break
+            time.sleep(0.2)
+        check(told and told[0] == what, f"the list tells it anew: {what}", told)
+
     # It sleeps: the question gets lost, and that is no fault of the device's.
     b.ask("mute 2b03 1")
+    follows(lambda: b.api("POST", path, {"read": ["Humidity"]}), "waiting")
+    follows(lambda: b.api("DELETE", path), None)
     b.api("POST", path, {"read": ["Temperature", {"name": "0405/0000", "ep": 1}]})
     until(lambda o: "lost" in [x["what"] for x in o["log"]], "it never fetched the question")
     o = now()
@@ -3925,7 +3942,7 @@ def reads(b):
     check("woke" in logged() and "value" in logged() and listed() == "done", "what happened is told", logged())
     # Something it doesn't have.
     b.api("POST", path, {"read": ["Temperature", "SWBuildID"]})
-    b.ask("set 2b03 temperature 2230")
+    follows(lambda: b.ask("set 2b03 temperature 2230"), "done")
     until(lambda o: o["state"] == "done", "an answer to both")
     check(any(i["state"] == "none" and i.get("status") for i in now()["items"]), "it says that it doesn't have one", now())
 

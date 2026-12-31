@@ -71,16 +71,16 @@ function wkSend(what) {
     R();
   });
 }
-A.wkGo = function () { if (wkPicked().length) wkSend(wkPicked()); };
+A.wkGo = function () { var w = wkPicked(); if (w.length && w.length <= WK_MAX) wkSend(w); };
 
 function wkChoose(d) {
-  var n = wkPicked().length, full = n >= WK_MAX;
+  var n = wkPicked().length, full = n >= WK_MAX, bad = WK.err || (n > WK_MAX ? t('wk.max', {n: WK_MAX}) : '');
   return '<p class="note">' + T('wk.how') + '</p>' + hd(t('wk.what')) + '<form data-f="wkGo">' + card(wkChoices(d).map(function (x) {
     var k = x.ep + '/' + x.name, on = !!WK.pick[k], v = val(d, x.ep, x.name), no = full && !on;
     return '<button type="button" class="r' + (no ? ' no' : '') + '" role="checkbox" aria-checked="' + on + '" data-a="wkPick" data-v="' + k + '"' + dis(no) + '><span class="tx"><span class="t1">' + esc(wkLabel(d, x)) + '</span>' +
       (no ? '<span class="t2">' + T('wk.max', {n: WK_MAX}) + '</span>' : v != null ? '<span class="t2">' + T('wk.last', {v: wkValue({name: x.name, value: v})}) + '</span>' : '') + '</span><span class="tck">' + ic('tick', 16) + '</span></button>';
-  }).join(''), 't0') + card(mqField('wk-own', t('wk.own'), {ph: '0402/0000', max: 39, bad: !!WK.err}), 'm16') + errLine(WK.err) + (WK.err ? '' : '<p class="note">' + T('wk.ownT') + '</p>') +
-    btn(S.busy.wk ? t('wk.going') : n ? tn('wk.go', n) : t('wk.first'), null, {type: 'submit', cls: 'mt', off: !n || S.busy.wk}) + '</form>';
+  }).join(''), 't0') + card(mqField('wk-own', t('wk.own'), {ph: '0402/0000', max: 39, bad: !!bad}), 'm16') + errLine(bad) + (bad ? '' : '<p class="note">' + T('wk.ownT') + '</p>') +
+    btn(S.busy.wk ? t('wk.going') : n ? tn('wk.go', n) : t('wk.first'), null, {type: 'submit', cls: 'mt', off: !n || n > WK_MAX || S.busy.wk}) + '</form>';
 }
 
 // ---- What came of it --------------------------------------------------------------

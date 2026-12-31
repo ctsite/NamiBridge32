@@ -1741,6 +1741,18 @@ const wake = async (p, m, lang) => {
   // Four keys, one battery.
   await p.run(`location.hash='#wake/${REMOTE}'`);
   await p.until(`document.querySelectorAll('[data-a=wkPick]').length===4`, 'what is the device’s own stands there once');
+  // Eight at once, a typed one among them.
+  await poke({node: AIR_NODE, clusters: [0, 1, 1024, 1026, 1027, 1029, 1030]});
+  await p.run(`location.hash='#wake/${AIR}'`);
+  await p.until(`document.querySelectorAll('[data-a=wkPick]').length===9`, 'nine to choose from', 8000);
+  for (let i = 0; i < 8; i++) await p.run(`document.querySelectorAll('[data-a=wkPick]')[${i}].click()`);
+  await p.until(`/8/.test(${send}.textContent)&&!${send}.disabled&&document.querySelectorAll('[data-a=wkPick]')[8].disabled`, 'no ninth to tick');
+  ok((await text()).includes(w('一次最多 8 項', 'Up to 8 at once')), 'and why', await text());
+  await pic('full');
+  await p.type('wk-own', '0402/0001');
+  await p.until(`${send}.disabled&&document.querySelector('.fe')`, 'none to type either');
+  await p.run(`document.querySelectorAll('[data-a=wkPick]')[0].click()`);
+  await p.until(`!${send}.disabled&&!document.querySelector('.fe')&&/8/.test(${send}.textContent)`, 'until one is taken away');
 };
 
 const tuya = async (p, m, lang, pre) => {
@@ -3422,6 +3434,7 @@ const FLOWS = {
         await sleep(300);
         const text = await p.run('document.body.innerText');
         ok(text.length > 40 && !/bluetooth|藍牙/i.test(text), lang + ' ' + s + ' speaks of Bluetooth', text);
+        if (s === 'device/' + LAMP) ok(!await p.run(`typeof V!=='undefined'&&!!V.wake||!!document.querySelector('[data-v^="#wake/"]')`), lang + ': no reading of one that sleeps');
         if (s === 'add') ok(/yeelight/i.test(text), lang + ': lamps on Wi-Fi can be added', text);
         // All that has nothing to do with Bluetooth is there.
         const has = {['device/' + LAMP]: ['Power from', '供電來源'], ['circuit/' + HALL + '-1']: ['Choose Lamps', '選擇燈'], ['topics/' + DOOR]: ['Also sent alone', '另外單獨送出'], restarts: ['Earlier Starts', '過去的啟動']}[s];

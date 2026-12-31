@@ -554,6 +554,9 @@ class Home:
             if "sleepy" in d:   # said to sleep, as one taken over may be until it was asked
                 x["sleepy"] = d["sleepy"]
                 return self.touch(x)
+            if "clusters" in d:     # of its first endpoint, more or fewer than it had
+                x["eps"][0]["in"] = d["clusters"]
+                return self.touch(x)
             if "heard" in d:
                 x["seen"] = int(time.time())
                 return self.touch(x)
