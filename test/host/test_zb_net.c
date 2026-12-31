@@ -1666,6 +1666,31 @@ static void another_way(void)
     CHECK_STR(z_way.log, "6:0");
     CHECK_STR(other.log, "?6:0 6:0 ?6:0");
     CHECK(d->commands == 1 && !d->ep[0].power);
+    // It has the toggle, and only the radio says no: whichever comes first, that
+    // no, its answer or the news of how it is, it is switched once.
+    for (int k = 0; k < 6; k++) {
+        way_new();
+        close_door(d, false);
+        say(d, 1, 0x0006, 0, k & 1 ? "18330A00001000" : "18340A00001001");
+        run(6000);
+        ncp.away = out_of_reach;
+        ncp.away_ms = 1100;
+        way_new();
+        z->way->lost = z->way->reached = false;
+        z->way->sure = k < 3;
+        d->commands = 0;
+        d->ep[0].power = !(k & 1);
+        SEND("Power", 2);
+        run(k % 3 == 2 ? 1300 : 300);
+        CHECK(d->commands == 1 && d->ep[0].power == (k & 1));
+        snprintf(said, sizeof(said), k % 3 == 1 ? "18770A000010%02X" : "18%02X0B0200", k % 3 == 1 ? k & 1 : z_way.seq);
+        say(d, 1, 0x0006, 0, said);
+        run(9000);
+        CHECK(d->commands == 1 && d->ep[0].power == (k & 1) && value_of(z, "Power") == (k & 1) && z_way.sent == 1 && !z->failed);
+        CHECK(other.log[0] != '6' && !strstr(other.log, " 6:") && (k % 3 || !other.asked));
+    }
+    ncp.away_ms = 0;
+    close_door(d, true);
     // Up and down don't get lost: they are told how far, not how much.
     way_new();
     z->way->lost = z->way->reached = false;
