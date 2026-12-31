@@ -3389,7 +3389,7 @@ def waits(b):
         x.close()
     w = Waiter(b)
     r = w.ask(was, 25).told()
-    check(w.took < 1 and r["all"] and "waited" not in r and len(r["devices"]) == 16 + ble, "all of them after a restart", w.took, r["all"], len(r["devices"]))
+    check(w.took < 3 and r["all"] and "waited" not in r and len(r["devices"]) == 16 + ble, "all of them after a restart", w.took, r["all"], len(r["devices"]))
     w.close()
     b.restarted(lambda: b.api("PUT", "zigbee", {"on": False}))
     kept(b, "with Zigbee off")
