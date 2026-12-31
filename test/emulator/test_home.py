@@ -1879,6 +1879,12 @@ def called(b, home):
     check(read()["error"] == "not_found" and not any(near().values()), "none of these is it", home.asked)
     check(not any(n == "kaze" and "/cm" in p for n, p in home.asked) and not any("ZbStatus1" in p for n, p in home.asked), "and only one was asked for its devices", home.asked)
 
+    # By itself the whole home is asked three times, then only when somebody taps.
+    del home.asked[:]
+    check(read(auto=True)["error"] == "not_found" and any(n == "mdns" for n, p in home.asked), "by itself it asks once more", home.asked)
+    del home.asked[:]
+    check(read(auto=True)["error"] == "not_found" and not home.asked, "and then nobody", home.asked)
+
     # The one that knows this repeater.
     home.add(name="nami", reach={"product": "NamiBridge32"}, knows={y["node"].lower(): y["ieee"]},
              list={first: "走廊的燈", 0xB222: 'Landing "repeater"', 0x7777: None, **{0x3000 + i: "Device number %d" % i for i in range(60)}})
@@ -1891,16 +1897,20 @@ def called(b, home):
     # One that is locked, and one of another network, at an address somebody typed.
     lock = home.add(name="locked", password="secret", list={first: "Behind a lock"}, knows={y["node"].lower(): y["ieee"]})
     n = read(host=lock, password="wrong")
-    check(n["error"] == "password" and n["locked"] and n["count"] == 63 and near()["0xB222"], "a wrong password changes nothing", n)
+    check(n["error"] == "password" and not n["locked"] and n["count"] == 63 and near()["0xB222"], "a wrong password changes nothing", n)
     far = home.add(name="far", list={0x0F0F: "Far away"}, knows={})
     check(read(host=far)["error"] == "other" and names()["count"] == 63, "nor does another network", names())
     check(read(host="10.0.2.2:1")["error"] == "no_answer", "nor one that isn't there", names())
     old = home.add(name="old", list={first: "By its list"}, knows={})
     check(read(host=old)["error"] is None and near()["0x%04X" % first] == "By its list", "one that doesn't know it yet is known by its devices", names())
+    del home.asked[:]
+    check(read(auto=True)["error"] is None and near()["0x%04X" % first] == "By its list" and {n for n, p in home.asked} == {"old"}, "the next time as well", home.asked)
     n = read(host=lock, password="secret")
     check(n["error"] is None and n["locked"] and not n["due"] and near()["0x%04X" % first] == "Behind a lock", "with its password it tells them", n)
     check("secret" not in json.dumps([zb(), b.api("GET", "logs")]) and "Behind" not in b.console(), "and neither is written down")
-    check(read()["error"] == "password", "which it is asked for again", names())
+    n = read()
+    check(n["error"] == "password" and n["locked"], "which it is asked for again", n)
+    check(read(host=far)["error"] == "other" and names()["locked"], "whatever another one says", names())
     return first
 
 

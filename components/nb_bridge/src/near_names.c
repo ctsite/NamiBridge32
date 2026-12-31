@@ -9,6 +9,7 @@
 #include "zb_dev.h"
 
 #define ID 0x4E42
+_Static_assert(ZB_NAME_MAX == 64, "NEAR_TEXT goes by it");
 
 static const cJSON *get(const cJSON *o, const char *key)
 {
@@ -51,19 +52,21 @@ char *near_names_text(const cJSON *answer, near_names_t *h, const char **why)
     }
     zb_ieee_text(ext, h->ext);
     n = (size_t)snprintf(t, size, "%s %lld %s\n", ext, (long long)h->utc, h->host);
+    // As far as was counted above and no further: there is no room for more.
     cJSON_ArrayForEach(x, list)
     {
         const cJSON *name = get(x, "Name");
         uint16_t node;
+        if (!all--) {
+            break;
+        }
         if (!node_of(get(x, "Device"), &node)) {
             continue;
         }
         const bool has = cJSON_IsString(name) && name->valuestring[0] && zb_name_valid(name->valuestring);
         n += (size_t)snprintf(t + n, size - n, "%04X %s\n", node, has ? name->valuestring : "");
         h->named += has;
-        if (++h->count == NEAR_DEVICES) {
-            break;
-        }
+        h->count++;
     }
     *why = NULL;
     return t;
@@ -139,9 +142,9 @@ bool near_names_due(const near_names_when_t *w)
     if (w->locked) {
         return false;           // that takes somebody
     }
-    // Where the coordinator isn't known the whole home is asked: once more
-    // soon, since it may have joined only just now, then rarely.
-    if (w->failed && w->failed_s < (w->known || w->failed < 3 ? 60 : 600)) {
+    // Where the coordinator isn't known the whole home is asked: again soon,
+    // since it may have joined only just now, then only when somebody wants it.
+    if (w->failed >= NEAR_TRIES ? !w->known || w->failed_s < 600 : w->failed && w->failed_s < 60) {
         return false;
     }
     return !w->have || w->age_s >= 3600 || (w->strange && w->age_s >= 600);

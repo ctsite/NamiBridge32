@@ -789,11 +789,12 @@ class Home:
             n["error"] = {"0.0.0.0": "no_answer", "0.0.0.1": "other", "0.0.0.2": "not_tasmota"}.get(d.get("host")) or (
                 "not_found" if how == "hidden" and not d.get("host") else "password" if how == "locked" and d.get("password") != "secret" else None)
             n["failed"] = now if n["error"] else 0
+            n["times"] = n.get("times", 0) + 1 if n["error"] else 0
             if not n["error"]:
                 n.update(read=now, host=host)
-        locked = n.get("how") == "locked" and ("read" in n or n.get("error") == "password")
+        locked, tries = n.get("how") == "locked" and ("read" in n or n.get("error") == "password"), n.get("times", 0)
         o = {"running": "until" in n, "locked": locked, "error": n.get("error")}
-        o["due"] = not o["running"] and not locked and now - n.get("failed", 0) > 60 and now - n.get("read", 0) > 3600
+        o["due"] = not o["running"] and not locked and now - n.get("failed", 0) > (600 if tries > 2 else 60) and (tries < 3 or "read" in n) and now - n.get("read", 0) > 3600
         if locked or "read" in n:
             o["host"] = n.get("host", n["at"])
         if "read" in n:

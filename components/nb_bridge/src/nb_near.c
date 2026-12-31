@@ -24,7 +24,6 @@
 #include "near_names.h"
 
 #define FILE_NAME "near.txt"
-#define MAX_FILE (12 * 1024)
 #define AGAIN_MS 60000
 #define SPARE (64 * 1024)       // an answer of 16 KB, and that taken apart
 #define HEARD 48                // neighbors and children
@@ -147,7 +146,7 @@ void near_save(void)
 
 void near_start(bool repeater)
 {
-    char *text = nb_fs_read(FILE_NAME, MAX_FILE, NULL);
+    char *text = nb_fs_read(FILE_NAME, NEAR_TEXT, NULL);
     bridge_lock();
     if (repeater && near_names_read(text, &s.head)) {
         s.text = text;
@@ -179,6 +178,7 @@ typedef struct {
     uint8_t ieee[8], ext[8];    // this repeater, and the network it was in then
     uint16_t node;
     char was[NEAR_HOST], carrier[16]; // where it may be
+    bool have, all;             // names from before; the whole home may be asked
 } ask_t;
 
 // Whether this one is the coordinator: it knows who this repeater is.
@@ -299,7 +299,15 @@ static char *look_for(ask_t *a, near_names_t *h, const char **why)
             if (*why && !strcmp(*why, "password")) {
                 return NULL;
             }
+            // Or, as somebody typed it, one that knows the devices here.
+            char *text = i && *why && !strcmp(*why, "other") ? read_from(&a->from, a, h, false, why) : NULL;
+            if (text) {
+                return text;
+            }
         }
+    }
+    if (!a->all) {
+        return NULL;
     }
     char (*host)[24] = calloc(FOUND, sizeof(*host)), closed[24] = "";
     const int n = host ? find(host) : 0;
@@ -319,9 +327,10 @@ static char *look_for(ask_t *a, near_names_t *h, const char **why)
     if (there) {
         text = read_from(&a->from, a, h, true, why);
     } else {
-        // One that doesn't answer without a password may be it.
+        // One that doesn't answer without a password may be it, but not when
+        // the names are from another.
         strlcpy(a->from.host, closed, sizeof(a->from.host));
-        *why = !host ? "memory" : closed[0] ? "password" : "not_found";
+        *why = !host ? "memory" : closed[0] && !a->have ? "password" : "not_found";
     }
     free(host);
     return text;
@@ -352,9 +361,13 @@ static void near_task(void *arg)
     s.error = why;
     s.failed = why ? s.failed + 1 : 0;
     s.failed_ms = bridge_ms();
-    s.locked = locked || (text && a->from.password[0]);
-    if (locked && !s.text && a->from.host[0]) {
-        strlcpy(s.head.host, a->from.host, sizeof(s.head.host)); // the page asks for its password
+    if (text) {
+        s.locked = a->from.password[0];
+    } else if (locked && (!s.text || !strcmp(a->from.host, s.head.host) || !strcmp(a->from.host, a->carrier))) {
+        s.locked = true;        // of any other it says nothing about the one the names are from
+        if (!s.text) {
+            strlcpy(s.head.host, a->from.host, sizeof(s.head.host)); // the page asks for its password
+        }
     }
     if (text) {
         free(s.text);
@@ -395,6 +408,8 @@ const char *nb_bridge_near_names(const cJSON *body)
         s.running = true;
         memcpy(a->ext, s.ext, 8);
         strlcpy(a->was, s.head.host, sizeof(a->was));
+        a->have = s.text;
+        a->all = s.failed < NEAR_TRIES || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(body, "auto"));
         const struct in_addr at = {.s_addr = htonl(carrier_bridge())};
         if (at.s_addr) {
             inet_ntoa_r(at, a->carrier, sizeof(a->carrier));

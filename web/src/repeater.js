@@ -63,7 +63,7 @@ function rpLoad() {
     if (!z) return;
     rpHost(z);
     // Names that are missing or old are read by themselves while somebody looks.
-    if (z.names && z.names.due && !S.busy.rn && !document.hidden && Date.now() >= RN.next) rnRead({}).then(function (r) { if (!r.ok) RN.next = Date.now() + 60000; });
+    if (z.names && z.names.due && !S.busy.rn && !document.hidden && Date.now() >= RN.next) rnRead({auto: true}).then(function (r) { if (!r.ok) RN.next = Date.now() + 60000; });
   });
 }
 ENTER.repeater = function () { rpLoad().then(R); };
@@ -138,7 +138,7 @@ V.rpnear = function () {
   return h + card(l.map(function (n) {
     var co = n.type === 'coordinator', nm = co ? RPC.name || t('rp.co') : n.name || n.node, is = t(co ? 'rp.co' : n.type === 'end' ? 'rp.end' : 'rp.router');
     return '<div class="r"><span class="tile dv">' + ic(co ? 'bridge' : n.type === 'end' ? 'd.other' : 'd.relay', 24) + '</span><span class="tx"><span class="t1 el2"' + langAttr(nm) + '>' + esc(nm) + '</span><span class="t2">' +
-      esc(nm === is ? '' : (n.name ? n.node + t('sep') : '') + is) + (n.node === z.via ? ' <span class="bdg">' + T('rp.next') + '</span>' : '') + '</span></span>' + (n.lqi ? rpSignal(n.lqi) : '') + '</div>';
+      esc(nm === is ? '' : n.name ? n.node + t('sep') + is.charAt(0).toLowerCase() + is.slice(1) : is) + (n.node === z.via ? ' <span class="bdg">' + T('rp.next') + '</span>' : '') + '</span></span>' + (n.lqi ? rpSignal(n.lqi) : '') + '</div>';
   }).join(''), 'm16') + rnCard(z);
 };
 
@@ -174,8 +174,8 @@ function rnRead(body) {
 }
 A.rnGo = function () { rnRead({}).then(function (r) { if (!r.ok) fail(r); }); };
 A.rnAsk = function () {
-  var n = S.zb.names;
-  if (n.host) S.v['rn-host'] = n.host;
+  var n = S.zb.names, at = S.zb.carrier && S.zb.carrier.bridge || n.host;
+  if (at) S.v['rn-host'] = at;
   S.v['rn-pw'] = '';
   S.sheet = {k: 'rpNames', lead: n.locked ? 'rp.n.pwLead' : 'rp.n.lead'};
   S.focusId = n.locked ? 'rn-pw' : 'rn-host';

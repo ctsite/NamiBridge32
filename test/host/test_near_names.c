@@ -78,6 +78,35 @@ static void many(void)
     cJSON_Delete(o);
 }
 
+// What is no device takes its place in the list as well, or what comes behind
+// it finds no room in the text.
+static void junk(void)
+{
+    near_names_t h, r;
+    const char *why;
+    char name[ZB_NAME_MAX + 1], d[8];
+    memset(name, 'n', ZB_NAME_MAX);
+    name[ZB_NAME_MAX] = 0;
+    for (int first = 0; first <= NEAR_DEVICES + 1; first += first < NEAR_DEVICES - 1 ? NEAR_DEVICES - 1 : 1) {
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "ZbStatus1");
+        for (int i = 0; i < first + NEAR_DEVICES; i++) {
+            cJSON *x = i < first ? cJSON_CreateNumber(7) : cJSON_CreateObject();
+            if (i >= first) {
+                snprintf(d, sizeof(d), "0x%04X", i);
+                cJSON_AddStringToObject(x, "Device", d);
+                cJSON_AddStringToObject(x, "Name", name);
+            }
+            cJSON_AddItemToArray(a, x);
+        }
+        memset(&h, 0, sizeof(h));
+        memset(h.host, 'h', sizeof(h.host) - 1);
+        char *t = near_names_text(o, &h, &why);
+        CHECK(t && strlen(t) < NEAR_TEXT && h.count == (first < NEAR_DEVICES ? NEAR_DEVICES - first : 0) && near_names_read(t, &r) && r.count == h.count);
+        free(t);
+        cJSON_Delete(o);
+    }
+}
+
 static bool is(const char *json)
 {
     cJSON *o = cJSON_Parse(json);
@@ -117,8 +146,8 @@ static void when(void)
     CHECK(!due(true, 3599, false, 0, 0, true, false) && due(true, 3600, false, 0, 0, true, false));
     CHECK(!due(true, 599, true, 0, 0, true, false) && due(true, 600, true, 0, 0, true, false));
     CHECK(!due(false, 0, false, 1, 59, false, false) && due(false, 0, false, 1, 60, false, false) && due(false, 0, false, 2, 60, false, false));
-    CHECK(!due(false, 0, false, 3, 599, false, false) && due(false, 0, false, 3, 600, false, false)); // the whole home, rarely
-    CHECK(due(false, 0, false, 9, 60, true, false) && !due(true, 100, false, 9, 600, true, false));
+    CHECK(!due(false, 0, false, 3, 600, false, false) && !due(false, 0, false, 9, UINT32_MAX, false, false)); // the whole home, no more by itself
+    CHECK(due(false, 0, false, 2, 60, true, false) && !due(false, 0, false, 3, 599, true, false) && due(false, 0, false, 3, 600, true, false) && !due(true, 100, false, 9, 600, true, false));
     CHECK(!due(false, UINT32_MAX, true, 0, 0, true, true));
 }
 
@@ -153,6 +182,7 @@ int main(void)
 {
     list();
     many();
+    junk();
     who();
     when();
     anything_told();

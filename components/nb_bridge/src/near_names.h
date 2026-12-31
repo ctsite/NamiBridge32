@@ -13,8 +13,10 @@
 
 #include "cJSON.h"
 
-#define NEAR_DEVICES 250
+#define NEAR_DEVICES 250        // so many of a list, whatever they are
 #define NEAR_HOST 72
+#define NEAR_TEXT (NEAR_HOST + 48 + NEAR_DEVICES * (6 + 64 /* ZB_NAME_MAX */)) // never longer
+#define NEAR_TRIES 3            // that fail, then nobody else in the home is asked by itself
 
 typedef struct {
     uint8_t ext[8];
