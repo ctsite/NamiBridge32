@@ -56,7 +56,7 @@ PLAY = '<svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><path
 # zh-TW. FILM_DATE is when it came out, for search engines, with time and zone
 # as in 2027-01-01T12:00:00+08:00.
 FILM_SHAPES = ("16x9", "4x5")
-FILM_DATE = ""
+FILM_DATE = "2026-12-31T21:30:00+08:00"
 
 
 def languages():
