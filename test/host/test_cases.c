@@ -407,7 +407,7 @@ static void power(uint32_t on)
 {
     const zb_target_t t = {.dev = z, .ep = 1};
     on_.since = clock_ms;
-    CHECK(!zb_net_command(&t, "Power", &on, 1));
+    CHECK(!zb_net_command(&t, "Power", (const uint32_t[3]){on}, 1));
 }
 
 // "Brighter": what may not be done twice.

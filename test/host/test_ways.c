@@ -239,7 +239,7 @@ int main(int argc, char **argv)
                 const uint32_t on = (uint32_t)rand() % 2;
                 power.at[on] = clock_ms;
                 power.at[!on] = power.at[!on] ? power.at[!on] : clock_ms;
-                CHECK(!zb_net_command(&t, "Power", &on, 1));
+                CHECK(!zb_net_command(&t, "Power", (const uint32_t[3]){on}, 1));
             }
             run((uint32_t)(rand() % 3000));
         }
@@ -266,7 +266,7 @@ int main(int argc, char **argv)
         for (uint32_t k = 0; k < 2; k++) {
             const uint32_t on = k ^ (uint32_t)(round & 1);
             power.at[on] = clock_ms;
-            CHECK(!zb_net_command(&t, "Power", &on, 1));
+            CHECK(!zb_net_command(&t, "Power", (const uint32_t[3]){on}, 1));
             run(k ? 9000 : (uint32_t)rand() % 700);
             if (k && (lamp->ep[0].power != on || is_on(z) != (int)on)) {
                 wrong++;

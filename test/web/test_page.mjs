@@ -337,7 +337,7 @@ const strengthens = async (p, m, lang) => {
 
   // Whom it hears, the weakest first, and what sleeps behind it last.
   await tap('#rpnear');
-  await p.until(`document.querySelectorAll('.card .r .t1').length===8`, 'all it hears');
+  await p.until(`document.querySelectorAll('.card div.r .dv').length===8`, 'all it hears'); // the names' own card has a row as well, once they are read, which is a link
   const pct = await p.run(`[...document.querySelectorAll('.card .r .sg b')].map(b=>parseInt(b.innerText))`);
   ok(pct.length === 6 && pct.every((x, i) => !i || x >= pct[i - 1]) && await p.run(`!document.querySelector('.card .r:last-child .sg')`), 'in that order', pct);
   ok(await p.run(`document.querySelectorAll('.card .r .bdg').length===1&&document.querySelector('.bdg').closest('.r').innerText.includes(${JSON.stringify(name)})`), 'and which one it goes through');
@@ -2086,7 +2086,8 @@ const wifiPath = async (p, m, lang) => {
   await act('rlPick', LAMP);
   await p.until(`${sheet}&&${sheet}.querySelectorAll('[role=radio]').length===3`, 'both, and none');
   await p.until(`${sheet}.querySelectorAll('[role=radio]')[1].innerText.includes('Stairs')`, 'the one that hears it first');
-  ok(await p.run(`${sheet}.querySelectorAll('[role=radio]')[0].getAttribute('aria-checked')==='true'&&${sheet}.innerText.includes(${JSON.stringify(w('Good signal', '訊號良好'))})`), 'with how well', await p.run(sheet + '.innerText'));
+  await p.until(`${sheet}.innerText.includes(${JSON.stringify(w('Good signal', '訊號良好'))})`, 'with how well'); // asked for once the sheet is open
+  ok(await p.run(`${sheet}.querySelectorAll('[role=radio]')[0].getAttribute('aria-checked')==='true'`), 'none is chosen');
   await pic('sheet-pick');
   // Chosen: stored at once, given its key, and tried, all in one sheet.
   const before = (await dev(LAMP)).eps[0].values;
