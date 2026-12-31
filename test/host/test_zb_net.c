@@ -3315,6 +3315,26 @@ static void sleeping_ones(void)
     zb_net_later_end(z);
     CHECK(reads_are(z, "none"));
 
+    // One that came from another bridge, and never says what it can do: asked all the same.
+    sim_t *r;
+    zb_dev_t *x = a_sleeper(&r, 0x6B6B);
+    x->battery_at = clock_utc;
+    doze(r, true);
+    x->ready = false;
+    memset(&x->iv, 0, sizeof(x->iv));
+    x->n_ep = 0;
+    r->mum = true;
+    CHECK(!zb_net_later_begin(x, ALL, 4, false));
+    run(40000);
+    CHECK(reads_are(x, "Humidity=waiting BatteryPercentage=waiting ModelId=waiting Temperature=waiting waiting") && in_log(x, "lost") == 2);
+    doze(r, false);
+    AWAKE(r);
+    run(3000);
+    CHECK(reads_are(x, "Humidity=value:55 BatteryPercentage=value:75 ModelId=value:\"Sleeper\" Temperature=value:21.35 done") && !x->ready);
+    r->mum = false;
+    run(60000);
+    zb_net_later_end(x);
+
     // While it is asked, somebody else's messages go on as before: a command isn't
     // held up, and one that reads it and gets nothing marks it as always.
     doze(p, true);

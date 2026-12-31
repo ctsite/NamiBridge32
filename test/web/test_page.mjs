@@ -1753,6 +1753,17 @@ const wake = async (p, m, lang) => {
   await p.until(`${send}.disabled&&document.querySelector('.fe')`, 'none to type either');
   await p.run(`document.querySelectorAll('[data-a=wkPick]')[0].click()`);
   await p.until(`!${send}.disabled&&!document.querySelector('.fe')&&/8/.test(${send}.textContent)`, 'until one is taken away');
+  // One that never said what it has: what its model stands for, and its battery and its model can be asked for all the same.
+  const picks = `[...document.querySelectorAll('[data-a=wkPick]')].map(b=>b.dataset.v.split('/')[1]).join(' ')`;
+  await p.run(`location.hash='#devices'`);
+  await p.until(`document.querySelectorAll('.r').length>5`, 'the list');
+  await poke({node: AIR_NODE, clusters: null});
+  await p.run(`location.hash='#wake/${AIR}'`);
+  await p.until(`${picks}==='Temperature Humidity BatteryPercentage BatteryVoltage ModelId SWBuildID'`, 'what every one has', 8000);
+  await p.run(`document.querySelector('[data-a=wkPick][data-v$=ModelId]').click()`);
+  await p.until(`!${send}.disabled`, 'one of them is chosen');
+  await p.run(`${send}.click()`);
+  await p.until(`document.querySelector('.talk')`, 'and asked for');
 };
 
 const tuya = async (p, m, lang, pre) => {

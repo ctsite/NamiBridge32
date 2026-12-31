@@ -57,6 +57,9 @@ static void sim_zdo(sim_t *d, const zb_aps_out_t *m)
     zb_w8(&w, zb_u8(&r));
     zb_w8(&w, 0);
     d->questions++;
+    if (d->mum) {
+        return;
+    }
     switch (m->cluster) {
     case 0x0001:
         zb_wn(&w, d->ieee, 8);

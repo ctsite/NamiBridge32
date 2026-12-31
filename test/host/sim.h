@@ -15,6 +15,7 @@ typedef struct sim {
     uint16_t node;
     uint8_t ieee[8];
     bool router, silent, sleeping, deaf; // deaf: what it says arrives, and it answers nothing
+    bool mum;                           // never says what it has: nothing of ZDO is answered
     const char *model, *manuf;
     uint8_t n_ep;
     struct {

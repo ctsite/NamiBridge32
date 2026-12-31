@@ -9,6 +9,9 @@
 // A question of this kind says nothing of the device when it gets lost: nobody
 // marks it as one that doesn't answer (failed() in zb_net.c). All of this is in
 // memory only.
+//
+// It works before a device was asked what it can do (zb_interview.c), too: some
+// never answer all of that, and they are the ones somebody wants to look into.
 
 #include "zb_net_i.h"
 #ifdef USE_READ_LATER
@@ -289,7 +292,7 @@ void rd_tick(void)
         zb_dev_t *d = zb_net_by_ieee(l->ieee);
         if (!d || (l->over && zn_since(l->over_ms) >= KEPT_MS)) {
             forget(l);
-        } else if (!l->over && d->ready) {
+        } else if (!l->over) {
             work(l, d);
         }
     }
@@ -399,7 +402,7 @@ const char *zb_net_later_begin(zb_dev_t *d, const zb_later_t *what, int n, bool 
     if (d->ble) {
         return "not_supported";
     }
-    if (!d->ready || zb_net_ota_busy()) {
+    if (zb_net_ota_busy()) {
         return "busy";
     }
     if (n < 1 || n > ITEMS) {

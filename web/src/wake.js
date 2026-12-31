@@ -48,10 +48,12 @@ function wkRow(d, here) {
 
 // ---- Choosing ------------------------------------------------------------------
 
+// What one that was never read to the end has isn't known, but its battery and
+// its model it can be asked for.
 function wkChoices(d) {
-  var out = [];
+  var out = [], eps = d.eps.length ? d.eps : [{id: 1}];
   WK_HAS.forEach(function (h) {
-    d.eps.filter(function (e) { return takes(e, h[0]); }).slice(0, h[0] < 2 ? 1 : 9).forEach(function (e) { out.push({ep: e.id, name: h[1]}); });
+    eps.filter(function (e) { return takes(e, h[0]) || h[0] < 2 && !d.ready; }).slice(0, h[0] < 2 ? 1 : 9).forEach(function (e) { out.push({ep: e.id, name: h[1]}); });
   });
   return out;
 }
