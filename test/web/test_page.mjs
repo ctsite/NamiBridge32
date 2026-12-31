@@ -349,7 +349,8 @@ const strengthens = async (p, m, lang) => {
   const named = async (names, more) => { await m.poke({rp: {state: 'online', lqi: 214, via: '0x0000', direct: true, children: 2, ...more, names: {at, ...names}}}); await p.run(`document.dispatchEvent(new Event('visibilitychange'))`); };
   const press = a => p.run(`document.querySelector('[data-a=${a}]').click()`), type = (id, v) => p.run(`(()=>{const e=document.getElementById('${id}');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   await named({});
-  await p.until(`${rows}.includes('Hall ceiling light')&&${rows}.includes('客廳插座')`, 'their names, without a tap', 20000);
+  // The page may have read them before that already, from where the mock says at first.
+  await p.until(`document.querySelector('a.r[target=_blank]')?.href===${JSON.stringify(m.base + '/')}&&${rows}.includes('Hall ceiling light')&&${rows}.includes('客廳插座')`, 'their names, without a tap', 20000);
   ok(await p.run(`${rows}.includes('0xC3D8')&&${rows}.includes(${JSON.stringify(name)})`), 'an address where there is no name', await p.run(rows));
   await has(zh ? '54 個裝置有名稱，剛剛讀取' : '54 devices have names, read just now', 'how many, and how old');
   ok(await p.run(`document.querySelector('a.r[target=_blank]').href===${JSON.stringify(m.base + '/')}`), 'and whose they are');
