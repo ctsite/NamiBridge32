@@ -145,6 +145,7 @@ static void c_network(const uint8_t ext[8])
         ESP_LOGI(TAG, "%s: the other bridge's key is forgotten", ext ? "Another network" : "No network any more");
         set_key(NULL, NULL);
     }
+    near_network(ext);
 }
 
 void carrier_start(bool repeater)
@@ -244,6 +245,11 @@ void carrier_tick(void)
 }
 
 // ---- With the bridge's lock held ------------------------------------------------------
+
+uint32_t carrier_bridge(void)
+{
+    return s.st.bridge;
+}
 
 void carrier_json(cJSON *o)
 {

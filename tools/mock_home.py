@@ -484,7 +484,10 @@ class Home:
             if "rp" in d:       # as a repeater: any state, and what it says of its link: {"state": "online", "lqi": 0}
                 self.rp.update({"pan": "0x5A11", "until": time.time() + 26, "says": {}} if "state" in d["rp"] else {})
                 self.rp.update({k: d["rp"][k] for k in ("state", "error") if k in d["rp"]})
-                self.rp["says"].update({k: v for k, v in d["rp"].items() if k not in ("state", "error")})
+                self.rp["says"].update({k: v for k, v in d["rp"].items() if k not in ("state", "error", "names")})
+                # Where the coordinator is that tells the names, and whether it is found: {"at": "…", "how": "hidden" or "locked"}
+                if "names" in d["rp"]:
+                    self.rp["names"] = {"at": "192.0.2.10", **d["rp"]["names"]}
                 return
             if "map" in d:      # nobody has drawn one yet
                 self.scan.update(running=False, at=0)
@@ -756,14 +759,52 @@ class Home:
             o.update(r.get("says", {}))
             if r.get("test"):
                 o["test"] = self.rp_test()
+            o["names"] = self.rp_names()
+            if "read" in self.rp["names"] and o["via"] in self.RP_NAMES:
+                o["via_name"] = self.RP_NAMES[o["via"]]
         if self.carries:
             o["carrier"] = dict({"on": True, "key": False, "linked": False}, **r.get("carrier", {}))
+        return o
+
+    # What those are called, once their coordinator was asked. One has no name.
+    RP_NAMES = {"0x4F2A": "Hall ceiling light", "0x91C3": "客廳插座", "0x2D07": "Balcony door", "0xB6E0": "Kitchen counter lights and the extractor hood",
+                "0x7A15": "臥室溫溼度計", "0x1E64": "Landing repeater"}
+
+    def rp_ask(self, d):
+        n = self.rp["names"]
+        if self.rp["state"] != "online":
+            return "offline"
+        if "until" in n:
+            return "busy"
+        if d.get("host") == "":
+            return "host"
+        n.update(until=time.time() + 1.5, ask=d)
+
+    def rp_names(self):
+        n, now = self.rp["names"], time.time()
+        if n.get("until", now + 1) <= now:
+            d, how = n.pop("ask"), n.get("how")
+            n.pop("until")
+            host = d.get("host") or n["at"]
+            n["error"] = {"0.0.0.0": "no_answer", "0.0.0.1": "other", "0.0.0.2": "not_tasmota"}.get(d.get("host")) or (
+                "not_found" if how == "hidden" and not d.get("host") else "password" if how == "locked" and d.get("password") != "secret" else None)
+            n["failed"] = now if n["error"] else 0
+            if not n["error"]:
+                n.update(read=now, host=host)
+        locked = n.get("how") == "locked" and ("read" in n or n.get("error") == "password")
+        o = {"running": "until" in n, "locked": locked, "error": n.get("error")}
+        o["due"] = not o["running"] and not locked and now - n.get("failed", 0) > 60 and now - n.get("read", 0) > 3600
+        if locked or "read" in n:
+            o["host"] = n.get("host", n["at"])
+        if "read" in n:
+            o.update(count=55, named=54, age=int(now - n["read"]) + n.get("old", 0))
         return o
 
     # Who a repeater hears: the coordinator, routers and what sleeps behind it.
     def rp_near(self, weak):
         far = [("0x1E64", "router", 61), ("0xC3D8", "router", 34)]
-        return [dict(node=n, type=k, lqi=q, ieee="FADEC000A55A%s" % n[2:]) for n, k, q in (far if weak else [
+        named = self.RP_NAMES if "read" in self.rp["names"] else {}
+        return [dict(node=n, type=k, lqi=q, ieee="FADEC000A55A%s" % n[2:], **({"name": named[n]} if n in named else {})) for n, k, q in (far if weak else [
             ("0x0000", "coordinator", 168), ("0x4F2A", "router", 231), ("0x91C3", "router", 188), ("0x2D07", "end", 0), ("0xB6E0", "router", 152),
             ("0x7A15", "end", 0), ("0xC3D8", "router", 96), ("0x1E64", "router", 58)])]
 
@@ -951,7 +992,7 @@ class Home:
             changed = self.zb_on != d.get("on", self.zb_on) or bool(self.rp) != d.get("repeater", bool(self.rp))
             self.zb_on = d.get("on", self.zb_on)
             if d.get("repeater", bool(self.rp)) != bool(self.rp):
-                self.rp = {"state": "no_network", "error": "", "tries": 0, "until": 0, "says": {}} if d["repeater"] else None
+                self.rp = {"state": "no_network", "error": "", "tries": 0, "until": 0, "says": {}, "names": {"at": "192.0.2.10"}} if d["repeater"] else None
             self.rev += 1
             self.full = self.rev
             self.bt["state"] = self.bt_state()
@@ -968,6 +1009,8 @@ class Home:
                 return self.repeater()
             if what == ("GET", "zigbee/near"):
                 return {"devices": self.rp_near(self.rp.get("pan") == "0x5A22")} if self.rp["state"] == "online" else "offline"
+            if what == ("POST", "zigbee/near/names"):
+                return self.rp_ask(d)
             if what == ("POST", "zigbee/repeater"):
                 return self.repeater_do(d)
             if what == ("PUT", "groups"):

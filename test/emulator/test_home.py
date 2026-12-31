@@ -1799,6 +1799,111 @@ def role(b, repeater):
     check(r == {"restart": True}, "the role changes with a restart", r)
 
 
+class Coordinators:
+    """The home as a repeater finds it by mDNS: who has a web page, and what each of them says."""
+
+    def __init__(self):
+        import http.server
+        import socket
+        import threading
+        import urllib.parse
+        self.asked, self.http, me = [], [], self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                one = self.server.one
+                me.asked.append((one["name"], urllib.parse.unquote(self.path)))
+                if self.path == "/api/reach":
+                    return self.say({"via": "home", **one["reach"]} if "reach" in one else None)
+                if not self.path.startswith("/cm?") or "list" not in one:
+                    return self.say(None)
+                if one.get("password") and "password=" + one["password"] not in self.path:
+                    return self.say({"WARNING": "Need user=<username>&password=<password>"}, 401)
+                cmd = urllib.parse.parse_qs(self.path[4:])["cmnd"][0]
+                if cmd == "ZbStatus1":
+                    return self.say({"ZbStatus1": [{"Device": "0x%04X" % n, **({"Name": x} if x else {})} for n, x in one["list"].items()]})
+                who = one["knows"].get(cmd.split()[-1].lower())
+                self.say({"ZbStatus2": [{"Device": cmd.split()[-1], "IEEEAddr": "0x" + who}] if who else "Unknown device"})
+
+            def say(self, o, status=None):
+                t = json.dumps(o).encode() if o is not None else b"no"
+                self.send_response(status or (200 if o is not None else 404))
+                self.send_header("Content-Length", str(len(t)))
+                self.end_headers()
+                self.wfile.write(t)
+
+            def log_message(self, *a):
+                pass
+        self.H, self.thread, self.server = H, threading.Thread, http.server.ThreadingHTTPServer
+        self.mdns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.mdns.bind(("127.0.0.1", 64673))
+        self.quiet = False
+        threading.Thread(target=self.answer, daemon=True).start()
+
+    def add(self, **one):
+        import socket
+        s = self.server(("127.0.0.1", 0), self.H)
+        s.one, s.udp = one, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.udp.bind(("127.0.0.1", s.server_port))
+        self.http.append(s)
+        self.thread(target=s.serve_forever, daemon=True).start()
+        return "10.0.2.2:%d" % s.server_port
+
+    def answer(self):
+        while True:
+            q, at = self.mdns.recvfrom(1500)
+            self.asked.append(("mdns", q[12:].decode("latin-1")))
+            for s in [] if self.quiet else self.http:
+                s.udp.sendto(q[:2] + b"\x84\0" + q[4:6] + b"\0\1\0\0\0\0" + q[12:], at)
+
+
+def called(b, home):
+    """What the devices of the other network are called, from its coordinator."""
+    zb = lambda: b.api("GET", "zigbee")
+    names = lambda: zb()["names"]
+    near = lambda: {x["node"]: x.get("name") for x in b.api("GET", "zigbee/near")["devices"]}
+    read = lambda **o: (b.api("POST", "zigbee/near/names", o), soon("the names are read", lambda: not names()["running"], 40), names())[2]
+    y, heard = zb(), sorted(near())
+    first = int(heard[0] if heard[0] != "0x0000" else heard[1], 16)
+    check(y["names"] == {"running": False, "due": True, "locked": False, "error": None}, "nothing is known yet", y["names"])
+    refused(b, "POST", "zigbee/near/names", {"host": ""}, "host")
+    refused(b, "POST", "zigbee/near/names", {"host": "a/b"}, "host")
+    refused(b, "POST", "zigbee/near/names", b"[", "bad_request")
+    check(not home.asked, "and nobody was asked by itself", home.asked)
+
+    # Alone in the home, and with bridges that aren't it.
+    check(read()["error"] == "not_found" and not names()["due"], "no coordinator", names())
+    home.add(name="printer")
+    home.add(name="kaze", reach={"product": "KazeBridge32"}, list={first: "never asked"}, knows={})
+    home.add(name="other", reach={"product": "NamiBridge32"}, list={first: "wrong home"}, knows={y["node"].lower(): "00124B00C0FFEE00"})
+    check(read()["error"] == "not_found" and not any(near().values()), "none of these is it", home.asked)
+    check(not any(n == "kaze" and "/cm" in p for n, p in home.asked) and not any("ZbStatus1" in p for n, p in home.asked), "and only one was asked for its devices", home.asked)
+
+    # The one that knows this repeater.
+    home.add(name="nami", reach={"product": "NamiBridge32"}, knows={y["node"].lower(): y["ieee"]},
+             list={first: "走廊的燈", 0xB222: 'Landing "repeater"', 0x7777: None, **{0x3000 + i: "Device number %d" % i for i in range(60)}})
+    n = read()
+    check((n["error"], n["count"], n["named"], n["due"]) == (None, 63, 62, False) and n["age"] < 5, "it is found", n)
+    check(near()["0x%04X" % first] == "走廊的燈" and near()["0xB222"] == 'Landing "repeater"' and zb()["via_name"] == 'Landing "repeater"', "and tells them", near())
+    del home.asked[:]
+    check(read()["error"] is None and not any(n == "mdns" for n, p in home.asked) and {n for n, p in home.asked} == {"nami"}, "it is asked at once the next time", home.asked)
+
+    # One that is locked, and one of another network, at an address somebody typed.
+    lock = home.add(name="locked", password="secret", list={first: "Behind a lock"}, knows={y["node"].lower(): y["ieee"]})
+    n = read(host=lock, password="wrong")
+    check(n["error"] == "password" and n["locked"] and n["count"] == 63 and near()["0xB222"], "a wrong password changes nothing", n)
+    far = home.add(name="far", list={0x0F0F: "Far away"}, knows={})
+    check(read(host=far)["error"] == "other" and names()["count"] == 63, "nor does another network", names())
+    check(read(host="10.0.2.2:1")["error"] == "no_answer", "nor one that isn't there", names())
+    old = home.add(name="old", list={first: "By its list"}, knows={})
+    check(read(host=old)["error"] is None and near()["0x%04X" % first] == "By its list", "one that doesn't know it yet is known by its devices", names())
+    n = read(host=lock, password="secret")
+    check(n["error"] is None and n["locked"] and not n["due"] and near()["0x%04X" % first] == "Behind a lock", "with its password it tells them", n)
+    check("secret" not in json.dumps([zb(), b.api("GET", "logs")]) and "Behind" not in b.console(), "and neither is written down")
+    check(read()["error"] == "password", "which it is asked for again", names())
+    return first
+
+
 def repeater(b):
     """The radio strengthens another network and comes back to its own."""
     THERMO = "A4C138005A01"
@@ -1857,14 +1962,21 @@ def repeater(b):
     near = b.api("GET", "zigbee/near")["devices"]
     check(len(near) == y["near"] and sum(x["type"] == "end" for x in near) == y["children"], "whom it hears", near, y)
     check([x["lqi"] for x in near if x["node"] == "0xB222"] == [90] and all(len(x["ieee"]) == 16 for x in near), "and how well", near)
+    b.ask("way 0 111")
+    soon("straight to the coordinator", lambda: zb()["direct"] and zb()["lqi"] == 111, 20)
+    check([x["type"] for x in b.api("GET", "zigbee/near")["devices"] if x["node"] == "0x0000"] == ["coordinator"], "which is called that", near)
+    b.ask("way b222 90")
+    soon("and not any more", lambda: not zb()["direct"] and zb()["lqi"] == 90, 20)
     b.api("POST", "zigbee/repeater", {"do": "test"})
     check(zb()["test"]["running"], "the way there is tried")
     soon("which takes some seconds", lambda: not zb()["test"]["running"], 12)
     y = zb()
     check((y["test"]["sent"], y["test"]["answered"]) == (4, 4) and 0 < y["test"]["min"] <= y["test"]["avg"] <= y["test"]["max"] < 3000 and y["rssi"] == -60, "four questions, four answers", y)
     refused(b, "GET", "zigbee/network", None, "offline")
+    home = Coordinators()
+    first = "0x%04X" % called(b, home)
 
-    # Bluetooth goes on, and nothing of that network is stored.
+    # Bluetooth goes on, and nothing of that network is stored but those names.
     if ble:
         b.advertise(THERMO, "D2FC40000202D00703BF13", -50)
         soon("the sensor's readings go on", lambda: b.devices()["0000" + THERMO]["eps"][0]["values"]["Temperature"] == 20)
@@ -1872,6 +1984,8 @@ def repeater(b):
     soon("still in it after a restart", state("online"), 20)
     m = net()
     check(m["exports"] == n["exports"] and m["leaves"] == 1 and m["joins"] == 1 and m["forms"] == 1, "its key was never asked for", m)
+    soon("the names are there again", lambda: {x["node"]: x.get("name") for x in b.api("GET", "zigbee/near")["devices"]}.get(first) == "Behind a lock", 20)
+    check(zb()["names"]["count"] == 1 and zb()["online_s"] < 60, "with where they are from", zb())
 
     # Zigbee off and on: a repeater still.
     check(b.restarted(lambda: b.api("PUT", "zigbee", {"on": False})) == {"restart": True} and zb()["state"] == "disabled", "switched off")
@@ -1889,6 +2003,7 @@ def repeater(b):
     soon("in it after the radio's update", lambda: b.console().count("On the network") > ups and state("online")(), 30)
     b.ask("kick")
     soon("thrown out", lambda: (zb()["state"], zb()["error"]) == ("no_network", "removed"))
+    refused(b, "POST", "zigbee/near/names", {}, "offline")
     time.sleep(3)
     check(net()["joins"] == 1 and zb()["state"] == "no_network", "and it stays out")
 
@@ -1897,7 +2012,7 @@ def repeater(b):
     b.online()
     soon("on a network", lambda: "pan" in zb())
     y, n = zb(), net()
-    check(strip(b.devices()) == before and y["repeater"] is False, "everything is back")
+    check(strip(b.devices()) == before and y["repeater"] is False and "names" not in y, "everything is back")
     check((y["pan"], y["channel"]) == (z["pan"], z["channel"]) and n["type"] == 1, "in its own network", y, n)
     again = b.api("GET", "zigbee/network")
     other = [k for k in ("pan", "ext_pan", "channel", "key", "tc_key", "key_seq") if again.get(k) != keys[k]]

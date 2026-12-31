@@ -50,6 +50,9 @@ typedef enum {
 } nb_bridge_asked_t;
 // As a repeater, whom it hears directly. False: it is on no network.
 bool nb_bridge_near(nb_sink_t out, void *ctx);
+// Asks the coordinator what they are called: {"host","password"}, or without
+// them the one that knows this repeater. How it goes is in nb_bridge_zigbee_json().
+const char *nb_bridge_near_names(const cJSON *body);
 void nb_bridge_devices(uint32_t since, nb_bridge_asked_t how, nb_sink_t out, void *ctx);
 // How far the list of devices has got, for those who wait: its revisions of
 // now, below which everything is sent (`full`), of the last thing worth waking

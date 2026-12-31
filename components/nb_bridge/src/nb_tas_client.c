@@ -63,7 +63,7 @@ static void sign_in(esp_http_client_handle_t c, const tas_from_t *f)
 
 char *tas_get(const tas_from_t *f, const char *path, const char **why)
 {
-    const esp_http_client_config_t cfg = {.host = "tasmota", .path = "/", .timeout_ms = 6000, .buffer_size = 1024,
+    const esp_http_client_config_t cfg = {.host = "tasmota", .path = "/", .timeout_ms = f->ms ? f->ms : 6000, .buffer_size = 1024,
                                           .buffer_size_tx = 640};
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     char *b = NULL, url[420];
@@ -86,11 +86,11 @@ char *tas_get(const tas_from_t *f, const char *path, const char **why)
     if (there && esp_http_client_fetch_headers(c) >= 0) {
         const int status = esp_http_client_get_status_code(c);
         int n = 0, r = 0;
-        b = malloc(MAX_ANSWER);
+        b = status == 200 ? malloc(MAX_ANSWER) : NULL;
         while (b && n < MAX_ANSWER - 1 && (r = esp_http_client_read(c, b + n, MAX_ANSWER - 1 - n)) > 0) {
             n += r;
         }
-        *why = !b ? "memory" : status == 401 ? "password" : status != 200 ? "not_tasmota" : NULL;
+        *why = status == 401 ? "password" : status != 200 ? "not_tasmota" : !b ? "memory" : NULL;
         if (b) {
             b[n] = 0;
         }

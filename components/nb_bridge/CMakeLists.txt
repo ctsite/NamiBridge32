@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 idf_component_register(
-    SRCS "src/nb_bridge.c" "src/carry.c" "src/mi_cloud.c" "src/nb_carry.c" "src/nb_circuits.c" "src/nb_groups.c" "src/nb_ha.c" "src/nb_keys.c" "src/nb_kinds.c" "src/nb_lamps.c" "src/nb_mi_cloud.c" "src/nb_move.c" "src/nb_names.c" "src/nb_out.c" "src/nb_radio_uart.c"
+    SRCS "src/nb_bridge.c" "src/carry.c" "src/mi_cloud.c" "src/nb_carry.c" "src/nb_circuits.c" "src/nb_groups.c" "src/nb_ha.c" "src/nb_keys.c" "src/nb_kinds.c" "src/nb_lamps.c" "src/nb_mi_cloud.c" "src/nb_move.c" "src/nb_names.c" "src/nb_near.c" "src/near_names.c" "src/nb_out.c" "src/nb_radio_uart.c"
          "src/nb_radio_update.c" "src/nb_relay.c" "src/relay.c" "src/nb_restarts.c" "src/nb_sensors.c" "src/nb_tas_client.c" "src/nb_topics.c" "src/nb_yeelight.c" "src/yeelight.c"
     INCLUDE_DIRS "include"
     REQUIRES nb_zigbee nb_rules

@@ -106,6 +106,7 @@ void groups_found(zb_dev_t *d, uint8_t ep, const uint16_t *ids, int n); // it sa
 typedef struct {
     char host[72], password[68];
     bool file; // its answers were uploaded instead (nb_move.c)
+    int ms;    // how long to wait for it, 0: as long as Tasmota may take
 } tas_from_t;
 const char *tas_from(const cJSON *body, tas_from_t **out); // {"host","password"}; to be freed
 // NULL and why ("no_answer": nobody there, "no_reply", "password", "not_tasmota", "memory"), or a text
@@ -134,6 +135,18 @@ void names_load(void);
 void names_device_ready(zb_dev_t *d);
 bool names_due(void);
 void names_save(void); // without the lock
+
+// As a repeater, what the devices of that network are called (nb_near.c).
+void near_start(bool repeater);         // before the radio
+void near_network(const uint8_t ext[8]); // it is in this one; NULL: in none
+void near_json(cJSON *o);               // these three with the lock held
+bool near_name(uint16_t node, char *out, size_t size); // false: not in the list; "": without a name
+bool near_due(void);
+void near_save(void);                   // and this without
+// Whom it hears, and who it is; false: on no network. With the lock held.
+int bridge_neighbors(uint16_t *node, int max);
+bool bridge_self(uint8_t ieee[8], uint16_t *node);
+uint32_t carrier_bridge(void);          // the coordinator's address, 0: not linked over Wi-Fi
 
 // ZigRouters that reach a device when Zigbee doesn't (nb_relay.c). The first
 // ones with the lock held.

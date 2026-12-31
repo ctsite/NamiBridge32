@@ -253,8 +253,60 @@ const strengthens = async (p, m, lang) => {
   ok(pct.length === 6 && pct.every((x, i) => !i || x >= pct[i - 1]) && await p.run(`!document.querySelector('.card .r:last-child .sg')`), 'in that order', pct);
   ok(await p.run(`document.querySelectorAll('.card .r .bdg').length===1&&document.querySelector('.bdg').closest('.r').innerText.includes(${JSON.stringify(name)})`), 'and which one it goes through');
   await pic('near');
+
+  // What they are called: read by itself from a coordinator that is found, and
+  // a tap away otherwise. The mock is that bridge as well.
+  const at = m.base.replace('http://', ''), rows = `[...document.querySelectorAll('.card .r .t1')].map(e=>e.innerText)`;
+  const named = async (names, more) => { await m.poke({rp: {state: 'online', lqi: 214, via: '0x0000', direct: true, children: 2, ...more, names: {at, ...names}}}); await p.run(`document.dispatchEvent(new Event('visibilitychange'))`); };
+  const press = a => p.run(`document.querySelector('[data-a=${a}]').click()`), type = (id, v) => p.run(`(()=>{const e=document.getElementById('${id}');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+  await named({});
+  await p.until(`${rows}.includes('Hall ceiling light')&&${rows}.includes('客廳插座')`, 'their names, without a tap', 20000);
+  ok(await p.run(`${rows}.includes('0xC3D8')&&${rows}.includes(${JSON.stringify(name)})`), 'an address where there is no name', await p.run(rows));
+  await has(zh ? '54 個裝置有名稱，剛剛讀取' : '54 devices have names, read just now', 'how many, and how old');
+  ok(await p.run(`document.querySelector('a.r[target=_blank]').href===${JSON.stringify(m.base + '/')}`), 'and whose they are');
+  await pic('near-names');
+  await press('rnGo');
+  await has(zh ? '正在讀取名稱' : 'Reading the names', 'once more, by hand');
+  ok(await p.run(`${rows}.includes('Hall ceiling light')`), 'while those of before stay');
+  await p.until(`!!document.querySelector('[data-a=rnGo]')`, 'through', 20000);
+  // Not found: by hand, with the address.
+  await named({how: 'hidden'});
+  await has(zh ? '沒有自動找到協調器' : 'The coordinator wasn’t found', 'it isn’t found');
+  ok(await p.run(`${rows}.includes('0x4F2A')`), 'and there are addresses');
+  await pic('near-hidden');
+  await press('rnAsk');
+  await p.until(`document.activeElement.id==='rn-host'`, 'where it is');
+  for (const [host, x] of [['', zh ? '無法使用這個位址' : 'This address can’t be used'], ['0.0.0.1', zh ? '另一個 Zigbee 網路' : 'another Zigbee network'], ['0.0.0.0', zh ? '沒有回應' : 'Nothing answers']]) {
+    await type('rn-host', host);
+    await p.run(`document.querySelector('.sheet form button[type=submit]').click()`);
+    await p.until(`!!document.querySelector('.sheet .fe')&&document.querySelector('.sheet .fe').innerText.includes(${JSON.stringify(x)})`, 'what is wrong with ' + host, 20000);
+  }
+  await pic('near-wrong');
+  await type('rn-host', 'http://' + at + '/');
+  await p.run(`document.querySelector('.sheet form button[type=submit]').click()`);
+  await p.until(`!document.querySelector('.sheet')&&${rows}.includes('Hall ceiling light')`, 'and there it is', 20000);
+  // Locked: a password, once, and nothing is read by itself.
+  await named({how: 'locked'});
+  await has(zh ? '協調器設有網頁密碼' : 'The coordinator has a web password', 'it is locked');
+  await press('rnAsk');
+  await p.until(`document.activeElement.id==='rn-pw'&&document.getElementById('rn-host').value===${JSON.stringify(at)}`, 'only the password is missing');
+  for (const pw of ['wrong', 'secret']) {
+    await type('rn-pw', pw);
+    await p.run(`document.querySelector('.sheet form button[type=submit]').click()`);
+    await p.until(pw === 'wrong' ? `!!document.querySelector('.sheet .fe')` : `!document.querySelector('.sheet')`, pw, 20000);
+  }
+  ok(await p.run(`${rows}.includes('Hall ceiling light')&&!!document.querySelector('[data-a=rnAsk]')&&!document.querySelector('[data-a=rnGo]')`), 'read');
+  await press('rnAsk');
+  await p.until(`document.activeElement.id==='rn-pw'&&!document.activeElement.value`, 'and it would be asked for again');
+  await p.run(`document.querySelector('.sheet [data-a=close]').click()`);
   await act('back');
   await p.until(`location.hash==='#repeater'`, 'back to the tab');
+  // Another device in between has its name there, and a way that is still being looked for isn’t called too weak.
+  await named({}, {lqi: 61, direct: false, via: '0x1E64', online_s: 40});
+  await p.until(`document.querySelector('.card .hn')?.innerText==='Landing repeater'&&document.querySelector('h1').innerText===${JSON.stringify(zh ? '已加入網路' : 'Joined the Network')}`, 'who comes next, and nothing is wrong yet', 20000);
+  await rp({state: 'online', lqi: 61, direct: false, via: '0x1E64', online_s: 200}, zh ? '訊號太弱' : 'The Signal Is Too Weak', 'later it is');
+  await named({}, {});
+  await p.until(`!!document.querySelector('.way.good')`, 'as before', 20000);
 
   // The numbers behind it, and four questions to the next device.
   await tap('#rpinfo');
@@ -272,7 +324,7 @@ const strengthens = async (p, m, lang) => {
   await p.run(`document.execCommand=()=>{window.got=document.activeElement.value;return true}`);
   await act('rpCopy');
   const facts = await p.run('window.got');
-  ok(/"lqi"/.test(facts) && !/FADEC|0x5A|127\.0/.test(facts), 'a report without whose network it is', facts);
+  ok(/"lqi"/.test(facts) && !/FADEC|0x5A|127\.0|Hall|Landing|names/.test(facts), 'a report without whose network it is', facts);
   await m.poke({rp: {state: 'online', mute: false}});
 
   // The other tabs: what works, and what rests in one row.
@@ -3210,7 +3262,7 @@ const FLOWS = {
   // Its screens in every state, on the narrowest phone.
   async repeaterNarrow(p, m) {
     const rp = d => m.poke({rp: d}), HERE = ['repeater', 'rpnear', 'rpinfo', 'rprest', 'devices', 'triggers', 'trigger/new', 'add', 'bridge', 'zigbee'];
-    const STATES = [[{state: 'online', lqi: 214}, HERE], [{state: 'online', lqi: 0, via: null, direct: false, children: 0}, ['repeater', 'rpinfo']], [{state: 'online', lqi: 40, direct: false, via: '0x1E64'}, ['repeater', 'rpinfo']],
+    const STATES = [[{state: 'online', lqi: 214}, HERE], ...['', 'hidden', 'locked'].map(how => [{state: 'online', lqi: 215, names: {how}}, ['rpnear', 'rpnear']]), [{state: 'online', lqi: 0, via: null, direct: false, children: 0}, ['repeater', 'rpinfo']], [{state: 'online', lqi: 40, direct: false, via: '0x1E64'}, ['repeater', 'rpinfo']],
       ...['none', 'closed', 'failed', 'removed', ''].map(error => [{state: 'no_network', error}, ['repeater']]), [{state: 'choosing'}, ['repeater']], [{state: 'joining'}, ['repeater']], [{state: 'searching'}, ['repeater']],
       [{state: 'no_answer'}, ['repeater', 'rpinfo']], [{state: 'old_firmware'}, ['repeater', 'add']]];
     await p.open(m.base);

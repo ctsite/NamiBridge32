@@ -35,11 +35,13 @@ AFTER.repeater = function () {
 };
 LEAVE.repeater = function () { S.rpWas = ''; };
 
-// Which bridge the coordinator is, as far as the Wi-Fi path tells: it is asked
-// for its name once, and anything else than an answer changes nothing.
+// Which bridge the coordinator is, as far as the Wi-Fi path or the names
+// of its devices tell: it is asked for its name once, and anything else than an
+// answer changes nothing.
 var RPC = {ip: '', name: ''};
+function rnHas(z) { return !!z && !!z.names && z.names.count != null; }
 function rpHost(z) {
-  var ip = z.carrier && z.carrier.bridge || '';
+  var ip = z.carrier && z.carrier.bridge || rnHas(z) && z.names.host || '';
   if (ip === RPC.ip) return;
   RPC = {ip: ip, name: ''};
   if (ip) reach('http://' + ip).then(function (d) {
@@ -55,10 +57,21 @@ function rpNextRow(z) {
 
 // ---- The tab -------------------------------------------------------------------------
 
-function rpLoad() { return loadZb().then(function () { if (S.zb) rpHost(S.zb); }); }
+function rpLoad() {
+  return loadZb().then(function () {
+    var z = S.zb;
+    if (!z) return;
+    rpHost(z);
+    // Names that are missing or old are read by themselves while somebody looks.
+    if (z.names && z.names.due && !S.busy.rn && !document.hidden && Date.now() >= RN.next) rnRead({}).then(function (r) { if (!r.ok) RN.next = Date.now() + 60000; });
+  });
+}
 ENTER.repeater = function () { rpLoad().then(R); };
 // Every second only while something goes on: the radio looks every 15.
 POLL.repeater = [function () { return S.zb && {online: 1, no_network: 1, disabled: 1}[S.zb.state] ? 5000 : 1000; }, rpLoad];
+// For the first minutes the radio often goes by the first device it heard,
+// however faint, until it knows a better way: nobody has to move anything yet.
+function rpFresh(z) { return !z.direct && z.online_s < 180 && rpLink(z) === 'weak'; }
 V.repeater = function () {
   var z = S.zb, h = '', q;
   if (!z) return '<h1 class="big">' + T('tab.repeater') + '</h1>' + card(skel(t('loading'), 3), 'm16');
@@ -66,7 +79,7 @@ V.repeater = function () {
   if (z.state === 'old_firmware') return '<h1 class="big">' + T('tab.repeater') + '</h1>' + radioFirst() + rpExits(z);
   if (z.state === 'online') {
     q = rpLink(z);
-    h = rpWay(z) + head(t(q === 'weak' ? 'rp.t.weak' : 'rp.t.on'), te('rp.s.', q));
+    h = rpWay(z) + (rpFresh(z) ? head(t('rp.t.on'), t('rp.s.fresh')) : head(t(q === 'weak' ? 'rp.t.weak' : 'rp.t.on'), te('rp.s.', q)));
     h += card(rpNextRow(z) + navRow(t('rp.near'), z.near, '#rpnear') + row(t('rp.kids'), z.children || t('rp.noKids')), 'm16') + '<p class="note">' + T('rp.onNote') + '</p>';
     if (can('relay')) h += rlCarry(z.carrier);
     return h + card(navRow(t('rp.info'), ' ', '#rpinfo'), 'm24') + rpExits(z);
@@ -88,11 +101,12 @@ function rpExits(z) {
 }
 
 function rpSend(body) {
+  var sh = S.sheet;
   S.busy.rp = true;
   return api('POST', '/api/zigbee/repeater', body).then(function (r) {
     if (!r.ok) fail(r);
     return new Promise(function (go) { setTimeout(go, 300); }); // the radio's turn
-  }).then(loadZb).then(function () { S.busy.rp = false; S.sheet = null; R(); });
+  }).then(loadZb).then(function () { S.busy.rp = false; if (S.sheet === sh) S.sheet = null; R(); }); // not one that was opened meanwhile
 }
 // Searches, or joins the one that was picked.
 A.rpDo = function (pan) { rpSend(pan ? {'do': 'join', pan: pan} : {'do': 'search'}); };
@@ -122,10 +136,64 @@ V.rpnear = function () {
   var l = S.rpn.devices.slice().sort(function (a, b) { return (a.lqi || 999) - (b.lqi || 999); });
   if (!l.length) return h + '<p class="wait">' + T('rp.nobody') + '</p>';
   return h + card(l.map(function (n) {
-    var co = n.type === 'coordinator', nm = co ? RPC.name || t('rp.co') : n.node, is = t(co ? 'rp.co' : n.type === 'end' ? 'rp.end' : 'rp.router');
+    var co = n.type === 'coordinator', nm = co ? RPC.name || t('rp.co') : n.name || n.node, is = t(co ? 'rp.co' : n.type === 'end' ? 'rp.end' : 'rp.router');
     return '<div class="r"><span class="tile dv">' + ic(co ? 'bridge' : n.type === 'end' ? 'd.other' : 'd.relay', 24) + '</span><span class="tx"><span class="t1 el2"' + langAttr(nm) + '>' + esc(nm) + '</span><span class="t2">' +
-      esc(nm === is ? n.node : is) + (n.node === z.via ? ' <span class="bdg">' + T('rp.next') + '</span>' : '') + '</span></span>' + (n.lqi ? rpSignal(n.lqi) : '') + '</div>';
-  }).join(''), 'm16') + '<p class="note">' + T('rp.nearNote') + '</p>';
+      esc(nm === is ? '' : (n.name ? n.node + t('sep') : '') + is) + (n.node === z.via ? ' <span class="bdg">' + T('rp.next') + '</span>' : '') + '</span></span>' + (n.lqi ? rpSignal(n.lqi) : '') + '</div>';
+  }).join(''), 'm16') + rnCard(z);
+};
+
+// ---- What they are called ----------------------------------------------------------------
+
+// The names are at the coordinator. The bridge finds it by itself when it is a
+// NamiBridge32, and is told where it is otherwise. A password is used once.
+var RN = {next: 0};
+function rnCard(z) {
+  var n = z.names, has = rnHas(z), h = '', note, co = has && (RPC.ip === n.host && RPC.name || n.host);
+  if (!n) return '<p class="note">' + T('rp.nearNote') + '</p>';
+  if (has) h = '<a class="r" href="http://' + esc(n.host) + '/" target="_blank" rel="noopener noreferrer"><span class="tile dv">' + ic('bridge', 24) + '</span><span class="tx"><span class="t1 el2"' + langAttr(co) + '>' + esc(co) +
+    '</span><span class="t2">' + esc(tn('rp.n.got', n.named) + (n.age == null ? '' : n.age < 90 ? t('rp.n.now') : t('rp.n.when', {t: agoOf(n.age)}))) + '</span></span>' + CHEV + '</a>';
+  if (n.running || S.busy.rn) h += '<div class="r" role="status">' + spin(20) + '<span class="tx">' + T('rp.n.run') + '</span></div>';
+  else {
+    if (n.locked) h += link(t('rp.n.pw'), 'rnAsk');
+    else h += link(t(has ? 'rp.n.again' : 'rp.n.find'), 'rnGo') + (n.error ? link(t('rp.n.at'), 'rnAsk') : '');
+    note = n.error ? te('rp.n.e.', n.error) + (has ? ' ' + t('rp.n.kept') : '') : t(has ? 'rp.n.note' : 'rp.nearNote');
+  }
+  return hd(t('rp.n.hd')) + card(h, 't0') + (note ? '<p class="note">' + esc(note) + '</p>' : '');
+}
+// Asks, and waits until that is through. What came of it is in S.zb then.
+function rnRead(body) {
+  var left = 120;
+  function more() {
+    return new Promise(function (go) { setTimeout(go, 700); }).then(loadZb).then(function () { return S.zb && S.zb.names && S.zb.names.running && --left ? more() : null; });
+  }
+  S.busy.rn = true;
+  return api('POST', '/api/zigbee/near/names', body).then(function (r) {
+    if (r.ok) return more().then(function () { if (S.zb) rpHost(S.zb); return S.scr === 'rpnear' ? loadNear() : null; }).then(function () { return r; });
+    return r;
+  }).then(function (r) { S.busy.rn = false; R(); return r; });
+}
+A.rnGo = function () { rnRead({}).then(function (r) { if (!r.ok) fail(r); }); };
+A.rnAsk = function () {
+  var n = S.zb.names;
+  if (n.host) S.v['rn-host'] = n.host;
+  S.v['rn-pw'] = '';
+  S.sheet = {k: 'rpNames', lead: n.locked ? 'rp.n.pwLead' : 'rp.n.lead'};
+  S.focusId = n.locked ? 'rn-pw' : 'rn-host';
+};
+SHEETS.rpNames = function (sh) {
+  var run = S.busy.rn;
+  return sheetHead(t('rp.n.title'), t(sh.lead)) + '<form data-f="rnSend" class="col"><label class="lbl" for="rn-host">' + T('rp.n.host') + '</label>' + inp('rn-host', {cls: 'in', max: 71, bad: sh.err && sh.err !== 'password'}) +
+    '<label class="lbl" for="rn-pw">' + T('nt.pw') + '</label>' + inp('rn-pw', {cls: 'in', max: 64, pw: 1, bad: sh.err === 'password'}) + errLine(sh.err && !run ? sh.err === 'password' ? t('nt.e.password') : te(('rp.n.e.' + sh.err) in BASE ? 'rp.n.e.' : 'e.', sh.err) : '') +
+    sheetBtns(t(run ? 'rp.n.run' : 'nt.go'), null, {type: 'submit', off: run}) + '</form>';
+};
+A.rnSend = function () {
+  var sh = S.sheet;
+  rnRead({host: hostOf('rn-host'), password: S.v['rn-pw'] || ''}).then(function (r) {
+    sh.err = r.ok ? S.zb && S.zb.names && S.zb.names.error : r.error || 'no_answer';
+    if (!sh.err) S.v['rn-pw'] = '';
+    if (!sh.err && S.sheet === sh) S.sheet = null;
+    R();
+  });
 };
 
 // ---- The connection in detail -----------------------------------------------------------
@@ -153,7 +221,7 @@ A.rpTest = function () {
   }).then(loadZb).then(function () { S.busy.rpt = false; R(); });
 };
 // For a report of a fault: without what says whose network it is.
-function rpFacts() { return JSON.parse(JSON.stringify(S.zb || {}, function (k, v) { return /^(pan|ieee|networks|bridge|after)$/.test(k) ? undefined : v; })); }
+function rpFacts() { return JSON.parse(JSON.stringify(S.zb || {}, function (k, v) { return /^(pan|ieee|networks|bridge|after|names|via_name)$/.test(k) ? undefined : v; })); }
 A.rpCopy = function () { copyText(JSON.stringify(rpFacts(), null, 2), 'rpinfo'); };
 
 // ---- On the other tabs -----------------------------------------------------------------

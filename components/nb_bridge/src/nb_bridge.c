@@ -69,6 +69,7 @@ static struct {
     zb_router_status_t rp;      // as the page sees it
     zb_neighbor_t *rp_near;     // and whom it hears
     int rp_n_near;
+    uint32_t rp_on_ms;          // since when it is on it, 0: it isn't
     uint8_t rp_ieee[8];
     uint16_t rp_node;
     char rp_do;                 // what the page wants of it: 's'earch, 'j'oin, 'l'eave, 't'est
@@ -533,6 +534,9 @@ static void save_devices(void)
         names_save();
         relays_save();
         carrier_save();
+#ifdef USE_ZIGBEE_REPEATER
+        near_save();
+#endif
     }
     // The sensors first: once they have a file, those in the other don't count.
     bool ok = save_list(SENSORS_FILE, sensors_at);
@@ -626,6 +630,9 @@ static void write_files(void)
         xSemaphoreTake(s.save_lock, portMAX_DELAY);
         if (!s.erased) {
             carrier_save();
+#ifdef USE_ZIGBEE_REPEATER
+            near_save();
+#endif
         }
         xSemaphoreGive(s.save_lock);
     }
@@ -1164,6 +1171,24 @@ static const char *state_name(void)
     return !s.off || st != ZB_RADIO_OFF ? zb_radio_state_name(st) : s.repeater ? s.rp.state : "disabled";
 }
 
+#ifdef USE_ZIGBEE_REPEATER
+int bridge_neighbors(uint16_t *node, int max)
+{
+    int n = 0;
+    for (; n < s.rp_n_near && n < max; n++) {
+        node[n] = s.rp_near[n].node;
+    }
+    return n;
+}
+
+bool bridge_self(uint8_t ieee[8], uint16_t *node)
+{
+    memcpy(ieee, s.rp_ieee, 8);
+    *node = s.rp_node;
+    return s.repeater && !strcmp(state_name(), "online");
+}
+#endif
+
 // Between the page and the driver, which only this task may call.
 static void repeater_tick(void)
 {
@@ -1186,6 +1211,11 @@ static void repeater_tick(void)
     const zb_neighbor_t *near;
     const int n = st->looked != s.rp.looked ? zb_router_near(&near, false) : -1; // that task's own until here
     lock();
+    if (strcmp(st->state, "online")) {
+        s.rp_on_ms = 0;
+    } else if (!s.rp_on_ms) {
+        s.rp_on_ms = now_ms() | 1;
+    }
     s.rp = *st;
     s.rp.test.running |= s.rp_do == 't'; // asked for meanwhile
     if (n >= 0) {
@@ -1282,6 +1312,7 @@ static void bridge_task(void *arg)
         radio = &zb_radio_router;
     }
     carrier_start(s.repeater);
+    near_start(s.repeater);
 #endif
     zb_net_start(s.off && !s.repeater ? &RADIO_OFF : radio, radio_port(), &HOST);
     s.values_ms = now_ms() + VALUES_EVERY_MS;
@@ -1336,6 +1367,9 @@ static void bridge_task(void *arg)
             s.names = names_due();
             s.relays = relays_due();
             s.carrier = carrier_due();
+#ifdef USE_ZIGBEE_REPEATER
+            s.carrier |= near_due();
+#endif
 #ifdef USE_TUYA_SETTINGS
             s.kinds = zb_net_settings_learned();
 #endif
@@ -1493,6 +1527,16 @@ static void repeater_json(cJSON *o)
         s.rp.rssi ? cJSON_AddNumberToObject(o, "rssi", s.rp.rssi) : cJSON_AddNullToObject(o, "rssi");
         s.rp.silent_s == UINT32_MAX ? cJSON_AddNullToObject(o, "silent_s") : cJSON_AddNumberToObject(o, "silent_s", s.rp.silent_s);
         cJSON_AddNumberToObject(o, "power", s.rp.power);
+#ifdef USE_ZIGBEE_REPEATER
+        char name[ZB_NAME_MAX + 1];
+        if (s.rp.hop != 0xFFFF && near_name(s.rp.hop, name, sizeof(name)) && name[0]) {
+            cJSON_AddStringToObject(o, "via_name", name);
+        }
+        if (s.rp_on_ms) {
+            cJSON_AddNumberToObject(o, "online_s", (now_ms() - s.rp_on_ms) / 1000);
+        }
+        near_json(o);
+#endif
         const zb_router_test_t *q = &s.rp.test;
         if (q->running || q->sent) {
             cJSON *a = cJSON_AddObjectToObject(o, "test");
@@ -1662,6 +1706,15 @@ const char *nb_bridge_repeater(const cJSON *body)
     return why;
 }
 
+static bool send_json(nb_sink_t out, void *ctx, const char *before, cJSON *o)
+{
+    char *text = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    bool ok = text && (!*before || out(ctx, before, strlen(before))) && out(ctx, text, strlen(text));
+    cJSON_free(text);
+    return ok;
+}
+
 #ifdef USE_ZIGBEE_REPEATER
 // Whom it hears in that network. False: it is on none.
 bool nb_bridge_near(nb_sink_t out, void *ctx)
@@ -1680,11 +1733,17 @@ bool nb_bridge_near(nb_sink_t out, void *ctx)
     }
     bool ok = out(ctx, "{\"devices\":[", 12);
     for (int i = 0; ok && near && i < n; i++) {
-        char t[112], ieee[20];
+        char t[112], ieee[20], name[ZB_NAME_MAX + 1];
         zb_ieee_text(ieee, near[i].ieee);
-        const int k = snprintf(t, sizeof(t), "%s{\"node\":\"0x%04X\",\"type\":\"%s\",\"lqi\":%u,\"ieee\":\"%s\"}", i ? "," : "",
-                               near[i].node, TYPE[near[i].type < 3 ? near[i].type : 1], near[i].lqi, ieee);
+        const int type = !near[i].node ? 0 : near[i].type < 3 ? near[i].type : 1; // an EFR32 takes the coordinator for a router
+        const int k = snprintf(t, sizeof(t), "%s{\"node\":\"0x%04X\",\"type\":\"%s\",\"lqi\":%u,\"ieee\":\"%s\"", i ? "," : "",
+                               near[i].node, TYPE[type], near[i].lqi, ieee);
         ok = out(ctx, t, (size_t)k);
+        lock();
+        const bool named = near_name(near[i].node, name, sizeof(name)) && name[0];
+        unlock();
+        cJSON *j = named ? cJSON_CreateString(name) : NULL;
+        ok = ok && (!j || send_json(out, ctx, ",\"name\":", j)) && out(ctx, "}", 1);
     }
     if (ok) {
         out(ctx, "]}", 2);
@@ -1693,15 +1752,6 @@ bool nb_bridge_near(nb_sink_t out, void *ctx)
     return true;
 }
 #endif
-
-static bool send_json(nb_sink_t out, void *ctx, const char *before, cJSON *o)
-{
-    char *text = cJSON_PrintUnformatted(o);
-    cJSON_Delete(o);
-    bool ok = text && (!*before || out(ctx, before, strlen(before))) && out(ctx, text, strlen(text));
-    cJSON_free(text);
-    return ok;
-}
 
 typedef struct {
     nb_sink_t out;

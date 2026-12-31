@@ -34,6 +34,7 @@
 # what is written, signed and read; test_relays the asking, over a network that
 # loses things; test_ways that and the queue together, and test_cases the same
 # where it once went wrong.
+# test_near_names covers what another network's devices are called, as a repeater reads it.
 # test_time covers time zones, when their offset changes, and the sun there.
 # test_ble_adv covers what Bluetooth sensors say, and arbitrary bytes;
 # test_lamp what goes to and from the LampSmart Pro lamps, test_yeelight to and
@@ -57,7 +58,7 @@ WEB_DIR := $(ROOT)/components/nb_web/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_carry test_relays_carry test_ways_carry test_cases_carry
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -135,6 +136,10 @@ BR_DIR := $(ROOT)/components/nb_bridge/src
 $(BUILD)/test_news: test_news.c check.h esp_err.h $(WEB_DIR)/nb_web_news.c $(WEB_DIR)/nb_web_news.h $(ROOT)/components/nb_bridge/include/nb_bridge.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(CJSON) -o $@ test_news.c $(WEB_DIR)/nb_web_news.c -lm
+
+$(BUILD)/test_near_names: test_near_names.c check.h nb_features.h $(BR_DIR)/near_names.c $(BR_DIR)/near_names.h $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_near_names.c $(TOPICS) $(BUILD)/cJSON.o -lm
 
 $(BUILD)/test_relay: test_relay.c hmac_sha256_host.c odd.h check.h nb_features.h $(BR_DIR)/relay.c $(BR_DIR)/relay.h $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h)
 	@mkdir -p $(dir $@)

@@ -142,6 +142,14 @@ static esp_err_t near(web_ctx_t *ctx)
     chunked(ctx->req); // nothing is on its way before the first part
     return nb_bridge_near(sink, ctx->req) ? chunked_end(ctx->req) : web_error(ctx->req, 409, "offline");
 }
+
+static esp_err_t near_names(web_ctx_t *ctx)
+{
+    cJSON *b = body_json(ctx, 512);
+    const char *why = b ? nb_bridge_near_names(b) : "bad_request";
+    cJSON_Delete(b);
+    return answer(ctx, why);
+}
 #endif
 
 static esp_err_t permit(web_ctx_t *ctx)
@@ -570,7 +578,7 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
         {"relays", GET},
 #endif
 #ifdef USE_ZIGBEE_REPEATER
-        {"zigbee/near", GET},
+        {"zigbee/near", GET}, {"zigbee/near/names", POST},
 #endif
     };
     const char *p = ctx->path;
@@ -615,6 +623,8 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
 #ifdef USE_ZIGBEE_REPEATER
     } else if (!strcmp(p, "zigbee/near")) {
         *result = near(ctx);
+    } else if (!strcmp(p, "zigbee/near/names")) {
+        *result = near_names(ctx);
 #endif
     } else {
         switch (at) {
