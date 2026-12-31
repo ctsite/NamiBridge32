@@ -3575,7 +3575,11 @@ def relay(b):
     key = b.ask(f"handed {ZR}").split()[1]
     check(len(key) == 32 and b.ask(f"handed {ZR}").startswith("1 "), "with a key, given once", b.ask(f"handed {ZR}"))
     is_ = b.api("GET", "relays")
-    check(is_ == [{"ieee": ieee(NODE), "state": "ready", "host": "ZigRouter-test", "ip": HOST, "rssi": -61}], "and it is known where", is_)
+    where = {"ieee": ieee(NODE), "state": "ready", "host": "ZigRouter-test", "ip": HOST, "rssi": -61}
+    check(len(is_) == 1 and {k: is_[0].get(k) for k in where} == where, "and it is known where", is_)
+    n = is_[0]
+    check(n.get("hellos", 0) >= 1 and n.get("welcomes", 0) >= 1 and n.get("unsent") == 0 and 0 <= n.get("welcome_ago", -1) <= n.get("hello_ago", -1) + 1 and "used" not in n,
+          "with what it took to begin the link", n)
     soon("the lamp reports there as well", lambda: b.ask("tied 1A04") == "3", 15)
     test = lambda: b.api("GET", f"devices/{LAMP}/relay")
     b.api("POST", f"devices/{LAMP}/relay", {})
