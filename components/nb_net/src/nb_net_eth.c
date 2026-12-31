@@ -3,7 +3,8 @@
 // Ethernet, on boards that have it. It runs beside Wi-Fi and is the
 // preferred route while it has an address: its route priority is above the
 // station's, so lwIP moves the default route (and the DNS servers that
-// belong to it) when the cable is plugged in or pulled out.
+// belong to it) when the cable is plugged in or pulled out. That is for what
+// is beyond the home's network; __wrap_ip4_route_src_hook() is for what is in it.
 
 #include <string.h>
 
@@ -18,7 +19,10 @@
 
 #include "driver/gpio.h"
 #include "esp_eth.h"
+#include "esp_netif_net_stack.h"
 #include "freertos/task.h"
+#include "lwip/ip4.h"
+#include "lwip/netif.h"
 #if CONFIG_NB_BOARD_EMULATOR
 #include "esp_eth_mac_openeth.h"
 #elif NB_ETH_W5500
@@ -33,6 +37,23 @@ static const char *TAG = "eth";
 
 // The station's is 100 (ESP_NETIF_INHERENT_DEFAULT_WIFI_STA).
 #define ETH_ROUTE_PRIO 150
+
+// Cable and Wi-Fi are in the same network at home, and lwIP takes the first
+// interface it finds for an address in there, which is the one that was added
+// last: Wi-Fi. So the cable is named here for everything that doesn't say
+// itself where it goes out, as the answers to a page do. In lwIP's task or with
+// its lock held, for each packet and each new connection.
+struct netif *__real_ip4_route_src_hook(const ip4_addr_t *src, const ip4_addr_t *dest);
+struct netif *__wrap_ip4_route_src_hook(const ip4_addr_t *src, const ip4_addr_t *dest)
+{
+    struct netif *n = __real_ip4_route_src_hook(src, dest);
+    if (n || !src || !ip4_addr_isany(src) || !g_net.eth_ip) {
+        return n;
+    }
+    struct netif *eth = esp_netif_get_netif_impl(g_net.eth);
+    return eth && netif_is_up(eth) && netif_is_link_up(eth) && !ip4_addr_isany_val(*netif_ip4_addr(eth)) &&
+           ip4_addr_net_eq(dest, netif_ip4_addr(eth), netif_ip4_netmask(eth)) ? eth : NULL;
+}
 
 static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {

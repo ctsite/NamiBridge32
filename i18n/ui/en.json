@@ -915,7 +915,7 @@
   "net.noIp": "Waiting for an address",
   "net.unplugged": "No cable",
   "net.now": "In use",
-  "net.prefer": "With a cable connected, the bridge uses Ethernet, and Wi-Fi only when the cable is out.",
+  "net.prefer": "With a cable connected, the bridge uses Ethernet. Wi-Fi stays connected as a reserve and takes over when the cable is out.",
   "ig.addr": "Address",
   "bi.board": "Board",
   "zb.title": "Zigbee network",

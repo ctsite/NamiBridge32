@@ -896,7 +896,7 @@
   "net.noIp": "等待取得 IP",
   "net.unplugged": "未接網路線",
   "net.now": "目前使用",
-  "net.prefer": "接上網路線時一律走有線網路，拔掉後才改用 Wi-Fi。",
+  "net.prefer": "接上網路線後走有線網路。Wi-Fi 保持連線備用，拔掉網路線就由它接手。",
   "ig.addr": "位址",
   "bi.board": "機型",
   "zb.title": "Zigbee 網路",

@@ -152,7 +152,7 @@ V.net = function () {
     btn(t(S.busy.hn ? 'saving' : 'save'), 'hnSave', {cls: 'sm', off: !hostOk(v) || v === curHost() || S.busy.hn}) + '</div>';
   h += hd(t('ig.net')) + card((w.ethernet ? row(t('ethernet'), w.ethernet.ip || t(w.ethernet.link ? 'net.noIp' : 'net.unplugged')) : '') +
     row(t('sumWifi'), w.ssid ? w.ssid + (w.rssi != null ? t('sep') + t('lvl.' + lvlOf(w.rssi)) : '') : t('nw.none')) + (w.ethernet && w.ssid ? row(t('net.now'), routeText(w)) : '') +
-    row(t('bi.ip'), w.ip) + link(t('chgNet'), 'chgNet'), 't0') + (w.ethernet ? '<p class="note">' + T('net.prefer') + '</p>' : '');
+    row(t('bi.ip'), w.ip) + link(t('chgNet'), 'chgNet'), 't0') + (w.ethernet && w.ssid ? '<p class="note">' + T('net.prefer') + '</p>' : '');
   return h + hd(t('pwHd')) + card(row(t('adminPw'), t(pw ? 'onV' : 'offV')) + (pw ? link(t('pwRm'), 'pwRmAsk', null, 'bd') : link(t('setPw'), 'setPw')), 't0');
 };
 
