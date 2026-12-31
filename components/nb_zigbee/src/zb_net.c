@@ -65,6 +65,7 @@ typedef struct {
     uint16_t dst, profile, cluster;
     uint8_t src_ep, dst_ep, len, tries;
     bool slow;                  // to a device that didn't get the last one
+    bool answered;              // while the radio still waited for its delivery
     uint8_t ways;               // it was tried by, for a device that has more than one
     uint8_t look, look_seq;     // whether that is as wanted already, LOOK_…
     uint16_t tag;
@@ -829,6 +830,7 @@ static void send_next(void)
         }
         o.tag = m->tag = s.tag;
         m->state = M_FLYING;
+        m->answered = false;
         m->tries++;
         m->sent_ms = zn_now();
         s.paced_ms = m->sent_ms;
@@ -953,6 +955,24 @@ static void failed(msg_t *m)
     }
 }
 
+// It answered this very message over Zigbee, so it has it. Only the word for
+// that may still get lost: some lamps answer at once, and a second later the
+// radio says that nothing was delivered.
+static void got_it(const zb_dev_t *d, const zb_aps_in_t *in, const zcl_hdr_t *h)
+{
+    if (h->cluster_specific || (h->cmd != ZCL_READ_RSP && h->cmd != ZCL_WRITE_RSP && h->cmd != ZCL_CONFIG_REPORT_RSP &&
+                                h->cmd != ZCL_DEFAULT_RSP)) {
+        return; // those have a number of the device's own
+    }
+    for (int i = 0; i < Q_MAX; i++) {
+        msg_t *m = &s.q[i];
+        if (m->state == M_FLYING && m->to == ZB_TO_NODE && m->dst == d->node && m->dst_ep == in->src_ep && m->cluster == in->cluster) {
+            const int seq = m->len && m->data[0] & 0x04 ? 3 : 1; // after a maker's code
+            m->answered |= m->len > seq && m->data[seq] == h->seq;
+        }
+    }
+}
+
 static void on_sent(void *ctx, uint16_t tag, bool ok)
 {
     (void)ctx;
@@ -960,7 +980,7 @@ static void on_sent(void *ctx, uint16_t tag, bool ok)
     for (int i = 0; i < Q_MAX; i++) {
         msg_t *m = &s.q[i];
         if (m->state == M_FLYING && m->tag == tag && m->to == ZB_TO_NODE) {
-            if (ok) {
+            if (ok || m->answered) {
                 // Endpoint 0 is ZDO, which ZNP never confirms: that such a
                 // question left the radio says nothing about the device. Its
                 // answer does (heard()).
@@ -2026,6 +2046,9 @@ static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in, bool relayed, uint32_t ag
     }
     const bool cast = in->group || in->broadcast;
     bool answered = cast;
+    if (!relayed && !cast) {
+        got_it(d, in, &h);
+    }
     bool repeat = h.cluster_specific && !relayed && d->last_any && d->last_ep == in->src_ep && d->last_seq == h.seq &&
                   zn_since(d->last_ms) < DEBOUNCE_MS;
     if (h.cluster_specific && !relayed) {

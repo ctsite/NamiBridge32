@@ -1474,6 +1474,7 @@ static void sliding(void)
 static struct {
     uint16_t node;
     int sent, asked;            // over Zigbee: commands to it, and all else
+    uint8_t seq;                // of the last one
     char log[600];
     void (*was)(const zb_aps_out_t *m);
     bool deaf_ends;             // it gets everything, and we aren't told so
@@ -1488,6 +1489,7 @@ static void on_way(const zb_aps_out_t *m)
     } else if (m->to == ZB_TO_NODE && m->dst == z_way.node) {
         z_way.asked++;
     }
+    z_way.seq = m->to == ZB_TO_NODE && m->dst == z_way.node && m->profile ? m->data[1] : z_way.seq;
     z_way.was(m);
 }
 
@@ -1607,6 +1609,39 @@ static void another_way(void)
     d->ep[0].power = 0;
     run(8000);
     CHECK(d->commands == 1 && z_way.sent == 1 && !strstr(other.log, " 6:0 ") && !value_of(z, "Power"));
+
+    // It answers, and only the radio says that nothing was delivered: then it
+    // has it, and nobody else is asked, for a command or a question.
+    char said[24];
+    way_new();
+    z->way->lost = z->way->reached = false;
+    d->commands = 0;
+    d->ep[0].power = 1;
+    SEND("Power", 0);
+    run(200);
+    snprintf(said, sizeof(said), "18%02X0B0000", z_way.seq);
+    say(d, 1, 0x0006, 0, said);
+    run(9000);
+    CHECK(d->commands == 1 && !d->ep[0].power && !value_of(z, "Power"));
+    CHECK(z_way.sent == 1 && z_way.asked == 1 && !other.asked && !z->way->lost && !z->failed);
+    way_new();
+    CHECK(!zb_net_read(&t, (const char *[]){"Dimmer"}, 1));
+    run(9000);
+    CHECK(z_way.asked == 1 && got.values == 1 && !other.asked && !z->way->lost && !z->failed);
+    // An answer to something else says nothing of this one, nor does a report
+    // that happens to have its number, or the same of another key.
+    for (int k = 0; k < 3; k++) {
+        way_new();
+        z->way->lost = z->way->reached = false;
+        d->silent = true;
+        CHECK(!zb_net_read(&t, (const char *[]){"Dimmer"}, 1));
+        run(200);
+        snprintf(said, sizeof(said), k == 1 ? "18%02X0A00002005" : "18%02X010000002005", k ? z_way.seq : z_way.seq ^ 1);
+        say(d, k == 2 ? 2 : 1, 0x0008, 0, said);
+        d->silent = false;
+        run(9000);
+        CHECK(z_way.asked == 1 && other.asked >= 1 && z->way->lost && !z->failed);
+    }
 
     // A toggle whose fate nobody knows isn't sent again, whatever else could
     // carry it. The lamp is asked how it is instead.

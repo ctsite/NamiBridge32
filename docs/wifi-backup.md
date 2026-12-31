@@ -29,6 +29,7 @@ Both have to be in the bridge's own Zigbee network, and somebody chooses the Zig
 ### Nothing is done twice
 
 - **What went out over Wi-Fi and has no result isn't sent again**, by neither way: it may have arrived. The command ends there, and the next one is somebody's next press. Only what surely never went out (`offline`, `busy` until its time was over, `refused`, no link before its first packet) goes on over Zigbee.
+- **What the device answered over Zigbee has arrived**, whatever the radio says of it afterwards (`got_it()`, by the message's number). Some lamps answer at once, and a second later the radio says that nothing was delivered.
 - **What Zigbee didn't confirm may have arrived as well.** On, off and a brightness follow by the ZigRouter, since they may be done twice, but the lamp is read first (`looks_first()`): often it isn't needed any more. A step isn't repeated by anybody.
 - **A toggle** is sent as "on" or "off" when the device has told its state since its last command. Otherwise it goes out as it is, once, and the device is asked how it is.
 - One message is under way to a device at a time, so none overtakes another.
