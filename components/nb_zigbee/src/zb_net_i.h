@@ -91,6 +91,32 @@ static inline bool ot_told(zb_dev_t *d, const zb_aps_in_t *in, const zcl_hdr_t *
 static inline void ot_tick(void) {}
 #endif
 
+// zb_reads.c
+void zn_probe(uint8_t flight);                              // what is queued now is one of its questions; 0: no more
+void zn_about(const zb_dev_t *d, zb_from_t *out);
+#ifdef USE_READ_LATER
+void rd_sent(uint8_t flight, bool landed);
+void rd_zcl(const zb_dev_t *d, uint8_t ep, uint16_t cluster, const zcl_hdr_t *h, zb_rd_t r);
+void rd_values(const zb_dev_t *d, uint8_t ep, const cJSON *values);
+void rd_tick(void);
+void rd_reset(void);
+#else
+static inline void rd_sent(uint8_t flight, bool landed)
+{
+    (void)flight, (void)landed;
+}
+static inline void rd_zcl(const zb_dev_t *d, uint8_t ep, uint16_t cluster, const zcl_hdr_t *h, zb_rd_t r)
+{
+    (void)d, (void)ep, (void)cluster, (void)h, (void)r;
+}
+static inline void rd_values(const zb_dev_t *d, uint8_t ep, const cJSON *values)
+{
+    (void)d, (void)ep, (void)values;
+}
+static inline void rd_tick(void) {}
+static inline void rd_reset(void) {}
+#endif
+
 // zb_ties.c
 #ifdef USE_WIFI_BACKUP
 void tie_tick(zb_dev_t *list);

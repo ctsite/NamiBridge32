@@ -1810,6 +1810,12 @@ void nb_bridge_devices(uint32_t since, nb_bridge_asked_t how, nb_sink_t out, voi
         if (d && (all || d->rev > since)) {
             o = zb_dev_json(d, true);
             cJSON_AddBoolToObject(o, "failed", d->failed);
+#ifdef USE_READ_LATER
+            const char *reads = zb_net_later_state(d);
+            if (reads) {
+                cJSON_AddStringToObject(o, "reads", reads);
+            }
+#endif
             if (d->paired_again) {
                 cJSON_AddNumberToObject(o, "paired_again", d->paired_again);
             }
@@ -2170,6 +2176,66 @@ const char *nb_bridge_device_settings_set(const char *ieee, const cJSON *body)
     const char *why = d ? zb_net_settings_set(d, key->valuestring, (uint8_t)number(body, "ep", 0),
                                               (uint32_t)value->valuedouble)
                         : missing();
+    unlock();
+    return why;
+}
+
+#endif
+
+#ifdef USE_READ_LATER
+
+cJSON *nb_bridge_device_reads_json(const char *ieee)
+{
+    lock();
+    const zb_dev_t *d = device(ieee);
+    cJSON *o = d ? zb_net_later_json(d) : NULL;
+    unlock();
+    return o;
+}
+
+
+const char *nb_bridge_device_reads_begin(const char *ieee, const cJSON *body)
+{
+    zb_later_t what[ZB_LATER_MAX];
+    int n = 0;
+    const cJSON *x;
+    cJSON_ArrayForEach(x, get(body, "read"))
+    {
+        const cJSON *name = cJSON_IsObject(x) ? get(x, "name") : x;
+        if (!cJSON_IsString(name) || n == ZB_LATER_MAX) {
+            return "bad_request";
+        }
+        what[n++] = (zb_later_t){.name = name->valuestring, .ep = (uint8_t)number(x, "ep", 0)};
+    }
+    lock();
+    zb_dev_t *d = device(ieee);
+    const char *why = d ? zb_net_later_begin(d, what, n, cJSON_IsTrue(get(body, "often")))
+                        : missing();
+    if (d && !why) {
+        bridge_heard(d);
+    }
+    unlock();
+    return why;
+}
+
+const char *nb_bridge_device_reads_often(const char *ieee, bool on)
+{
+    lock();
+    const zb_dev_t *d = device(ieee);
+    const char *why = d ? zb_net_later_often(d, on) : missing();
+    unlock();
+    return why;
+}
+
+const char *nb_bridge_device_reads_end(const char *ieee)
+{
+    lock();
+    zb_dev_t *d = device(ieee);
+    const char *why = d ? NULL : missing();
+    if (d) {
+        zb_net_later_end(d);
+        bridge_heard(d);
+    }
     unlock();
     return why;
 }

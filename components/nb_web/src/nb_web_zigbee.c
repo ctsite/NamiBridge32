@@ -29,7 +29,7 @@ static esp_err_t answer(web_ctx_t *ctx, const char *why)
                  : !strncmp(why, "no_", 3)                           ? 404
                  : !strncmp(why, "not_supported", 14)                ? 404
                  : !strcmp(why, "has_devices") || !strcmp(why, "not_read") || !strcmp(why, "changed") ? 409
-                 : !strcmp(why, "offline") || !strcmp(why, "busy") || !strcmp(why, "zigbee_off") || !strcmp(why, "repeater") ||
+                 : !strcmp(why, "offline") || !strcmp(why, "busy") || !strcmp(why, "not_running") || !strcmp(why, "zigbee_off") || !strcmp(why, "repeater") ||
                            !strcmp(why, "bluetooth_off") ? 409
                  : !strcmp(why, "storage") || !strcmp(why, "memory") ? 500
                                                                      : 400;
@@ -258,6 +258,25 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
 #ifdef USE_DEVICE_UPDATES
     if (!strcmp(what, "firmware")) {
         return device_firmware(ctx, ieee);
+    }
+#endif
+#ifdef USE_READ_LATER
+    if (!strcmp(what, "reads")) {
+        if (m == HTTP_GET) {
+            cJSON *o = nb_bridge_device_reads_json(ieee);
+            return o ? web_json(ctx->req, 200, o) : answer(ctx, "no_device");
+        }
+        if (m == HTTP_DELETE) {
+            return answer(ctx, nb_bridge_device_reads_end(ieee));
+        }
+        cJSON *b = m == HTTP_POST || m == HTTP_PATCH ? body_json(ctx, 1024) : NULL;
+        const cJSON *often = cJSON_GetObjectItemCaseSensitive(b, "often");
+        const char *why = m != HTTP_POST && m != HTTP_PATCH ? "bad_method"
+                          : !b                              ? "bad_request"
+                          : m == HTTP_POST                  ? nb_bridge_device_reads_begin(ieee, b)
+                          : cJSON_IsBool(often) ? nb_bridge_device_reads_often(ieee, cJSON_IsTrue(often)) : "bad_request";
+        cJSON_Delete(b);
+        return answer(ctx, why);
     }
 #endif
 #ifdef USE_TUYA_SETTINGS

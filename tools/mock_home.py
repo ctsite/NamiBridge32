@@ -157,6 +157,7 @@ class Home:
         self.rev = 1000
         self.changed, self.presses = {}, []
         self.with_bluetooth = board != "zbgw03"
+        self.reads = {}         # of those that sleep, by ieee
         self.with_updates, self.fw, self.fw_runs = False, {}, {}    # USE_DEVICE_UPDATES, and the one under way
         self.fw_room, self.fw_told = 200000, None   # the largest file
         self.own, self.asked = {}, {}   # what Tuya's devices can set, and who was asked last
@@ -545,6 +546,8 @@ class Home:
             if "zigrouter" in d:    # how it is found, and what a test comes to
                 self.rl_says, self.rl_result = d["zigrouter"], d.get("result", self.rl_result)
                 return
+            if "wakes" in d:    # a device that is read, and how it takes that: "answers", "dumb" or "misses"
+                return self.wakes(self.at(d["wakes"]), d.get("does", "answers"), d.get("lacks", []))
             if "press" in d:
                 return self.press(d["node"], d["ep"], d["press"])
             x = self.at(d["node"])
@@ -916,6 +919,70 @@ class Home:
     # What Tuya's devices can set: each answers for its own, as zb_tuya.c asks.
     # The garage's says nothing, and a plug's lock takes no other value. Of a
     # model that has answered once only the values are read, one by one.
+    # Reading one that sleeps (docs/http-api.md). It wakes when a test says so
+    # (poke()), or by itself after a while when nobody tests.
+    def reads_of(self, method, x, d):
+        if not x:
+            return "no_device"
+        now, o = time.time(), self.reads.get(x["ieee"])
+        if method == "DELETE":
+            self.reads.pop(x["ieee"], None)
+            x.pop("reads", None)
+            return self.touch(x)
+        if method == "PATCH":
+            if not o or o["state"] != "waiting":
+                return "not_running"
+            o["often"] = now if d["often"] else 0
+            return None
+        if method == "POST":
+            what = [{"name": r} if isinstance(r, str) else r for r in d.get("read", [])]
+            if not 0 < len(what) <= 8:
+                return "bad_request"
+            if any(not re.match(r"[A-Z][A-Za-z]{3,}$|[0-9A-Fa-f]{4}/[0-9A-Fa-f]{4}$", w["name"]) or w["name"] == "Nonsense" for w in what):
+                return "unknown_attribute"
+            self.reads[x["ieee"]] = {"state": "waiting", "from": now, "often": 0, "asked": 1, "got": 0, "woke": 0, "log": [(now, "asked", None)],
+                                     "items": [{"name": w["name"], "ep": w.get("ep") or 1, "state": "waiting"} for w in what]}
+            x["reads"] = "waiting"
+            return self.touch(x)
+        if not o:
+            return {"state": "none"}
+        if o["state"] == "waiting":
+            at, last, _ = o["log"][-1]
+            if last == "asked" and now - at > 3:
+                o["log"].append((now, "lost", None))
+            elif o["often"] and now - at > 3 and last != "asked":
+                o["log"].append((now, "asked", None))
+                o["asked"] += 1
+            if not self.still and now - o["from"] > 12:
+                self.wakes(x, "answers", [])
+        return {"state": o["state"], "since": int(now - o["from"]), **({"often": max(0, int(300 - now + o["often"]))} if o["often"] else {}),
+                "asked": o["asked"], "got": o["got"], "woke": o["woke"], "items": o["items"],
+                "log": [{"ago": int(now - t), "what": w, **({"name": n} if n else {})} for t, w, n in o["log"][:-21:-1]]}
+
+    def wakes(self, x, does, lacks):
+        now, o = time.time(), self.reads[x["ieee"]]
+        if o["log"][-1][1] == "asked":
+            o["log"].append((now, "lost", None))
+        o["woke"] += 1
+        o["asked"] += 1
+        o["log"] += [(now, "woke", None), (now, "asked", None)]
+        x["seen"] = int(now)
+        if does == "misses":
+            o["log"].append((now, "lost", None))
+            return self.touch(x)
+        o["got"] += 1
+        o["log"].append((now, "got", None))
+        has = {"BatteryPercentage": 87, "BatteryVoltage": 2.9, "ModelId": x["model"], "SWBuildID": "3000-0001", "0402/0000": 2150}
+        for i in (i for i in o["items"] if i["state"] in ("waiting", "silent")):
+            v = next((e["values"][i["name"]] for e in x["eps"] if i["name"] in e.get("values", {})), has.get(i["name"]))
+            i["state"] = "silent" if does == "dumb" else "none" if i["name"] in lacks or v is None else "value"
+            i.update({"value": v} if i["state"] == "value" else {"status": 134} if i["state"] == "none" else {})
+            o["log"].append((now, i["state"], i["name"]))
+        if does != "dumb":
+            o.update(state="done", often=0)
+            x["reads"] = "done"
+        self.touch(x)
+
     def settings(self, method, x, d):
         if not x:
             return "no_device"
@@ -1194,6 +1261,8 @@ class Home:
             return {**self.groups, "rev": self.groups_rev} if method == "GET" else self.put_groups(d, None)
         if re.match(r"devices/\w+/firmware$", path):
             return self.device_firmware(method, self.devices.get(path.split("/")[1]), body)
+        if path.endswith("/reads"):
+            return self.reads_of(method, self.devices.get(path.split("/")[1]), d)
         if path.endswith("/settings"):
             return self.settings(method, self.devices.get(path.split("/")[1]), d)
         if what == ("POST", "groups/command"):

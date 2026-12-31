@@ -211,6 +211,22 @@ cJSON *zb_net_settings_json(const zb_dev_t *d);
 // One it has said; ep 0 for those of the whole device. "no_setting", "value", "offline".
 const char *zb_net_settings_set(zb_dev_t *d, const char *key, uint8_t ep, uint32_t value);
 
+// ---- Reading a device that sleeps (zb_reads.c, USE_READ_LATER) ----
+
+// Asks at once, and then whenever it says something; often: every 6 seconds as well,
+// for 5 minutes. It goes on until all is answered, for a day at the most, and
+// begins anew when it is called again.
+#define ZB_LATER_MAX 8
+typedef struct {
+    const char *name;   // of an attribute, or "0402/0000"
+    uint8_t ep;         // 0: whichever has it
+} zb_later_t;
+const char *zb_net_later_begin(zb_dev_t *d, const zb_later_t *what, int n, bool often);
+const char *zb_net_later_often(const zb_dev_t *d, bool on);
+void zb_net_later_end(const zb_dev_t *d);
+const char *zb_net_later_state(const zb_dev_t *d); // NULL: nobody wants anything of it
+cJSON *zb_net_later_json(const zb_dev_t *d);
+
 // ---- New firmware for a device (zb_ota.c, USE_DEVICE_UPDATES) ----
 
 bool zb_net_ota_can(const zb_dev_t *d);

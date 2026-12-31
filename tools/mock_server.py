@@ -134,7 +134,7 @@ def later(s, fn):
 
 # The boards that get everything, and what that is.
 WHOLE = ("zbbpro", "mr5u")
-FULL = ["circuits", "bluetooth", "lamps", "around", "topics", "tuya", "tuya_devices", "yeelight", "messages", "restarts", "mqtt_log", "groups_found"]
+FULL = ["circuits", "bluetooth", "lamps", "around", "topics", "tuya", "tuya_devices", "yeelight", "messages", "restarts", "mqtt_log", "groups_found", "read_later"]
 
 
 class Bridge:

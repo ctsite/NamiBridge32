@@ -229,7 +229,7 @@
 
   const wifi = {phase: 'joined', error: null, ssid: net.ssid, ip: net.ip, hostname: info.hostname}, scan = {scanning: false, networks: []};
   const near = [[net.ssid, -48, 3, true, 6], [net.ssid + ' 2.4G', -55, 3, true, 1], ['Guest', -71, 2, false, 11]].map(([ssid, rssi, level, secure, channel]) => ({ssid, rssi, level, secure, channel}));
-  const lamp = {}, yeelight = {at: 0, host: ''}, asks = {};
+  const lamp = {}, yeelight = {at: 0, host: ''}, asks = {}, reads = {};
   const lamps = [{id: '00021A2B3C4D5E6F', model: 'desklamp', host: '192.0.2.31'}, {id: '000200000A0B0C0D', model: 'ceiling10', host: '192.0.2.44'}];
   const found = () => lamps.filter((l, i) => (!yeelight.host || l.host === yeelight.host) && Date.now() - yeelight.at > 600 + 900 * i);
   const bulb = (ieee, name, model, more) => ({ieee, name, model, type: 'end', sleepy: false, ready: true, seen: sec(), failed: false, eps: [{id: 1, profile: 260, device: 268, in: [6, 8, 768], out: [], values: {Power: 1, Dimmer: 153, CT: 250}}], ...more});
@@ -377,6 +377,34 @@
     ['GET', 'drivers', () => G.drivers],
     ['PUT', 'drivers/(.+)', (d, q, name) => { if (!String(d).startsWith('#Z2Tv1')) return fails('bad_document'); if (!G.drivers.drivers.some(x => x.name === name)) G.drivers.drivers.push({name, rules: 1, devices: 0}); }],
     ['DELETE', 'drivers/(.+)', (d, q, name) => { G.drivers.drivers = G.drivers.drivers.filter(x => x.name !== name); }],
+    // One that sleeps: it wakes some ten seconds after it was asked.
+    ['GET', 'devices/(\\w+)/reads', (d, q, id) => {
+      const o = reads[id], x = dev.get(id), ago = at => Math.floor((Date.now() - at) / 1000);
+      if (!x) return fails('no_device');
+      if (!o) return {state: 'none'};
+      if (o.state === 'waiting' && Date.now() - o.at > 10000) {
+        const now = Date.now(), more = {BatteryVoltage: 2.9, BatteryPercentage: x.battery, ModelId: x.model, SWBuildID: '2.0.6'};
+        Object.assign(o, {state: 'done', often: 0, asked: 2, got: 1, woke: 1});
+        o.log.push([o.at + 7000, 'lost'], [now, 'woke'], [now, 'asked'], [now, 'got']);
+        for (const i of o.items) {
+          const v = x.eps.map(e => (e.values || {})[i.name]).find(v => v != null) ?? more[i.name];
+          Object.assign(i, v == null ? {state: 'none', status: 134} : {state: 'value', value: v});
+          o.log.push([now, i.state, i.name]);
+        }
+        x.reads = 'done'; x.seen = sec(); touch(x);
+      }
+      return {state: o.state, since: ago(o.at), ...(o.often ? {often: Math.max(0, 300 - ago(o.often))} : {}), asked: o.asked, got: o.got, woke: o.woke, items: o.items,
+        log: o.log.map(([at, what, name]) => ({ago: ago(at), what, ...(name ? {name} : {})})).reverse()};
+    }],
+    ['POST', 'devices/(\\w+)/reads', (d, q, id) => {
+      const x = dev.get(id), what = d.read.map(r => r.name ? r : {name: r});
+      if (!x) return fails('no_device');
+      if (what.some(w => !/^([A-Z][A-Za-z]{3,}|[0-9A-F]{4}\/[0-9A-F]{4})$/i.test(w.name))) return fails('unknown_attribute');
+      reads[id] = {state: 'waiting', at: Date.now(), often: 0, asked: 1, got: 0, woke: 0, log: [[Date.now(), 'asked']], items: what.map(w => ({name: w.name, ep: w.ep || 1, state: 'waiting'}))};
+      x.reads = 'waiting'; touch(x);
+    }],
+    ['PATCH', 'devices/(\\w+)/reads', (d, q, id) => { if (reads[id]?.state !== 'waiting') return fails('not_running'); reads[id].often = d.often ? Date.now() : 0; }],
+    ['DELETE', 'devices/(\\w+)/reads', (d, q, id) => { delete reads[id]; if (dev.has(id)) { delete dev.get(id).reads; touch(dev.get(id)); } }],
     ['GET', 'devices/(\\w+)/settings', (d, q, id) => {
       const a = asks.dev === id && Date.now() - asks.at;
       return a === false ? {state: 'none', items: []} : a < 1200 ? {state: 'asking', items: []} : {state: 'ready', items: (G.settings[id] || []).map(({until, ...i}) => until > Date.now() ? {...i, busy: true} : i)};

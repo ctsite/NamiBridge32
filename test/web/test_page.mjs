@@ -1647,6 +1647,102 @@ const along = async (p, m, lang, pre) => {
   await says(w('裝置沒有回應', 'No answer from the device'));
 };
 
+const AIR = 'FADEC000A55A2B03', AIR_NODE = 11011;
+const wake = async (p, m, lang) => {
+  const zh = lang !== 'en', w = (a, b) => zh ? a : b, {text, act} = lampTools(p), poke = d => m.api('POST', '/api/mock/home', d);
+  const has = (x, why, ms = 6000) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, ms);
+  const pic = async n => { await sleep(350); ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), 'wake ' + n + ' fits'); if (SHOTS) await p.shot(join(SHOTS, 'wake-' + lang + '-' + n + '.png')); };
+  const pick = a => p.run(`document.querySelector('[data-a=wkPick][data-v="1/${a}"]').click()`), send = `document.querySelector('form[data-f=wkGo] [type=submit]')`;
+  const talk = () => p.run(`[...document.querySelectorAll('.talk li')].map(l=>(l.classList.contains('its')?'< ':'> ')+(l.classList.contains('gone')?'~':'')+l.querySelector('span').textContent)`);
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#device/' + HALL);
+  await p.until(`!!document.querySelector('[data-a=dvRm]')`);
+  await act('more');
+  ok(!await p.run(`!!document.querySelector('[data-v^="#wake/"]')`), 'a switch listens all the time');
+  await p.run(`location.hash='#device/${AIR}'`);
+  await has(w('樓梯間溫濕度計', 'Landing climate'), 'the thermometer').catch(() => {});
+  if (!await p.run(`!!document.querySelector('.disc.open')`)) await act('more');
+  await p.until(`!!document.querySelector('[data-v="#wake/${AIR}"]')`, 'among the rest of what it can do');
+  await p.run(`document.querySelector('[data-v="#wake/${AIR}"]').click()`);
+
+  // Choosing: nothing is chosen before, and the button says what it will do.
+  await p.until(`!!${send}`, 'the choices');
+  ok(await p.run(`${send}.getBoundingClientRect().bottom<=innerHeight-60||innerWidth<360`), 'its button is in sight');
+  ok(await p.run(`${send}.disabled&&${send}.textContent===${JSON.stringify(w('請先選擇', 'Choose something first'))}`), 'nothing chosen yet');
+  ok((await text()).includes(w('上次：23.5', 'Last: 23.5')), 'what it said last', await text());
+  await pic('choose');
+  await pick('Temperature');
+  await pick('BatteryVoltage');
+  await p.until(`!${send}.disabled&&/2/.test(${send}.textContent)`, 'two of them');
+  await p.type('wk-own', 'Nonsense');
+  await p.until(`/3/.test(${send}.textContent)`);
+  await p.run(`${send}.click()`);
+  await has(w('不認得這個名稱', 'doesn’t know this name'), 'a name nobody knows');
+  await pic('odd');
+  await p.type('wk-own', '');
+  await p.until(`/2/.test(${send}.textContent)`, 'what was chosen stays');
+  await p.run(`${send}.click()`);
+
+  // Asleep: one question that never arrived.
+  await has(w('還沒醒來', 'Not awake yet'), 'it sleeps');
+  await p.until(`!!document.querySelector('.talk li.gone')`, 'the question went nowhere', 8000);
+  ok((await talk()).length === 1, 'one line of it', await talk());
+  await pic('asleep');
+  // On the device's page it stands in sight now, and leaving changes nothing.
+  await p.run(`location.hash='#device/${AIR}'`);
+  await p.until(`!!document.querySelector('[data-v="#wake/${AIR}"]')&&document.body.innerText.includes(${JSON.stringify(w('等它醒來', 'Waiting for it'))})`, 'in sight while it waits');
+  await p.run(`document.querySelector('[data-v="#wake/${AIR}"]').scrollIntoView({block:'center'})`);
+  await pic('row');
+  await p.run(`location.hash='#wake/${AIR}'`);
+  await has(w('還沒醒來', 'Not awake yet'));
+
+  // Again and again, while somebody presses its button.
+  await act('wkOften');
+  await has(w('現在請按裝置上的按鈕', 'Press the device’s button now'), 'it says what to do');
+  await p.until(`/${w('問了 [2-9] 次', 'Asked [2-9] times')}/.test(document.body.innerText)`, 'many tries are one line', 16000);
+  ok((await talk()).filter(l => l.includes('~')).length === 1, 'and stay one', await talk());
+  await pic('often');
+  await act('wkOften');
+  await p.until(`document.getElementById('wk-often').getAttribute('aria-checked')==='false'`, 'off again');
+
+  // It wakes and misses the question; then has it and says nothing; then answers.
+  await poke({wakes: AIR_NODE, does: 'misses'});
+  await has(w('它醒過，但沒收到問題', 'It woke but missed the question'), 'awake, and out of luck');
+  ok((await talk()).some(l => l === '< ' + w('醒來了', 'Woke up')), 'its own side of it', await talk());
+  await pic('missed');
+  await poke({wakes: AIR_NODE, does: 'dumb'});
+  await has(w('它醒著，但沒有回答', 'It’s awake but doesn’t answer'), 'it had the question');
+  ok((await talk())[0].startsWith('< ~'), 'an answer that is missing', await talk());
+  await pic('silent');
+  await poke({wakes: AIR_NODE, lacks: ['BatteryVoltage']});
+  await has(w('問完了，有些沒有讀到', 'Finished, but not everything was read'), 'one is missing');
+  ok((await text()).includes(w('裝置沒有這一項', 'The device doesn’t have this')) && /23.5\s°C/.test(await text()), 'the value, and why there is no other', await text());
+  ok(!await p.run(`!!document.getElementById('wk-often')`), 'nothing left to ask for');
+  await pic('part');
+
+  // The same again, all of it this time. Then something else.
+  await act('wkAgain');
+  await has(w('還沒醒來', 'Not awake yet'), 'from the start');
+  ok((await m.get('devices/' + AIR + '/reads')).items.map(i => i.name).join() === 'Temperature,BatteryVoltage', 'the same two');
+  await poke({wakes: AIR_NODE});
+  await has(w('全部讀到了', 'All values read'), 'all of them');
+  ok(/2.9\sV/.test(await text()), 'with its unit', await text());
+  await pic('done');
+  await act('wkStop');
+  await p.until(`!!${send}&&${send}.disabled`, 'to choose anew');
+  ok((await m.get('devices/' + AIR + '/reads')).state === 'none', 'the bridge has forgotten it');
+  // By numbers.
+  await p.type('wk-own', '0402/0000');
+  await p.until(`!${send}.disabled`);
+  await p.run(`${send}.click()`);
+  await has('0402/0000');
+  await act('wkStop');
+  await p.until(`!!${send}`, 'stopped');
+  // Four keys, one battery.
+  await p.run(`location.hash='#wake/${REMOTE}'`);
+  await p.until(`document.querySelectorAll('[data-a=wkPick]').length===4`, 'what is the device’s own stands there once');
+};
+
 const tuya = async (p, m, lang, pre) => {
   const {text, act, shot} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b, pic = n => shot(pre, 'tuya-' + n);
   const set = v => p.run(`document.querySelector('[data-a=tuSet][data-v="${v}"]').click()`), on = v => p.run(`document.querySelector('[data-a=tuSet][data-v="${v}"]').getAttribute('aria-pressed')==='true'`);
@@ -2977,6 +3073,8 @@ const FLOWS = {
   wifiGone,
   wifiOnly,
   updatesZh: (p, m) => updates(p, m, 'zh-Hant', 'zh'),
+  wakeEn: (p, m) => wake(p, m, 'en'),
+  wakeZh: (p, m) => wake(p, m, 'zh-Hant'),
   tuyaEn: (p, m) => tuya(p, m, 'en', 'en'),
   tuyaZh: (p, m) => tuya(p, m, 'zh-Hant', 'zh'),
   tuyaWide: (p, m) => tuya(p, m, 'zh-Hant', 'wide'),
@@ -4516,7 +4614,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^repeater/.test(name) ? 'mode=normal,admin=declined,board=zbgw03' : /^path/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,relay=near' : /^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
+    const m = await mock(/^repeater/.test(name) ? 'mode=normal,admin=declined,board=zbgw03' : /^path/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,relay=near' : /^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(wake|moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'wakeZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'wakeZh' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

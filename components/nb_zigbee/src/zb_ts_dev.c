@@ -129,15 +129,22 @@ static const char *command(zb_dev_t *d, uint8_t ep, uint16_t cluster, uint8_t cm
     return "not_supported";
 }
 
+bool ts_has(const zb_dev_t *d, uint16_t cluster)
+{
+    ts_point_t p;
+    for (int i = 0; ts_point(d->model, d->manuf, i, &p); i++) {
+        if (p.cluster == cluster) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool ts_out(zb_dev_t *d, uint8_t ep, uint16_t cluster, const zcl_hdr_t *h, const uint8_t *payload, uint8_t len,
             const char **why)
 {
     ts_point_t p;
-    bool ours = false;
-    for (int i = 0; !ours && ts_point(d->model, d->manuf, i, &p); i++) {
-        ours = p.cluster == cluster;
-    }
-    if (!ours || h->manuf) {
+    if (!ts_has(d, cluster) || h->manuf) {
         return false;
     }
     *why = "not_supported";

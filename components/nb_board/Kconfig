@@ -145,6 +145,13 @@ menu "NamiBridge32 board"
             whether to install the newer firmware a public list has for it, or
             picks a file (.ota). Nothing is looked for or installed by itself.
 
+    config NB_READ_LATER
+        bool "Read devices that sleep once they wake"
+        default y if !NB_BOARD_ZBGW03
+        help
+            USE_READ_LATER. What somebody wants to read of a battery device is
+            kept until it says something, and asked then.
+
     config NB_BLUETOOTH_KEYS
         bool "Read encrypted Xiaomi sensors, with keys from a Xiaomi account"
         depends on !NB_BOARD_ZBGW03

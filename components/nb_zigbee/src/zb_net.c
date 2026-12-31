@@ -35,6 +35,7 @@
 #define EASED_MAX 16
 #define USER_EXPIRES_MS 10000   // a light that switches later than that is a fright
 #define OTHER_EXPIRES_MS 60000
+#define PROBE_EXPIRES_MS 3000   // it slept again by then, and is asked anew when it wakes
 #define SENT_TIMEOUT_MS 20000
 // A router remembers only so many broadcasts for 9 s and drops the rest.
 #define BCAST_MAX 9
@@ -66,6 +67,7 @@ typedef struct {
     uint8_t src_ep, dst_ep, len, tries;
     bool slow;                  // to a device that didn't get the last one
     bool answered;              // while the radio still waited for its delivery
+    uint8_t probe;              // a question to one that may sleep (zb_reads.c), which says nothing of it when it gets lost
     uint8_t ways;               // it was tried by, for a device that has more than one
     uint8_t look, look_seq;     // whether that is as wanted already, LOOK_…
     uint16_t tag;
@@ -108,7 +110,7 @@ static struct {
     msg_t q[Q_MAX];
     uint32_t order, paced_ms;   // when the last one went out
     uint16_t tag;
-    uint8_t zdo_seq, zcl_seq;
+    uint8_t zdo_seq, zcl_seq, probe;
     struct {
         uint16_t node;
         uint8_t ep, seq;
@@ -223,8 +225,12 @@ const uint8_t *zn_my_ieee(void)
 
 static void drop(msg_t *m)
 {
+    const uint8_t probe = m->probe;
     free(m->data);
     memset(m, 0, sizeof(*m));
+    if (probe) {
+        rd_sent(probe, false);
+    }
 }
 
 // The radio is there, or about to be back after a hiccup.
@@ -367,7 +373,7 @@ static msg_t *asked_already(zb_to_t to, uint16_t dst, uint16_t cluster, uint8_t 
     const int seq = data[0] & 0x04 ? 3 : 1; // after a maker's code
     for (int i = 0; i < Q_MAX && len > seq; i++) {
         msg_t *m = &s.q[i];
-        if (m->state == M_WAITING && m->prio == Q_ASK && m->to == to && m->dst == dst && m->dst_ep == dst_ep &&
+        if (m->state == M_WAITING && m->prio == Q_ASK && !m->probe && m->to == to && m->dst == dst && m->dst_ep == dst_ep &&
             m->cluster == cluster && m->len == len && !memcmp(m->data, data, (size_t)seq) &&
             !memcmp(m->data + seq + 1, data + seq + 1, (size_t)(len - seq - 1))) {
             return m;
@@ -404,7 +410,7 @@ bool zn_send(zb_prio_t prio, zb_to_t to, uint16_t dst, uint16_t profile, uint16_
             m = &s.q[i];
         }
     }
-    msg_t *twin = prio == Q_ASK ? asked_already(to, dst, cluster, dst_ep, data, len) : NULL;
+    msg_t *twin = prio == Q_ASK && !s.probe ? asked_already(to, dst, cluster, dst_ep, data, len) : NULL;
     if (twin) {
         twin->born_ms = twin->due_ms = zn_now();
         return true;
@@ -432,6 +438,7 @@ bool zn_send(zb_prio_t prio, zb_to_t to, uint16_t dst, uint16_t profile, uint16_
     m->tries = 0;
     const zb_dev_t *d = to == ZB_TO_NODE ? zb_net_by_node(dst) : NULL;
     m->slow = d && d->failed;
+    m->probe = s.probe;
     m->order = s.order++;
     m->born_ms = m->due_ms = zn_now();
     return true;
@@ -726,6 +733,11 @@ uint8_t zn_seq(void)
     return s.zcl_seq;
 }
 
+void zn_probe(uint8_t flight)
+{
+    s.probe = flight;
+}
+
 #ifdef USE_DEVICE_UPDATES
 bool zn_put(zb_prio_t prio, const zb_dev_t *d, uint8_t ep, uint16_t cluster, zcl_hdr_t *h, const uint8_t *payload, uint8_t len)
 {
@@ -736,7 +748,7 @@ bool zn_put(zb_prio_t prio, const zb_dev_t *d, uint8_t ep, uint16_t cluster, zcl
 
 static uint32_t expires(const msg_t *m)
 {
-    return m->prio == Q_BACKGROUND ? OTHER_EXPIRES_MS : m->prio == Q_ASK ? ASK_EXPIRES_MS : USER_EXPIRES_MS;
+    return m->probe ? PROBE_EXPIRES_MS : m->prio == Q_BACKGROUND ? OTHER_EXPIRES_MS : m->prio == Q_ASK ? ASK_EXPIRES_MS : USER_EXPIRES_MS;
 }
 
 static bool under_way(const msg_t *m)
@@ -887,6 +899,10 @@ void zb_net_ping(const zb_dev_t *d)
 
 static void failed(msg_t *m)
 {
+    if (m->probe) {
+        drop(m);
+        return;
+    }
     zb_dev_t *d = zb_net_by_node(m->dst);
     const bool once = only_once(m, d);
     if (once && by_relay(m) && zn_since(m->born_ms) < expires(m)) {
@@ -992,6 +1008,10 @@ static void on_sent(void *ctx, uint16_t tag, bool ok)
                 if (d) {
                     way_heard(d);
                 }
+                if (m->probe) {
+                    rd_sent(m->probe, true);
+                    m->probe = 0;
+                }
                 drop(m);
             } else {
                 failed(m);
@@ -1010,7 +1030,7 @@ static void queue_tick(uint32_t t)
             failed(m);
         } else if (m->state == M_WAITING &&
                    zn_after(t, m->born_ms + expires(m))) {
-            if ((m->tries || m->ways) && m->prio != Q_ASK) { // that one's turn just didn't come
+            if (m->probe || ((m->tries || m->ways) && m->prio != Q_ASK)) { // that one's turn just didn't come
                 m->tries = 2; // it had its chance
                 failed(m);
             } else {
@@ -1347,6 +1367,9 @@ static void message(zb_dev_t *d, zb_report_t *r)
 static void tell(zb_dev_t *d, uint8_t ep, uint16_t group, uint8_t lqi, cJSON *values, bool merge, bool command)
 {
     if (!command) {
+        if (!group) {
+            rd_values(d, ep, values);
+        }
         zb_dev_keep(d, ep, values);
         way_told(d, ep, values);
     }
@@ -1513,6 +1536,11 @@ static zb_from_t about(const zb_dev_t *d)
         memcpy(f.ac, d->ac, sizeof(f.ac));
     }
     return f;
+}
+
+void zn_about(const zb_dev_t *d, zb_from_t *out)
+{
+    *out = about(d);
 }
 
 static void learn(zb_dev_t *d, const zb_learned_t *l)
@@ -2061,6 +2089,9 @@ static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in, bool relayed, uint32_t ag
         return;
     }
     repeat |= !relayed && way_said(d, in);
+    if (!repeat && !cast) {
+        rd_zcl(d, in->src_ep, in->cluster, &h, r);
+    }
     if (!repeat && !groups_told(d, in, &h, r) && !ty_told(d, in, &h, r) && !router_told(d, in, &h, r)) {
         zb_from_t from = about(d);
         // One message of a Tuya device may be of several keys, told one by one.
@@ -2694,6 +2725,7 @@ static void tick(void)
         iv_tick(s.devs);
         ty_tick();
         ot_tick();
+        rd_tick();
         map_tick();
     }
 }
@@ -2715,6 +2747,7 @@ void zb_net_stop(void)
     queue_clear();
     map_reset();
     way_reset();
+    rd_reset();
     while (s.devs) {
         zb_dev_t *d = s.devs;
         s.devs = d->next;

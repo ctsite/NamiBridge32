@@ -66,7 +66,7 @@ try {
     ok(all.length > 18 && all.every(d => Object.values(N).includes(d.name)), `${code}: the names are in one language`);
     if (part === 'walk') {     // every page, and everything in it
     const pages = ['#devices', '#groups', '#triggers', '#bridge', '#map', '#net', '#info', '#logs', '#mqtt', '#fw', '#zigbee', '#drivers', '#time', '#restarts', '#move', '#around', ...all.flatMap(d => ['#device/' + d.ieee, '#topics/' + d.ieee]),
-      ...all.filter(d => d.settings).map(d => '#tuya/' + d.ieee), ...rules.rules.map(r => '#trigger/' + r.id), ...rules.links.map(l => '#link/' + l.id), ...groups.groups.map(g => '#group/' + g.id)];
+      ...all.filter(d => d.settings).map(d => '#tuya/' + d.ieee), ...all.filter(d => d.sleepy).map(d => '#wake/' + d.ieee), ...rules.rules.map(r => '#trigger/' + r.id), ...rules.links.map(l => '#link/' + l.id), ...groups.groups.map(g => '#group/' + g.id)];
     for (const h of pages) {
       await open(h);
       const r = await p.run(`({n:document.querySelector('.scr').innerText.trim().length,wide:document.documentElement.scrollWidth-innerWidth,toast:document.querySelector('.toast').innerText,text:document.querySelector('.scr').innerText})`);
@@ -81,6 +81,13 @@ try {
     await tap(`[data-a=key][data-v="${lamp}/1"]`);
     await p.until(`fetch('/api/devices').then(r=>r.json()).then(r=>{const d=x=>r.devices.find(d=>d.ieee===x);return !d('${lamp}').power&&d('${lamp}').eps[0].values.Power===1&&d('${hall}').eps.find(e=>e.id===${key}).values.Power===1})`, 'turned on, it brings its key along', 8000);
     if (shots) await p.shot(join(shots, `demo-${code}-devices.png`));
+
+    // One that sleeps wakes while somebody watches.
+    const air = all.find(d => d.sleepy && d.eps.some(e => (e.values || {}).Temperature != null)).ieee;
+    await open('#wake/' + air); await tap('[data-a=wkPick]');
+    await p.until(`!document.querySelector('form[data-f=wkGo] [type=submit]').disabled`, 'one is chosen'); await tap('form[data-f=wkGo] [type=submit]');
+    await p.until(`document.querySelectorAll('.talk li').length&&!document.querySelector('.talk li.its')`, 'it sleeps', 8000);
+    await p.until(`!!document.querySelector('.talk li.its')&&document.querySelector('.scr').innerText.includes(${JSON.stringify(U['wk.done'])})`, 'then it wakes and answers', 16000);
 
     const night = rules.rules.find(r => r.name === N['Night light']).id;
     await open('#trigger/' + night); await tap('[data-a=trRun]'); await p.until(`fetch('/api/rules/status').then(r=>r.json()).then(s=>s['${night}'].last>Date.now()/1000-5)`, 'a trigger runs');

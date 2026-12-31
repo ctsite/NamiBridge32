@@ -3873,8 +3873,79 @@ def carry(b):
     check(is_() == {"on": True, "key": False, "linked": False}, "without that key", is_())
 
 
+def reads(b):
+    """Reading one that sleeps: it is asked when it says something, and the bridge tells who fell silent."""
+    check("read_later" in b.api("GET", "info")["features"], "the page is told of it")
+    b.name_all()
+    b.ask("quiet 1")
+    air, path = ieee(0x2B03), "devices/" + ieee(0x2B03) + "/reads"
+    now = lambda: b.api("GET", path)
+    listed = lambda: b.devices()[air].get("reads")
+    logged = lambda: [x["what"] for x in now()["log"]]
+
+    def until(want, what, seconds=12):
+        end = time.monotonic() + seconds
+        while not want(now()) and time.monotonic() < end:
+            time.sleep(0.2)
+        check(want(now()), what, now())
+    check(now() == {"state": "none"} and listed() is None, "nobody has asked", now())
+    # What can't be asked.
+    refused(b, "POST", path, {"read": ["Nonsense"]}, "unknown_attribute")
+    refused(b, "POST", path, {"read": []}, "bad_request")
+    refused(b, "POST", path, {"read": ["Temperature"] * 9}, "bad_request")
+    refused(b, "POST", "devices/0011223344556677/reads", {"read": ["Power"]}, "no_device")
+    refused(b, "PATCH", path, {"often": True}, "not_running")
+
+    # It sleeps: the question gets lost, and that is no fault of the device's.
+    b.ask("mute 2b03 1")
+    b.api("POST", path, {"read": ["Temperature", {"name": "0405/0000", "ep": 1}]})
+    until(lambda o: "lost" in [x["what"] for x in o["log"]], "it never fetched the question")
+    o = now()
+    check(o["state"] == "waiting" and o["asked"] >= 1 and not o["got"] and not o["woke"] and {i["state"] for i in o["items"]} == {"waiting"}, "it waits", o)
+    check(listed() == "waiting" and not b.devices()[air].get("failed"), "the list says so, and marks nobody", b.devices()[air])
+    asked = o["asked"]
+    time.sleep(3)
+    check(now()["asked"] == asked, "one that sleeps isn't asked again by itself", now())
+    # Every six seconds, if somebody wants that.
+    b.api("PATCH", path, {"often": True})
+    until(lambda o: o["asked"] >= asked + 2, "asked again and again", 20)
+    left = now().get("often")
+    check(left is not None and 250 < left <= 300, "it says for how long", left)
+    b.api("PATCH", path, {"often": False})
+    check("often" not in now(), "until somebody stops it", now())
+
+    # It wakes by saying something of its own, and is asked then.
+    b.ask("mute 2b03 0")
+    b.ask("set 2b03 temperature 2222")
+    until(lambda o: o["state"] == "done", "it is asked when it wakes, and answers")
+    o = now()
+    got = {i["name"]: i for i in o["items"]}
+    check(got["Temperature"]["state"] == "value" and abs(got["Temperature"]["value"] - 22.22) < 0.01, "its temperature", o)
+    check(got["0405/0000"]["state"] == "value" and got["0405/0000"].get("value") is not None, "what was asked for by its numbers", o)
+    check("woke" in logged() and "value" in logged() and listed() == "done", "what happened is told", logged())
+    # Something it doesn't have.
+    b.api("POST", path, {"read": ["Temperature", "SWBuildID"]})
+    b.ask("set 2b03 temperature 2230")
+    until(lambda o: o["state"] == "done", "an answer to both")
+    check(any(i["state"] == "none" and i.get("status") for i in now()["items"]), "it says that it doesn't have one", now())
+
+    # It has the question and says nothing.
+    b.ask("deaf 2b03 1")
+    b.api("POST", path, {"read": ["Humidity"], "often": True})
+    until(lambda o: o["items"][0]["state"] == "silent", "awake, without an answer", 60)
+    until(lambda o: o["got"] >= 3, "asked again, and it always had the question", 30)
+    check(now()["state"] == "waiting" and not b.devices()[air].get("failed") and "silent" in logged(), "it goes on, and marks nobody", now())
+    b.ask("deaf 2b03 0")
+    b.ask("set 2b03 temperature 2240")
+    until(lambda o: o["state"] == "done" and o["items"][0]["state"] == "value", "it is asked again once it wakes")
+    b.api("DELETE", path)
+    check(now() == {"state": "none"} and listed() is None, "forgotten when somebody says so", now())
+    # The others were never kept waiting.
+    check(b.api("GET", "bridge")["longest_ms"] < 3000, "the bridge went on meanwhile")
+
+
 PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
-         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156), "relay": (relay, 8160), "carry": (carry, 8164)}
+         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156), "relay": (relay, 8160), "carry": (carry, 8164), "reads": (reads, 8168)}
 
 
 def run(name):

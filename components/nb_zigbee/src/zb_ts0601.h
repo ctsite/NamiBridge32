@@ -49,6 +49,7 @@ bool ts_point(const char *model, const char *maker, int i, ts_point_t *out);
 bool ts_knows(const zb_dev_t *d);
 // Gives it the keys and clusters of what it is.
 void ts_shape(zb_dev_t *d);
+bool ts_has(const zb_dev_t *d, uint16_t cluster); // one that only its data points stand for
 void ts_ask(zb_dev_t *d);     // how it is; it answers with all it has
 // Takes a message to a cluster that only its data points stand for. False when it
 // goes to the device as it is; *why is a code when it can't be done.

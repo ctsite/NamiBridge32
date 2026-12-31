@@ -3094,6 +3094,269 @@ static void updating_devices(void)
 // one to come. Whatever happens again after a longer pause must work.
 #define LONG_MS (26u * 86400u * 1000u)
 
+// ---- Reading one that sleeps ---------------------------------------------------------
+
+static uint16_t dozing;         // it fetches nothing
+
+static bool dozes(uint16_t node)
+{
+    return node == dozing;
+}
+
+static void doze(sim_t *d, bool asleep)
+{
+    dozing = asleep ? d->node : 0;
+    d->sleeping = asleep;
+    ncp.away = dozes;
+}
+
+// "name=state:value …", then what was counted.
+static bool reads_are(const zb_dev_t *z, const char *want)
+{
+    char t[600] = "";
+    size_t n = 0;
+    cJSON *o = zb_net_later_json(z);
+    const cJSON *x;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItem(o, "items"))
+    {
+        char *v = cJSON_PrintUnformatted(cJSON_GetObjectItem(x, "value"));
+        n += (size_t)snprintf(t + n, sizeof(t) - n, "%s=%s%s%s ", cJSON_GetObjectItem(x, "name")->valuestring,
+                              cJSON_GetObjectItem(x, "state")->valuestring, v ? ":" : "", v ? v : "");
+        free(v);
+    }
+    snprintf(t + n, sizeof(t) - n, "%s", cJSON_GetObjectItem(o, "state")->valuestring);
+    cJSON_Delete(o);
+    if (strcmp(t, want)) {
+        printf("reads: %s\n       %s expected\n", t, want);
+    }
+    return !strcmp(t, want);
+}
+
+static int counted_reads(const zb_dev_t *z, const char *what)
+{
+    cJSON *o = zb_net_later_json(z);
+    const cJSON *x = cJSON_GetObjectItem(o, what);
+    const int n = cJSON_IsNumber(x) ? x->valueint : -1;
+    cJSON_Delete(o);
+    return n;
+}
+
+// How often it says so in what the page shows of the last tries.
+static int in_log(const zb_dev_t *z, const char *what)
+{
+    int n = 0;
+    cJSON *o = zb_net_later_json(z);
+    const cJSON *x;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItem(o, "log"))
+    {
+        n += !strcmp(cJSON_GetObjectItem(x, "what")->valuestring, what);
+    }
+    cJSON_Delete(o);
+    return n;
+}
+
+static zb_dev_t *a_sleeper(sim_t **out, uint16_t node)
+{
+    static const uint16_t in[] = {0x0000, 0x0001, 0x0402, 0x0405}, o[] = {0x0019};
+    sim_t *p = add_sim(node, false, "Made up", "Sleeper");
+    add_ep(p, 1, in, 4, o, 1);
+    p->battery = 150;
+    p->temperature = 2150;
+    p->humidity = 5500;
+    *out = p;
+    return join(p);
+}
+
+#define AWAKE(p) say(p, 1, 0x0402, 0, "18010A0000295708")
+
+static void sleeping_ones(void)
+{
+    static const zb_later_t T[] = {{"Temperature", 0}}, TWO[] = {{"Temperature", 1}, {"TemperatureMinMeasuredValue", 1}},
+                            ALL[] = {{"Humidity", 0}, {"BatteryPercentage", 0}, {"ModelId", 0}, {"Temperature", 0}},
+                            NO[] = {{"Nothing", 0}}, V[] = {{"BatteryVoltage", 0}},
+                            PLAIN[] = {{"0402/0000", 0}, {"0000/0005", 0}, {"0402/0001", 0}};
+    static const char *const READ[] = {"Temperature"};
+    begin();
+    sim_t *p, *q;
+    zb_dev_t *z = a_sleeper(&p, 0x4E5F);
+    CHECK(z && z->ready && z->sleepy);
+    if (!z) {
+        return;
+    }
+    z->battery_at = clock_utc; // not asked for that as well
+    CHECK(!zb_net_later_state(z) && reads_are(z, "none"));
+    CHECK(!strcmp(zb_net_later_begin(z, NO, 1, false), "unknown_attribute") && !zb_net_later_state(z));
+    CHECK(!strcmp(zb_net_later_begin(z, T, 0, false), "bad_request"));
+
+    // It fetches what waits for it though it says nothing: answered at once.
+    CHECK(!zb_net_later_begin(z, T, 1, false));
+    run(1000);
+    CHECK(reads_are(z, "Temperature=value:21.5 done") && counted_reads(z, "asked") == 1 && counted_reads(z, "got") == 1);
+
+    // It sleeps for hours. One question, then nothing until it says a word, and nobody takes it for gone.
+    doze(p, true);
+    run(40000);
+    int marks = got.events[ZB_EV_HEARD], sends = ncp.sends;
+    CHECK(!zb_net_later_begin(z, ALL, 4, false));
+    run(4 * 3600000);
+    CHECK(reads_are(z, "Humidity=waiting BatteryPercentage=waiting ModelId=waiting Temperature=waiting waiting"));
+    CHECK(counted_reads(z, "asked") == 2 && !counted_reads(z, "got") && !counted_reads(z, "woke") && in_log(z, "lost") == 2);
+    CHECK(!z->failed && got.events[ZB_EV_HEARD] == marks && ncp.sends < sends + 400);
+    doze(p, false);
+    say(p, 1, 0x0405, 0, "18020A0000219411"); // humidity, by itself
+    run(3000);
+    CHECK(reads_are(z, "Humidity=value:45 BatteryPercentage=value:75 ModelId=value:\"Sleeper\" Temperature=value:21.5 done"));
+    CHECK(counted_reads(z, "asked") == 5 && counted_reads(z, "woke") == 1);
+    CHECK(got.events[ZB_EV_HEARD] == marks + 1); // the page is told that it is over
+    run(4 * 3600000);
+    CHECK(!zb_net_later_state(z)); // and it is forgotten
+
+    // Somebody asks, then presses its button. The question from before is gone at
+    // its parent, but the radio hasn't said so yet: it is asked anew all the same.
+    doze(p, true);
+    run(40000);
+    ncp.away_ms = 20000;
+    CHECK(!zb_net_later_begin(z, T, 1, false));
+    run(9000);
+    doze(p, false);
+    say(p, 1, 0x0405, 0, "18020A0000219411");
+    run(400);
+    CHECK(reads_are(z, "Temperature=value:21.5 done") && counted_reads(z, "asked") == 2 && in_log(z, "lost") == 1);
+    run(30000);
+    CHECK(counted_reads(z, "asked") == 2 && in_log(z, "lost") == 1); // the radio's word comes late, and counts no more
+    // It tells it by itself, which doesn't say that it had the question.
+    doze(p, true);
+    CHECK(!zb_net_later_begin(z, T, 1, false));
+    run(3000);
+    AWAKE(p);
+    run(30000);
+    CHECK(reads_are(z, "Temperature=value:21.35 done") && !counted_reads(z, "got") && counted_reads(z, "woke") == 1 && !in_log(z, "got"));
+    // Its parent still has it when it wakes, and it gets lost all the same: asked once more, at once.
+    doze(p, true);
+    ncp.away_ms = 5000;
+    CHECK(!zb_net_later_begin(z, V, 1, false));
+    run(3000);
+    doze(p, false);
+    say(p, 1, 0x0405, 0, "18020A0000219411");
+    run(1000);
+    CHECK(counted_reads(z, "asked") == 1 && reads_are(z, "BatteryVoltage=waiting waiting"));
+    run(1500);
+    CHECK(reads_are(z, "BatteryVoltage=none done") && counted_reads(z, "asked") == 2 && counted_reads(z, "woke") == 1);
+    // One that is heard and never fetches anything is asked once for each word, not on and on.
+    doze(p, true);
+    CHECK(!zb_net_later_begin(z, V, 1, false));
+    run(20000);
+    AWAKE(p);
+    run(60000);
+    CHECK(counted_reads(z, "asked") == 2 && in_log(z, "lost") == 2);
+    doze(p, false);
+    ncp.away_ms = 0;
+    zb_net_later_end(z);
+
+    // One value it doesn't have: it says so, and isn't asked again.
+    int asked = p->questions;
+    CHECK(!zb_net_later_begin(z, TWO, 2, false));
+    run(1000);
+    CHECK(reads_are(z, "Temperature=value:21.5 TemperatureMinMeasuredValue=none done") && p->questions == asked + 1);
+
+    // By numbers, as the device says it.
+    CHECK(!zb_net_later_begin(z, PLAIN, 3, false));
+    run(1000);
+    CHECK(reads_are(z, "0402/0000=value:2150 0000/0005=value:\"Sleeper\" 0402/0001=none done"));
+
+    // It has the question and doesn't answer: that is something else than asleep.
+    p->deaf = true;
+    CHECK(!zb_net_later_begin(z, V, 1, false));
+    run(10000);
+    CHECK(reads_are(z, "BatteryVoltage=silent waiting") && counted_reads(z, "got") == 1);
+    for (int i = 0; i < 2; i++) {
+        AWAKE(p);
+        run(10000);
+    }
+    CHECK(reads_are(z, "BatteryVoltage=silent done") && counted_reads(z, "asked") == 3 && !z->failed);
+    AWAKE(p);
+    run(3000);
+    CHECK(counted_reads(z, "asked") == 3);
+    p->deaf = false;
+
+    // Often: one question after the other, for five minutes, and it goes on waiting then.
+    doze(p, true);
+    run(40000);
+    CHECK(!zb_net_later_begin(z, V, 1, true) && counted_reads(z, "often") == 300);
+    run(100000);
+    int n = counted_reads(z, "asked");
+    CHECK(n >= 15 && n <= 19 && reads_are(z, "BatteryVoltage=waiting waiting"));
+    CHECK(counted_reads(z, "often") > 190 && counted_reads(z, "often") <= 200);
+    run(210000);
+    n = counted_reads(z, "asked");
+    CHECK(n >= 45 && n <= 52 && counted_reads(z, "often") == -1 && !strcmp(zb_net_later_state(z), "waiting"));
+    run(60000);
+    CHECK(counted_reads(z, "asked") == n && !z->failed);
+    // Again, and somebody presses its button: the question is there already.
+    CHECK(!zb_net_later_often(z, true));
+    run(20000);
+    CHECK(counted_reads(z, "asked") > n);
+    // Only one device at a time, but others may wait.
+    zb_dev_t *y = a_sleeper(&q, 0x5A5A);
+    y->battery_at = clock_utc;
+    CHECK(!strcmp(zb_net_later_begin(y, T, 1, true), "busy") && !zb_net_later_state(y));
+    CHECK(!zb_net_later_begin(y, T, 1, false));
+    run(1000);
+    CHECK(reads_are(y, "Temperature=value:21.5 done") && !strcmp(zb_net_later_state(z), "waiting"));
+    CHECK(!strcmp(zb_net_later_often(y, true), "not_running"));
+    CHECK(!zb_net_later_often(z, false) && counted_reads(z, "often") == -1);
+    n = counted_reads(z, "asked");
+    run(60000);
+    CHECK(counted_reads(z, "asked") == n);
+    doze(p, false);
+    AWAKE(p);
+    run(2000);
+    CHECK(!strcmp(zb_net_later_state(z), "done"));
+    zb_net_later_end(z);
+    CHECK(reads_are(z, "none"));
+
+    // While it is asked, somebody else's messages go on as before: a command isn't
+    // held up, and one that reads it and gets nothing marks it as always.
+    doze(p, true);
+    run(40000);
+    CHECK(!zb_net_later_begin(z, V, 1, true));
+    run(20000);
+    CHECK(!z->failed);
+    const zb_target_t t = {.dev = z};
+    CHECK(!zb_net_read(&t, READ, 1));
+    run(60000);
+    CHECK(z->failed);
+    doze(p, false);
+    run(8000); // fetched by itself: the answer clears the mark
+    CHECK(!z->failed && !strcmp(zb_net_later_state(z), "done"));
+
+    // After a day nobody waits any more. A device that goes takes it along.
+    doze(p, true);
+    run(40000);
+    CHECK(!zb_net_later_begin(z, T, 1, false));
+    run(86390000);
+    CHECK(!strcmp(zb_net_later_state(z), "waiting"));
+    run(20000);
+    CHECK(reads_are(z, "Temperature=waiting expired"));
+    CHECK(!zb_net_later_begin(z, T, 1, true));
+    run(100);
+    zb_net_remove(z);
+    run(30000);
+    zb_net_stop();
+
+    // One that speaks in data points is asked for all of them at once.
+    begin();
+    p = a_tuya(0x1A2B, "_TZE200_fjjbhx9d", "1:1:0 2:2:500 7:1:1 8:2:1000");
+    z = join(p);
+    CHECK(z && z->ready);
+    static const zb_later_t POINTS[] = {{"Power", 2}, {"Dimmer", 2}};
+    asked = p->asked_points;
+    CHECK(!zb_net_later_begin(z, POINTS, 2, false));
+    run(1000);
+    CHECK(reads_are(z, "Power=value:1 Dimmer=value:254 done") && p->asked_points == asked + 1);
+    zb_net_stop();
+}
+
 static void long_quiet(void)
 {
     begin();
@@ -3404,6 +3667,10 @@ int main(int argc, char **argv)
         ways();
         return report("test_zb_net");
     }
+    if (argc > 1 && !strcmp(argv[1], "sleeping")) {
+        sleeping_ones();
+        return report("test_zb_net");
+    }
     joining();
     opening();
     lending();
@@ -3428,6 +3695,7 @@ int main(int argc, char **argv)
     kinds();
     data_points();
     updating_devices();
+    sleeping_ones();
     long_quiet();
     anything();
     any_command();

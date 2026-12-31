@@ -125,7 +125,7 @@ $(BUILD)/test_zb_bsl: test_zb_bsl.c nb_features.h check.h $(ZB)/src/zb_bsl.c $(Z
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -o $@ test_zb_bsl.c $(ZB)/src/zb_bsl.c $(ZB)/src/zb_util.c -lm
 
-ZB_NET := $(ZB)/src/zb_net.c $(ZB)/src/zb_interview.c $(ZB)/src/zb_tuya.c $(ZB)/src/zb_ts_dev.c $(ZB)/src/zb_ota.c $(ZB)/src/zb_map.c $(ZB)/src/zb_dev.c $(ZB)/src/zb_cmnd.c $(ZB)/src/zb_ties.c $(ZB)/src/zb_twins.c
+ZB_NET := $(ZB)/src/zb_net.c $(ZB)/src/zb_interview.c $(ZB)/src/zb_tuya.c $(ZB)/src/zb_ts_dev.c $(ZB)/src/zb_ota.c $(ZB)/src/zb_reads.c $(ZB)/src/zb_map.c $(ZB)/src/zb_dev.c $(ZB)/src/zb_cmnd.c $(ZB)/src/zb_ties.c $(ZB)/src/zb_twins.c
 $(BUILD)/test_zb_net: test_zb_net.c sim.c sim.h fake_ncp.c fake_ncp.h check.h $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_zb_net.c sim.c fake_ncp.c $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(BUILD)/cJSON.o -lm

@@ -37,6 +37,8 @@
 //                         on Tuya's devices (zb_tuya.c)
 //   USE_TUYA_DEVICES      what the data points of Tuya's TS0601 devices mean, for
 //                         some 1,400 makers' codes (zb_ts0601.c, zb_ts_dev.c)
+//   USE_READ_LATER        what is to be read of a device that sleeps waits until
+//                         it wakes (zb_reads.c); not on the ZB-GW03
 //   USE_DEVICE_UPDATES    new firmware for Zigbee devices, over the air (zb_ota.c).
 //                         CONFIG_NB_DEVICE_UPDATES=n leaves it out
 //   USE_YEELIGHT          Yeelight lamps on the home's network as devices
@@ -146,6 +148,10 @@
 
 #if CONFIG_NB_DEVICE_UPDATES
 #define USE_DEVICE_UPDATES
+#endif
+
+#if CONFIG_NB_READ_LATER
+#define USE_READ_LATER
 #endif
 
 #if CONFIG_NB_YEELIGHT

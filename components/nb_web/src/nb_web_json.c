@@ -96,6 +96,9 @@ cJSON *json_info(const web_ctx_t *ctx)
 #ifdef USE_DEVICE_UPDATES
         "device_updates",
 #endif
+#ifdef USE_READ_LATER
+        "read_later",
+#endif
 #ifdef USE_CIRCUITS
         "circuits",
 #endif

@@ -287,6 +287,17 @@ One row on the device's page, *Settings* (`tuya.js`): the light behind the keys,
 - Settings of one key are under the key's own name.
 - They are in the device, and the page says so: they last without the bridge.
 
+## Reading a device that sleeps
+
+A battery device hears a question only in the moment in which it wakes. `wake.js` has the bridge wait for that moment: *Read When It Wakes*, in a build with `USE_READ_LATER`.
+
+- **It is among the rest of what a device can do**, and only for one that sleeps. While something is wanted of a device it stands in sight on the device's page, with how far it is, since the bridge goes on without the page.
+- **What can be chosen is what the device's clusters have**, each with what it said last. The battery and the model stand there once, whichever key tells them. Anything else can be typed, by its name or its numbers.
+- **The card at the top says where it stands, by what the device did**: it hasn't woken; it woke and missed the question; it had the question and doesn't answer. These three look alike everywhere else, and each needs something else done: press its button, bring it closer, or give up.
+- **What was asked and what came back face each other**, the bridge at the left, the device at the right. A dashed one never arrived, or never came. Questions that were lost one after the other are one line with their number.
+- **A value that isn't there says why** in its own row: the device doesn't have it, or it said nothing.
+- *Keep Asking* is for finding a fault with the device in one's hand, so it ends by itself after 5 minutes and shows how long it goes on. It costs the device's battery, which is why it is never on from the start.
+
 ## The firmware of a device
 
 Only in a build with `USE_DEVICE_UPDATES`, as the releases for all three boards are. `updates.js`.

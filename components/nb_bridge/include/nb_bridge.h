@@ -76,6 +76,11 @@ const char *nb_bridge_device_interview(const char *ieee);
 cJSON *nb_bridge_device_settings_json(const char *ieee);
 const char *nb_bridge_device_settings_ask(const char *ieee, bool anew); // anew: also what there is, whatever is known of its kind
 const char *nb_bridge_device_settings_set(const char *ieee, const cJSON *body);  // {"key","ep","value"}
+// Reading one that sleeps (zb_net.h), USE_READ_LATER. The JSON is NULL without such a device.
+cJSON *nb_bridge_device_reads_json(const char *ieee);
+const char *nb_bridge_device_reads_begin(const char *ieee, const cJSON *body); // {"read":["Name",{"name","ep"},…],"often"}
+const char *nb_bridge_device_reads_often(const char *ieee, bool on);
+const char *nb_bridge_device_reads_end(const char *ieee);
 // New firmware for it (zb_net.h), USE_DEVICE_UPDATES. begin has the image given back by drop().
 cJSON *nb_bridge_device_fw_json(const char *ieee);
 const char *nb_bridge_device_fw_ask(const char *ieee);

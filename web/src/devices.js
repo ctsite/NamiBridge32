@@ -1109,6 +1109,7 @@ V.device = function () {
   else h += hd(t('dvSig')) + card((d.ble ? row(t('bl.by'), 'Bluetooth') + row(t('sig'), sig, sigCls(d.lqi)) : '<button type="button" class="r" data-a="nav" data-v="#map/' + d.ieee + '"><span class="k">' + T('sig') + '</span><span class="v ' + (byWifi(d) ? '' : sigCls(d.lqi)) + '">' + esc(sig) + '</span>' + CHEV + '</button>') +
     (d.battery != null ? row(t('batt'), t('u.pct', {n: d.battery}) + (d.battery_at ? t('sep') + agoOf(S.now / 1000 - d.battery_at) : ''), low(d) ? 'bad' : '') : '') + row(t('heardAt'), h2 == null ? '—' : h2 < 90 ? t('justNow') : t('agoT', {t: dur(h2)})), 't0');
   if (can('relay')) h += rlPart(d);
+  if (can('read_later')) h += wkRow(d, true);
   if (can('topics')) h += tpRow(d);
   h += '<button type="button" class="disc' + (S.more ? ' open' : '') + '" data-a="more" aria-expanded="' + !!S.more + '">' + T('more') + CHEV + '</button>';
   if (S.more) h += moreOf(d);
@@ -1124,6 +1125,7 @@ function moreOf(d) {
     var v = e.values || {};
     h += hd(t('mo.ep', {n: e.id}) + (e.name ? t('sep') + e.name : '')) + card(Object.keys(v).length ? Object.keys(v).map(function (k) { return '<div class="r"><span class="k mono">' + esc(k) + '</span><span class="v mono">' + esc(typeof v[k] === 'object' ? JSON.stringify(v[k]) : v[k]) + '</span></div>'; }).join('') : row(t('mo.none'), ' '), 't0');
   });
+  if (can('read_later')) h = wkRow(d) + h;
   return own(d) ? h : h + hd(t('mo.send')) + '<form data-f="raw"><div class="card t0">' + mqField('rw-ep', t('mo.epL'), {mode: 'numeric', flt: 'd3', ph: '1'}) + mqField('rw-cmd', t('mo.cmd'), {ph: 'Power', max: 32}) + mqField('rw-v', t('mo.val'), {ph: '1', max: 40}) + '</div>' +
     btn(t('mo.go'), null, {type: 'submit', cls: 'b2 sm mt', off: !S.v['rw-cmd']}) + '</form>';
 }
