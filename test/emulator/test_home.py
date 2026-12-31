@@ -1663,7 +1663,10 @@ def lamps(b):
     check(now()["Power"] == 1, "what wasn't sent isn't believed")
     b.api("DELETE", "devices/" + LAMP)
     check(LAMP not in b.devices(), "it can be removed")
-    check("%X" % me[1] not in re.sub(r"Sent [0-9A-F]+", "", b.console()), "the log doesn't tell who controls it")
+    # It has three or four digits, so the time of a line or a piece of a longer number may be the same by chance.
+    said = [l for l in re.sub(r"Sent [0-9A-F]+|(?m:^[A-Z] \(\d+\))", "", b.console()).splitlines()
+            if re.search(r"(?i)(?<![0-9a-z])(0x0*)?(%X|%d)(?![0-9a-z])" % (me[1], me[1]), l)]
+    check(not said, "the log doesn't tell who controls it", said[:3])
 
 
 def choice(b):
