@@ -76,6 +76,7 @@ typedef struct {
     uint16_t tag;           // comes back in the sent event
     const uint8_t *data;
     uint8_t len;
+    bool beside;            // to a neighbor, with no search for a route
 } zb_aps_out_t;
 
 typedef struct {
@@ -105,6 +106,10 @@ typedef struct {
     uint16_t node;
     uint8_t type;           // 0 coordinator, 1 router, 2 end device
     uint8_t lqi;            // 0 when unknown (a child)
+    // Told by EZSP only.
+    uint8_t age;            // of a router's last sign of life, in steps of some 16 s
+    uint8_t out_cost;       // 0: it didn't say how well it hears us
+    bool sleepy;            // a child that fetches its messages
 } zb_neighbor_t;
 
 typedef struct {

@@ -105,8 +105,8 @@ function loadAll() { return Promise.all([loadDevices(), loadRules(), loadGroups(
 ENTER.triggers = function () { loadAll().then(R); };
 // Somebody else may change them, too: the list is read again now and then.
 POLL.triggers = [5000, function () { return Promise.all([Date.now() - TR.at > 30000 ? loadRules() : loadRuns(), loadDevices()]); }];
-function trRow(x, to, name, text, extra) {
-  return '<div class="r lr"><button type="button" class="lrb" data-a="nav" data-v="#' + to + '/' + esc(x.id) + '"><span class="tx"><span class="t1"' + langAttr(name) + '>' + esc(name) + '</span><span class="t2">' + esc(text) + '</span>' +
+function trRow(x, to, name, text, extra, rests) {
+  return '<div class="r lr' + (rests ? ' idle' : '') + '"><button type="button" class="lrb" data-a="nav" data-v="#' + to + '/' + esc(x.id) + '"><span class="tx"><span class="t1"' + langAttr(name) + '>' + esc(name) + '</span><span class="t2">' + esc(text) + '</span>' +
     (extra || '') + '</span>' + CHEV + '</button>' + sw(x.on !== false, 'trOn', to + '/' + x.id, name) + '</div>';
 }
 function ranText(id) {
@@ -121,10 +121,11 @@ V.triggers = function () {
   if (!rs.length && !ls.length) {
     return h + '<p class="lead">' + T('trNoneLead') + '</p>' + trKinds();
   }
-  if (D.list.some(function (d) { return dvOff(d) && usesOf(d.ieee).length; })) h += alertW(t(rpOn() ? 'rp.trig' : 'zbo.trig'));
-  if (ls.length) h += hd(t('lkHd')) + card(ls.map(function (l) { return trRow(l, 'link', l.name || t('lkOne'), linkText(l), ranText('link/' + l.id)); }).join(''), 't0');
-  if (rs.length) h += hd(t('trHd')) + card(rs.map(function (r) { return trRow(r, 'trigger', r.name || t('trOne'), sentence(r), ranText(r.id)); }).join(''), 't0');
-  return h;
+  var some = D.list.some(function (d) { return dvOff(d) && usesOf(d.ieee).length; }), idle = function (x) { return rpMode() && rpRests(x) ? '<span class="t3">' + T('rp.rests') + '</span>' : ''; };
+  if (some && !rpMode()) h += alertW(t('zbo.trig'));
+  if (ls.length) h += hd(t('lkHd')) + card(ls.map(function (l) { return trRow(l, 'link', l.name || t('lkOne'), linkText(l), idle(l) || ranText('link/' + l.id), idle(l)); }).join(''), 't0');
+  if (rs.length) h += hd(t('trHd')) + card(rs.map(function (r) { return trRow(r, 'trigger', r.name || t('trOne'), sentence(r), idle(r) || ranText(r.id), idle(r)); }).join(''), 't0');
+  return h + (some && rpMode() ? '<p class="note">' + T('rp.trig') + '</p>' : '');
 };
 function trKinds() {
   return kinds([['#link/new', plate([1, 0], 42), 'link'], ['#trigger/new', '<span class="tile dv">' + ic('triggers', 24) + '</span>', 'trigger']]);
@@ -319,7 +320,7 @@ function pick(what, title, lead) {
 }
 function pickable(d, e, what) {
   var k = kindOf(d);
-  if (!d.known || k === 'relay') return false;
+  if (!d.known || k === 'relay' || rpMode() && dvOff(d)) return false; // one that rests stays where it already is
   if (what === 'member' && S.dr.kind === 'group' && own(d)) return false; // groups are Zigbee's
   if (what !== 'do' && what !== 'member') return (what === 'when' || k !== 'remote') && !!choices(what, d, e.id).length;
   return k !== 'remote' && (takes(e, 6) || what === 'do' && takes(e, 258));
@@ -391,7 +392,7 @@ SHEETS.pick = function (sh) {
   if (OTHERS[w]) h += hd(t('pkOther')) + '<div class="pills lft">' + OTHERS[w].filter(function (o) { return o !== 'yeelight' || can(o); }).map(function (o) { return '<button type="button" class="pill" data-a="pkOther" data-v="' + o + '"' + dis(pkFull()) + '>' + T('ot.' + o) + '</button>'; }).join('') + '</div>';
   h += finder('pk-q', t('findDev'));
   if (w === 'do') {
-    var gs = groupsOf().filter(function (g) { return groupFound(g, q); });
+    var gs = rpMode() ? [] : groupsOf().filter(function (g) { return groupFound(g, q); });
     if (gs.length) h += hd(t('seg.groups')) + card(gs.map(function (g) { return pkRow(groupTile(), groupName(g.id), groupLine(g), 'g/' + g.id, one); }).join(''), 't0');
   }
   var list = placesOf(w).filter(function (p) { return found(p.d, q) && !has(p.d.ieee, p.e.id); });

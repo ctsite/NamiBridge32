@@ -136,6 +136,14 @@ static esp_err_t map(web_ctx_t *ctx)
     return chunked_end(ctx->req);
 }
 
+#ifdef USE_ZIGBEE_REPEATER
+static esp_err_t near(web_ctx_t *ctx)
+{
+    chunked(ctx->req); // nothing is on its way before the first part
+    return nb_bridge_near(sink, ctx->req) ? chunked_end(ctx->req) : web_error(ctx->req, 409, "offline");
+}
+#endif
+
 static esp_err_t permit(web_ctx_t *ctx)
 {
     cJSON *b = body_json(ctx, 256);
@@ -257,6 +265,14 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
                           : b ? nb_bridge_device_settings_set(ieee, b) : "bad_request";
         cJSON_Delete(b);
         return answer(ctx, why);
+    }
+#endif
+#ifdef USE_WIFI_BACKUP
+    if (!strcmp(what, "relay") && m == HTTP_POST) {
+        return answer(ctx, nb_bridge_relay_test(ieee));
+    }
+    if (!strcmp(what, "relay") && m == HTTP_GET) {
+        return web_json(ctx->req, 200, nb_bridge_relay_test_json(ieee));
     }
 #endif
     const bool command = !strcmp(what, "command") && m == HTTP_POST;
@@ -550,6 +566,12 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
 #ifdef USE_YEELIGHT
         {"yeelight", GET | POST | PUT},
 #endif
+#ifdef USE_WIFI_BACKUP
+        {"relays", GET},
+#endif
+#ifdef USE_ZIGBEE_REPEATER
+        {"zigbee/near", GET},
+#endif
     };
     const char *p = ctx->path;
     const int m = ctx->req->method;
@@ -582,9 +604,17 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
     } else if (!strcmp(p, "restarts")) {
         *result = web_json(ctx->req, 200, nb_bridge_restarts_json());
 #endif
+#ifdef USE_WIFI_BACKUP
+    } else if (!strcmp(p, "relays")) {
+        *result = web_json(ctx->req, 200, nb_bridge_relays_json());
+#endif
 #ifdef USE_YEELIGHT
     } else if (!strcmp(p, "yeelight")) {
         *result = yeelight(ctx);
+#endif
+#ifdef USE_ZIGBEE_REPEATER
+    } else if (!strcmp(p, "zigbee/near")) {
+        *result = near(ctx);
 #endif
     } else {
         switch (at) {

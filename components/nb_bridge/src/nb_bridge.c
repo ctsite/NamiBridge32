@@ -65,8 +65,13 @@ static struct {
     int n_off;                  // so many
     cJSON *off_names;           // and what they and their keys are called
     bool repeater;              // because the radio strengthens another network
+    bool as_repeater;           // what the settings say, also while Zigbee is off
     zb_router_status_t rp;      // as the page sees it
-    char rp_do;                 // what the page wants of it: 's'earch, 'j'oin, 'l'eave
+    zb_neighbor_t *rp_near;     // and whom it hears
+    int rp_n_near;
+    uint8_t rp_ieee[8];
+    uint16_t rp_node;
+    char rp_do;                 // what the page wants of it: 's'earch, 'j'oin, 'l'eave, 't'est
     uint16_t rp_pan;
     char leave;                 // LEAVE, or 0
     char after[72];             // AFTER, or ""
@@ -84,7 +89,7 @@ static struct {
     bool dirty;                 // devices to be stored
     uint32_t dirty_ms, values_ms;
     volatile bool writing;      // files_task() runs, and the next five are its own
-    bool save, groups, names;
+    bool save, groups, names, relays, carrier;
     char *starts;
     cJSON *kinds;
     uint32_t form_ms;
@@ -526,6 +531,8 @@ static void save_devices(void)
 #endif
     if (!s.erased) {
         names_save();
+        relays_save();
+        carrier_save();
     }
     // The sensors first: once they have a file, those in the other don't count.
     bool ok = save_list(SENSORS_FILE, sensors_at);
@@ -603,6 +610,22 @@ static void write_files(void)
         xSemaphoreTake(s.save_lock, portMAX_DELAY);
         if (!s.erased) {
             names_save();
+        }
+        xSemaphoreGive(s.save_lock);
+    }
+    if (s.relays) {
+        s.relays = false;
+        xSemaphoreTake(s.save_lock, portMAX_DELAY);
+        if (!s.erased) {
+            relays_save();
+        }
+        xSemaphoreGive(s.save_lock);
+    }
+    if (s.carrier) {
+        s.carrier = false;
+        xSemaphoreTake(s.save_lock, portMAX_DELAY);
+        if (!s.erased) {
+            carrier_save();
         }
         xSemaphoreGive(s.save_lock);
     }
@@ -898,6 +921,7 @@ static void h_event(void *c, zb_event_t ev, zb_dev_t *d)
         s.was = topics_was(d);
         topics_now(&s.was, NULL);
         ha_gone(d);
+        relays_gone(d);
         s.full_rev = ++s.rev;
         store_soon();
         break;
@@ -1155,11 +1179,29 @@ static void repeater_tick(void)
         zb_router_join(pan);
     } else if (what == 'l') {
         zb_router_leave();
+    } else if (what == 't') {
+        zb_router_test();
     }
     const zb_router_status_t *st = zb_router_status();
+    const zb_neighbor_t *near;
+    const int n = st->looked != s.rp.looked ? zb_router_near(&near, false) : -1; // that task's own until here
     lock();
     s.rp = *st;
+    s.rp.test.running |= s.rp_do == 't'; // asked for meanwhile
+    if (n >= 0) {
+        free(s.rp_near);
+        s.rp_near = n ? malloc((size_t)n * sizeof(*near)) : NULL;
+        s.rp_n_near = s.rp_near ? n : 0;
+        if (s.rp_near) {
+            memcpy(s.rp_near, near, (size_t)n * sizeof(*near));
+        }
+    }
+    zb_router_self_t me;
+    zb_router_self(&me);
+    memcpy(s.rp_ieee, me.ieee, 8);
+    s.rp_node = me.node;
     unlock();
+    carrier_tick();
 #endif
 }
 
@@ -1225,14 +1267,21 @@ static void bridge_task(void *arg)
     static const zb_host_t HOST = {.lock = h_lock, .unlock = h_unlock, .utc = h_utc, .utc_offset = h_offset,
                                    .values = h_values, .message = h_message, .event = h_event,
                                    .find = h_find, .command = h_command, .route = circuits_route,
-                                   .unheard = h_unheard, .groups = h_groups};
+                                   .unheard = h_unheard, .groups = h_groups,
+#ifdef USE_WIFI_BACKUP
+                                   .relayed = relays_there, .relay = relays_send, .router = relays_told,
+#endif
+    };
 #ifdef USE_ZIGBEE_ZNP
     const zb_radio_t *radio = &zb_radio_znp;
 #else
     const zb_radio_t *radio = &zb_radio_ezsp;
 #endif
 #ifdef USE_ZIGBEE_REPEATER
-    radio = s.repeater ? &zb_radio_router : radio;
+    if (s.repeater) {
+        radio = &zb_radio_router;
+    }
+    carrier_start(s.repeater);
 #endif
     zb_net_start(s.off && !s.repeater ? &RADIO_OFF : radio, radio_port(), &HOST);
     s.values_ms = now_ms() + VALUES_EVERY_MS;
@@ -1272,6 +1321,7 @@ static void bridge_task(void *arg)
         sensors_tick();
         lamps_tick();
         yeelights_tick();
+        relays_tick();
         leave_tick();
         keep_network();
         watchdog_tick(t);
@@ -1284,10 +1334,12 @@ static void bridge_task(void *arg)
             }
             s.groups = groups_due();
             s.names = names_due();
+            s.relays = relays_due();
+            s.carrier = carrier_due();
 #ifdef USE_TUYA_SETTINGS
             s.kinds = zb_net_settings_learned();
 #endif
-            s.writing = s.starts || s.save || s.groups || s.names || s.kinds;
+            s.writing = s.starts || s.save || s.groups || s.names || s.relays || s.carrier || s.kinds;
             if (s.writing && xTaskCreate(files_task, "files", FILES_STACK, NULL, 3, NULL) != pdPASS) {
                 unlock();
                 write_files(); // without the room for it, here
@@ -1301,6 +1353,7 @@ static void bridge_task(void *arg)
         }
         form_tick();
         yeelights_poll();
+        relays_poll();
     }
 }
 
@@ -1348,7 +1401,8 @@ bool bridge_zigbee_on(void)
         strlcpy(s.after, nb_json_str(doc, AFTER, ""), sizeof(s.after));
         on = zigbee_wanted(doc) && !s.after[0];
 #ifdef USE_ZIGBEE_REPEATER
-        s.repeater = on && nb_json_bool(doc, "repeater", false);
+        s.as_repeater = nb_json_bool(doc, "repeater", false);
+        s.repeater = on && s.as_repeater;
 #endif
         cJSON_Delete(doc);
     }
@@ -1386,6 +1440,9 @@ esp_err_t nb_bridge_start(void)
     s.own_drivers = zb_driver_own();
     zb_net_drivers(s.drivers, s.own_drivers);
     load_devices();
+    if (!s.off) {
+        relays_load();
+    }
     groups_load();
     names_load();
     move_load();
@@ -1422,10 +1479,34 @@ static void repeater_json(cJSON *o)
             cJSON_AddItemToArray(a, n);
         }
     } else if (s.rp.channel) {
+        char t[20];
         put_open(o, s.rp.pan, s.rp.channel, s.rp.lqi);
         cJSON_AddBoolToObject(o, "direct", s.rp.direct);
         cJSON_AddNumberToObject(o, "children", s.rp.children);
+        cJSON_AddNumberToObject(o, "near", s.rp.n_near);
+        snprintf(t, sizeof(t), "0x%04X", s.rp_node);
+        cJSON_AddStringToObject(o, "node", t);
+        zb_ieee_text(t, s.rp_ieee);
+        cJSON_AddStringToObject(o, "ieee", t);
+        snprintf(t, sizeof(t), "0x%04X", s.rp.hop);
+        s.rp.hop == 0xFFFF ? cJSON_AddNullToObject(o, "via") : cJSON_AddStringToObject(o, "via", t);
+        s.rp.rssi ? cJSON_AddNumberToObject(o, "rssi", s.rp.rssi) : cJSON_AddNullToObject(o, "rssi");
+        s.rp.silent_s == UINT32_MAX ? cJSON_AddNullToObject(o, "silent_s") : cJSON_AddNumberToObject(o, "silent_s", s.rp.silent_s);
+        cJSON_AddNumberToObject(o, "power", s.rp.power);
+        const zb_router_test_t *q = &s.rp.test;
+        if (q->running || q->sent) {
+            cJSON *a = cJSON_AddObjectToObject(o, "test");
+            cJSON_AddBoolToObject(a, "running", q->running);
+            cJSON_AddNumberToObject(a, "sent", q->sent);
+            cJSON_AddNumberToObject(a, "answered", q->answered);
+            if (q->answered) {
+                cJSON_AddNumberToObject(a, "avg", q->avg);
+                cJSON_AddNumberToObject(a, "min", q->min);
+                cJSON_AddNumberToObject(a, "max", q->max);
+            }
+        }
     }
+    carrier_json(o);
 }
 
 cJSON *nb_bridge_zigbee_json(void)
@@ -1434,6 +1515,7 @@ cJSON *nb_bridge_zigbee_json(void)
     lock();
     cJSON_AddBoolToObject(o, "on", bridge_zigbee_on());
     cJSON_AddBoolToObject(o, "repeater", s.repeater);
+    cJSON_AddStringToObject(o, "role", nb_bridge_role());
     cJSON_AddStringToObject(o, "state", state_name());
     cJSON_AddStringToObject(o, "firmware", s.repeater && s.rp.version ? s.rp.version : zb_net_version());
     cJSON_AddStringToObject(o, "firmware_file", nb_bridge_radio_format());
@@ -1533,9 +1615,17 @@ const char *nb_bridge_zigbee_set(const cJSON *body, bool *restart)
     if (!why && nb_settings_save("zigbee", doc) != ESP_OK) {
         why = "storage";
     }
+    if (!why && !*restart) { // with one, it changes with everything else
+        s.as_repeater = nb_json_bool(doc, "repeater", false);
+    }
     cJSON_Delete(doc);
     unlock();
     return why;
+}
+
+const char *nb_bridge_role(void)
+{
+    return s.as_repeater ? "repeater" : "coordinator";
 }
 
 const char *nb_bridge_repeater(const cJSON *body)
@@ -1544,18 +1634,65 @@ const char *nb_bridge_repeater(const cJSON *body)
     const char *why = NULL;
     lock();
     const char *st = state_name();
-    if (!cJSON_IsString(what) || !strchr("sjl", what->valuestring[0])) {
+    const cJSON *on = get(body, "on");
+    if (cJSON_IsString(what) && !strcmp(what->valuestring, "carry")) {
+#ifdef USE_WIFI_CARRIER
+        why = !cJSON_IsBool(on) ? "bad_request" : NULL;
+        if (!why) {
+            carrier_set(cJSON_IsTrue(on));
+        }
+#else
+        (void)on;
+        why = "not_supported";
+#endif
+    } else if (!cJSON_IsString(what) || !what->valuestring[0] || !strchr("sjlt", what->valuestring[0])) {
         why = "bad_request";
-    } else if (!s.repeater || (what->valuestring[0] == 'l' ? strcmp(st, "online") && strcmp(st, "resuming")
-                                                           : strcmp(st, "no_network") && strcmp(st, "choosing"))) {
+    } else if (!s.repeater || (what->valuestring[0] == 't'   ? strcmp(st, "online") || s.rp.hop == 0xFFFF
+                               : what->valuestring[0] == 'l' ? strcmp(st, "online") && strcmp(st, "resuming")
+                                                             : strcmp(st, "no_network") && strcmp(st, "choosing"))) {
         why = "offline";
     } else {
         s.rp_do = what->valuestring[0];
+        if (s.rp_do == 't' && !s.rp.test.running) {
+            s.rp.test = (zb_router_test_t){.running = true}; // not the last one's result until it begins
+        }
         s.rp_pan = cJSON_IsString(pan) ? (uint16_t)strtoul(pan->valuestring, NULL, 0) : 0;
     }
     unlock();
     return why;
 }
+
+#ifdef USE_ZIGBEE_REPEATER
+// Whom it hears in that network. False: it is on none.
+bool nb_bridge_near(nb_sink_t out, void *ctx)
+{
+    static const char *const TYPE[] = {"coordinator", "router", "end"};
+    lock();
+    const bool there = s.repeater && !strcmp(state_name(), "online");
+    const int n = there ? s.rp_n_near : 0;
+    zb_neighbor_t *near = n ? malloc((size_t)n * sizeof(*near)) : NULL;
+    if (near) {
+        memcpy(near, s.rp_near, (size_t)n * sizeof(*near));
+    }
+    unlock();
+    if (!there) {
+        return false;
+    }
+    bool ok = out(ctx, "{\"devices\":[", 12);
+    for (int i = 0; ok && near && i < n; i++) {
+        char t[112], ieee[20];
+        zb_ieee_text(ieee, near[i].ieee);
+        const int k = snprintf(t, sizeof(t), "%s{\"node\":\"0x%04X\",\"type\":\"%s\",\"lqi\":%u,\"ieee\":\"%s\"}", i ? "," : "",
+                               near[i].node, TYPE[near[i].type < 3 ? near[i].type : 1], near[i].lqi, ieee);
+        ok = out(ctx, t, (size_t)k);
+    }
+    if (ok) {
+        out(ctx, "]}", 2);
+    }
+    free(near);
+    return true;
+}
+#endif
 
 static bool send_json(nb_sink_t out, void *ctx, const char *before, cJSON *o)
 {
@@ -1630,6 +1767,7 @@ void nb_bridge_devices(uint32_t since, nb_bridge_asked_t how, nb_sink_t out, voi
                 cJSON_ReplaceItemInObjectCaseSensitive(o, "lamp", cJSON_CreateNumber(lamps_follows(d)));
             }
             circuits_json(d, o);
+            relays_json(d, o);
             const char *locked = d->ble ? sensors_locked(d) : NULL;
             if (locked) {
                 cJSON_AddStringToObject(o, "key", locked);
@@ -1740,7 +1878,7 @@ const char *nb_bridge_device_edit(const char *ieee, const cJSON *body)
     lock();
     zb_dev_t *d = device(ieee);
     const cJSON *name = get(body, "name"), *eps = get(body, "eps"), *mqtt = get(body, "mqtt"), *e;
-    const cJSON *fed = get(body, "fed"), *others = get(body, "others");
+    const cJSON *fed = get(body, "fed"), *others = get(body, "others"), *relay = get(body, "relay");
     if (!d) {
         why = missing();
     } else if (name && (!cJSON_IsString(name) || !zb_name_valid(name->valuestring))) {
@@ -1764,6 +1902,9 @@ const char *nb_bridge_device_edit(const char *ieee, const cJSON *body)
         why = circuits_check(d, fed, others);
     }
     if (!why) {
+        why = relays_check(d, relay);
+    }
+    if (!why) {
         topics_was_t was = topics_was(d);
         if (mqtt) {
             topics_set(d, mqtt);
@@ -1781,6 +1922,7 @@ const char *nb_bridge_device_edit(const char *ieee, const cJSON *body)
         }
         topics_now(&was, d);
         circuits_set(d, fed, others);
+        relays_set(d, relay);
         touch(d);
         store_soon();
     }

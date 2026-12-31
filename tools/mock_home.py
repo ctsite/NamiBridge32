@@ -262,6 +262,67 @@ class Home:
         self.rev += 1
         self.changed[d["ieee"]] = self.rev
 
+    # ---- over Wi-Fi (nb_relay.c) ----
+
+    def zigrouters(self, what):
+        """Two ZigRouters; with "door" and "away" the first carries for the bedroom's lamp."""
+        self.rl_says, self.rl_at, self.rl_test = "ready", {}, {}
+        self.carries = what != "off" and self.board != "cable"
+        self.rl_result, self.rl_after = "delivered", 0.3 if self.still else 2
+        self.wired, self.rl_wired = False, False    # on a cable: the bridge, the ZigRouters
+        if what in ("none", "off"):
+            return
+        for node, name, up, side in ((0x1A21, "Stairs ZigRouter", (0x1A02, 171), (0x1A04, 188)), (0x1A22, "陽台 ZigRouter", (0x1A09, 120), (0x1A0A, 96))):
+            self.add(device(node, name, "ZBBridge", [None], [0, 0xFCA0], [], {}))
+            self.up[node] = up
+            self.side.append((node, *side))
+        if what in ("door", "away"):
+            self.at(0x1A04)["relay"] = {"by": self.at(0x1A21)["ieee"]}
+            self.rl_at[self.at(0x1A21)["ieee"]] = {"since": 0, "used": time.time() - 12}
+            self.door(what == "door")
+            self.rl_says = "ready" if what == "door" else "away"
+
+    def door(self, closed):
+        """Zigbee doesn't reach the bedroom's lamp any more, or it does again."""
+        self.at(0x1A04)["relay"]["now"] = closed
+        self.touch(self.at(0x1A04))
+
+    def rl_state(self, by):
+        r = self.rl_at.setdefault(by, {"since": time.time(), "used": None})
+        says = "no_key" if time.time() - r["since"] < self.rl_after and self.rl_says == "ready" else self.rl_says
+        if r.get("says") != says:   # the page is told of the devices that go by it
+            r["says"] = says
+            for x in self.devices.values():
+                if (x.get("relay") or {}).get("by") == by:
+                    self.touch(x)
+        return says
+
+    def rl_list(self):
+        out, used = [], {x["relay"]["by"] for x in self.devices.values() if x.get("relay")}
+        for i, x in self.devices.items():
+            if any(0xFCA0 in e["in"] for e in x["eps"]):
+                r = {"ieee": i}
+                if i in used:
+                    r.update(state=self.rl_state(i), host="ZigRouter-%s" % i[-4:], ip="192.168.1.41")
+                    if r["state"] == "ready":
+                        r["rssi"] = 0 if self.rl_wired else -64
+                    if self.rl_at[i]["used"]:
+                        r["used"] = int(time.time() - self.rl_at[i]["used"])
+                out.append(r)
+        return out
+
+    def set_relay(self, x, d):
+        if "relay" not in d:
+            return None
+        by = (d["relay"] or {}).get("by")
+        if by and (x["sleepy"] or by == x["ieee"] or by not in {r["ieee"] for r in self.rl_list()}):
+            return "relay"
+        x.pop("relay", None)
+        if by:
+            if not any((o.get("relay") or {}).get("by") == by for o in self.devices.values()):
+                self.rl_at[by] = {"since": time.time(), "used": None}
+            x["relay"] = {"by": by, "now": False}
+
     # ---- lamps on a key of the wall (nb_circuits.c) ----
 
     def circuits(self, what):
@@ -417,6 +478,14 @@ class Home:
                 return self.bt.update(state=self.bt_state())
             if "taken" in d:    # just taken over from another bridge, and nobody has said much yet
                 return self.just_taken()
+            if "carrier" in d:  # as a repeater: what the other network's bridge does with it
+                self.rp["carrier"] = dict(self.rp.get("carrier", {}), **d["carrier"])
+                return
+            if "rp" in d:       # as a repeater: any state, and what it says of its link: {"state": "online", "lqi": 0}
+                self.rp.update({"pan": "0x5A11", "until": time.time() + 26, "says": {}} if "state" in d["rp"] else {})
+                self.rp.update({k: d["rp"][k] for k in ("state", "error") if k in d["rp"]})
+                self.rp["says"].update({k: v for k, v in d["rp"].items() if k not in ("state", "error")})
+                return
             if "map" in d:      # nobody has drawn one yet
                 self.scan.update(running=False, at=0)
                 return
@@ -464,6 +533,14 @@ class Home:
                 return
             if "loop" in d:     # a trigger, or link/<id>, that kept setting itself off
                 self.status.setdefault(d["loop"], {"count": 0})["loop"] = True
+                return
+            if "door" in d:     # it closes, or is open again
+                return self.door(d["door"])
+            if "wired" in d:        # which of the two ends are on a cable
+                self.wired, self.rl_wired = "bridge" in d["wired"], "zigrouter" in d["wired"]
+                return
+            if "zigrouter" in d:    # how it is found, and what a test comes to
+                self.rl_says, self.rl_result = d["zigrouter"], d.get("result", self.rl_result)
                 return
             if "press" in d:
                 return self.press(d["node"], d["ep"], d["press"])
@@ -515,7 +592,7 @@ class Home:
             why = self.answer(method, path, query, d, body)
             if not waited and isinstance(why, dict):
                 why["waited"] = False
-        return (400 if why not in ("no_device", "no_rule", "no_driver") else 404, {"error": why}) if isinstance(why, str) else (200, why or {})
+        return (400 if why not in ("no_device", "no_rule", "no_driver") else 404, {"error": why}) if isinstance(why, str) else (200, {} if why is None else why)
 
     def wait(self, query):
         """GET devices?since=&wait=: until there is news or its time is up. False when there is no room for one more."""
@@ -656,6 +733,9 @@ class Home:
             return {"restart": True}
         return None
 
+    def role(self):
+        return "repeater" if self.rp else "coordinator"
+
     # Of the made-up networks, the first search finds none that is open, the
     # second one two of them.
     def repeater(self):
@@ -664,15 +744,35 @@ class Home:
             r.update(state="no_network", error="closed") if r["tries"] == 1 else r.update(state="choosing")
         elif r["state"] == "joining" and over:
             r["state"] = "online"
-        o = {"on": True, "repeater": True, "state": r["state"], **self.radio_is(), "permit": 0,
+        o = {"on": True, "role": "repeater", "repeater": True, "state": r["state"], **self.radio_is({"old_firmware": "7.4.5.0", "no_answer": ""}.get(r["state"])), "permit": 0,
              "devices": sum(not x.get("ble") and not x.get("lan") for x in self.devices.values()), "error": r["error"],
              "left": max(0, 26 + int(r["until"] - time.time())) if r["state"] == "searching" else 0}
         if r["state"] == "choosing":
             o["networks"] = [{"pan": "0x5A11", "channel": 15, "lqi": 168}, {"pan": "0x5A22", "channel": 25, "lqi": 61}]
         if r["state"] == "online":
             weak = r["pan"] == "0x5A22"
-            o.update(pan=r["pan"], channel=25 if weak else 15, lqi=61 if weak else 168, direct=not weak, children=0 if weak else 3)
+            o.update(pan=r["pan"], channel=25 if weak else 15, lqi=61 if weak else 168, direct=not weak, children=0 if weak else 2)
+            o.update(node="0x3B9C", ieee="FADEC000A55A9F9C", via="0x1E64" if weak else "0x0000", near=len(self.rp_near(weak)), power=20)
+            o.update(r.get("says", {}))
+            if r.get("test"):
+                o["test"] = self.rp_test()
+        if self.carries:
+            o["carrier"] = dict({"on": True, "key": False, "linked": False}, **r.get("carrier", {}))
         return o
+
+    # Who a repeater hears: the coordinator, routers and what sleeps behind it.
+    def rp_near(self, weak):
+        far = [("0x1E64", "router", 61), ("0xC3D8", "router", 34)]
+        return [dict(node=n, type=k, lqi=q, ieee="FADEC000A55A%s" % n[2:]) for n, k, q in (far if weak else [
+            ("0x0000", "coordinator", 168), ("0x4F2A", "router", 231), ("0x91C3", "router", 188), ("0x2D07", "end", 0), ("0xB6E0", "router", 152),
+            ("0x7A15", "end", 0), ("0xC3D8", "router", 96), ("0x1E64", "router", 58)])]
+
+    # Four questions to the next hop, one after the other.
+    def rp_test(self):
+        ms, n = [18, 27, 41, 22], min(4, int((time.time() - self.rp["test"]) / 0.5))
+        got = [] if self.rp.get("says", {}).get("mute") else ms[:n]
+        o = {"running": n < 4, "sent": min(4, n + 1), "answered": len(got)}
+        return dict(o, avg=round(sum(got) / len(got)), min=min(got), max=max(got)) if got else o
 
     # As nb_groups.c: a list from before a change is refused, and while Zigbee
     # rests only names change.
@@ -694,18 +794,22 @@ class Home:
             r.update(state="joining", pan=d["pan"], until=time.time() + 1.5)
         elif do == "leave":
             r.update(state="no_network", error="")
+        elif do == "test":
+            if r["state"] != "online":
+                return "offline"
+            r["test"] = time.time()
+        elif do == "carry" and isinstance(d.get("on"), bool):
+            r["carrier"] = dict(r.get("carrier", {}), on=d["on"])
         else:
             return "bad_request"
 
     def shown(self, x):
         on = self.board in ("zbbpro", "mr5u") and self.zb_on
-        return dict({k: v for k, v in x.items() if k not in ("broken", "full")}, **({"settings": True} if on and settable(x) else {}), **({"firmware": True} if self.with_updates and x["ready"] and not x.get("ble") and not x.get("lan") else {}))
+        return dict({k: v for k, v in x.items() if k not in ("broken", "full")}, **({"settings": True} if on and settable(x) else {}), **({"relay": dict(x["relay"], state=self.rl_state(x["relay"]["by"]))} if x.get("relay") else {}), **({"firmware": True} if self.with_updates and x["ready"] and not x.get("ble") and not x.get("lan") else {}))
 
     # Lamps on the network, as nb_yeelight.c finds them: two answer everybody,
     # one only when it is asked by its address, which ends in .9.
     def yeelight(self, method, d):
-        if self.board == "zbgw03":
-            return "not_supported"
         now = time.time()
         there = [{"id": "00021A2B3C4D5E6F", "model": "desklamp", "host": "192.168.1.31"}, {"id": "000200000A0B0C0D", "model": "ceiling10", "host": "192.168.1.44"},
                  {"id": "0002000000EE0001", "model": "stripe", "host": "192.168.1.9"}]
@@ -847,14 +951,14 @@ class Home:
             changed = self.zb_on != d.get("on", self.zb_on) or bool(self.rp) != d.get("repeater", bool(self.rp))
             self.zb_on = d.get("on", self.zb_on)
             if d.get("repeater", bool(self.rp)) != bool(self.rp):
-                self.rp = {"state": "no_network", "error": "", "tries": 0, "until": 0} if d["repeater"] else None
+                self.rp = {"state": "no_network", "error": "", "tries": 0, "until": 0, "says": {}} if d["repeater"] else None
             self.rev += 1
             self.full = self.rev
             self.bt["state"] = self.bt_state()
             return {"restart": changed}
         if not self.zb_on:
             if what == ("GET", "zigbee"):
-                return {"on": False, "state": "disabled", **self.radio_is(""), "devices": sum(not x.get("ble") and not x.get("lan") for x in self.devices.values()), "permit": 0, **({"after": self.after} if self.after else {})}
+                return {"on": False, "role": self.role(), "repeater": False, "state": "disabled", **self.radio_is(""), "devices": sum(not x.get("ble") and not x.get("lan") for x in self.devices.values()), "permit": 0, **({"after": self.after} if self.after else {})}
             if what == ("PUT", "groups"):
                 return self.put_groups(d, "zigbee_off")
             if what in (("POST", "groups/command"), ("POST", "zigbee/permit"), ("POST", "map/scan")):
@@ -862,6 +966,8 @@ class Home:
         if self.rp:
             if what == ("GET", "zigbee"):
                 return self.repeater()
+            if what == ("GET", "zigbee/near"):
+                return {"devices": self.rp_near(self.rp.get("pan") == "0x5A22")} if self.rp["state"] == "online" else "offline"
             if what == ("POST", "zigbee/repeater"):
                 return self.repeater_do(d)
             if what == ("PUT", "groups"):
@@ -872,8 +978,8 @@ class Home:
                 return "offline"
         if what == ("GET", "zigbee"):
             if self.radio != "online":
-                return {"on": True, "state": self.radio, **self.radio_is("EZSP 13"), "devices": 0, "permit": 0}
-            return {"on": True, "repeater": False, "state": "online", **self.radio_is(), "devices": len(self.devices), "permit": left, "channel": 20, "pan": "0x147D", "ieee": "FADEC000A55A0000"}
+                return {"on": True, "role": "coordinator", "state": self.radio, **self.radio_is("EZSP 13"), "devices": 0, "permit": 0}
+            return {"on": True, "role": "coordinator", "repeater": False, "state": "online", **self.radio_is(), "devices": len(self.devices), "permit": left, "channel": 20, "pan": "0x147D", "ieee": "FADEC000A55A0000"}
         if what == ("POST", "zigbee/permit"):
             self.permit_until = time.time() + d.get("seconds", 0)
             return None
@@ -957,6 +1063,9 @@ class Home:
             return {"type": "namibridge32-zigbee", "pan": 5245, "channel": 20, "key": "made up"}
         if path in ("zigbee/network", "zigbee/new-network"):
             return None
+        for x in list(self.devices.values()):
+            if x.get("relay"):
+                self.rl_state(x["relay"]["by"])
         if what == ("GET", "devices"):
             for x in self.devices.values():     # the app, a moment after it is asked for
                 if x["ieee"] == self.lamp.get("hear") and time.time() > self.lamp["at"] + 1:
@@ -969,6 +1078,8 @@ class Home:
                     "presses": [{k: p[k] for k in ("dev", "ep", "press")} for p in self.presses if since and p["rev"] > since],
                     "devices": [self.shown(x)
                                 for i, x in self.devices.items() if every or self.changed[i] > since]}
+        if what == ("GET", "relays"):
+            return self.rl_list()
         if what == ("GET", "map"):
             links = [[u, n, q, 1 if n in self.asleep else 2] for n, (u, q) in self.up.items()] + [[a, b, q, 2] for a, b, q in self.side]
             routes = [[n, 0, u] for n, (u, q) in self.up.items() if n not in self.asleep]
@@ -1045,10 +1156,27 @@ class Home:
                     del x["mqtt"]
             if self.set_fed(x, d):
                 return "fed"
+            if self.set_relay(x, d):
+                return "relay"
             x["name"] = d.get("name", x["name"])
             for e in x["eps"]:
                 e["name"] = d.get("eps", {}).get(str(e["id"]), e.get("name"))
             self.touch(x)
+        elif m.group(2) == "relay":
+            by = (x.get("relay") or {}).get("by")
+            if method == "GET":
+                at = self.rl_test.get(x["ieee"])
+                if not at:
+                    return {"state": "none"}
+                if time.time() - at < (0.4 if self.still else 1.5):
+                    return {"state": "working"}
+                says = self.rl_state(by) if by else "unknown"
+                if says == "ready" and self.rl_result == "delivered":
+                    self.rl_at[by]["used"] = time.time()
+                return {"state": "done", "result": self.rl_result if says == "ready" else says}
+            if not by:
+                return "relay"
+            self.rl_test = {x["ieee"]: time.time()}
         elif m.group(2) == "command":
             return self.command(x["ieee"], d)
         elif m.group(2) == "interview" and self.with_updates:
@@ -1078,6 +1206,8 @@ class Home:
                   "ShutterLift": lambda: {"CurrentPositionLiftPercentage": v[0]}, "ShutterStop": dict}
         if d.get("cmd") not in set_to:
             return "unknown_command"
+        if (x.get("relay") or {}).get("now"):
+            self.rl_at[x["relay"]["by"]]["used"] = time.time()
         was = e["values"].get("Power")
         e["values"].update(set_to[d["cmd"]]())
         x["seen"] = int(time.time())

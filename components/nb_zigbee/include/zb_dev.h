@@ -60,6 +60,43 @@ typedef struct {
 } zb_fed_t;
 #endif
 
+#ifdef USE_WIFI_BACKUP
+// The router beside a device that is asked over Wi-Fi when Zigbee doesn't reach it.
+typedef struct {
+    uint8_t by[8];
+    bool no_reports;            // it is left alone: nothing asks it to report to that router (zb_ties.c)
+
+    // Not stored:
+    bool lost;                  // Zigbee didn't deliver the last message; until it is heard again
+    bool reached;               // the router did, since then
+    uint32_t lost_ms;           // when Zigbee was last tried
+    uint32_t said_ms;           // when the router last handed over something it said
+#ifdef USE_WIFI_BACKUP_FIRST
+    bool first;                 // asked before Zigbee is, for a trial
+#endif
+    uint8_t sure;               // a bit for each of ep[] that told its Power since its last command
+} zb_way_t;
+
+#define ZB_TIES_MAX 8
+
+// A router it reports to besides us (zb_ties.c), as long as a binding may be left.
+// More than one, when another was chosen before the bindings to the last were undone.
+typedef struct zb_tie {
+    struct zb_tie *next;
+    uint8_t by[8];
+    bool done;                  // all are made
+
+    // Not stored:
+    bool undoing, rests;
+    bool unasked;               // none was asked for yet, so none is there
+    bool lost;                  // Zigbee didn't deliver the last question about one
+    bool there;                 // the router was, when the rest began
+    uint8_t tries, refused, rested; // the last: times in a row
+    uint16_t step;
+    uint32_t ms;
+} zb_tie_t;
+#endif
+
 #ifdef USE_HA_DISCOVERY
 // What Home Assistant was told of it (nb_ha.c): numbers made of the messages.
 typedef struct {
@@ -86,6 +123,10 @@ typedef struct zb_dev {
 #ifdef USE_CIRCUITS
     zb_fed_t *fed;              // NULL: it always has power
     uint8_t others[ZB_EP_MAX];  // a switch's keys that ordinary bulbs hang on, too; 0: no more
+#endif
+#ifdef USE_WIFI_BACKUP
+    zb_way_t *way;              // NULL: Zigbee alone
+    zb_tie_t *tie;              // or NULL
 #endif
     char *name;                 // given by somebody, or NULL
     char model[33], manuf[33];
@@ -143,6 +184,13 @@ bool zb_name_valid(const char *name);
 // dev NULL: a switch the bridge knows nothing of. False without memory.
 bool zb_dev_feed(zb_dev_t *d, const uint8_t dev[8], uint8_t ep);
 void zb_dev_others(zb_dev_t *d, const cJSON *list); // numbers of endpoints
+#endif
+
+#ifdef USE_WIFI_BACKUP
+bool zb_dev_way(zb_dev_t *d, const uint8_t by[8]); // NULL: none. False without memory
+zb_tie_t *zb_dev_tied(const zb_dev_t *d, const uint8_t by[8]); // or NULL
+zb_tie_t *zb_dev_tie(zb_dev_t *d, const uint8_t by[8]);        // the one there is, or a new one. NULL when there is no room
+void zb_dev_untie(zb_dev_t *d, const uint8_t by[8]);
 #endif
 
 // Keeps what a report said as the endpoint's last values.

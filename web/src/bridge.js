@@ -7,7 +7,15 @@ function loadBridge() {
   var no = S.hnNo;     // see refreshInfo()
   return api('GET', '/api/bridge').then(function (r) { if (r.ok && no === S.hnNo) { S.bi = r.data; S.bi.rx = Date.now(); } });
 }
-function loadZb() { return api('GET', '/api/zigbee').then(function (r) { if (r.ok) S.zb = r.data; }); }
+function loadZb() { return api('GET', '/api/zigbee').then(function (r) { if (r.ok) { S.zb = r.data; roleIs(r.data.role); } }); }
+// Somebody else has made a repeater of it, or a bridge again: other pages.
+function roleIs(role) {
+  if (!role || S.wait || (role === 'repeater') === rpMode()) return;
+  S.info.role = role;
+  D.ok = false;
+  D.rev = 0;
+  if (inUse()) hashRoute();
+}
 // What was brought over from a Tasmota bridge and has no device here yet.
 function loadNames() {
   return api('GET', '/api/zigbee/names').then(function (r) {
@@ -31,8 +39,6 @@ function mqCls(st) { return {connecting: 'warn', error: 'bad'}[st] || ''; }
 // What this board's firmware can do (GET /api/info).
 function can(f) { return (S.info.features || []).indexOf(f) >= 0; }
 function zbText(z) {
-  if (z.repeater && z.state === 'online') return t('rp.s.on', {n: z.channel});
-  if (z.repeater && rpOut(z)) return t('rp.s.out');
   return z.state === 'online' ? t('zb.chan', {n: z.channel}) : t({disabled: 'zbo.off', old_firmware: 'zb.old'}[z.state] || (RADIO_BAD[z.state] ? 'zb.down' : 'zb.wait'));
 }
 
@@ -42,9 +48,9 @@ V.bridge = function () {
   var b = S.bi || {}, w = b.network || {}, m = b.mqtt || {}, go2 = function (icon, k, v, h, cls, more) {
     return '<button type="button" class="r" data-a="nav" data-v="' + h + '"><span class="mg">' + ic(icon, 22) + '</span><span class="tx' + (more ? '"><span class="t1">' : ' t1">') + esc(k) + (more ? '</span><span class="t2 ok">' + esc(more) + '</span>' : '') + '</span><span class="v fx' + (cls ? ' ' + cls : '') + '">' + esc(v || '') + '</span>' + CHEV + '</button>';
   };
-  return '<h1 class="big">' + T('tab.bridge') + '</h1>' + card(go2('map', t('tab.map'), '', '#map'), 'm16') + card(go2('wifi', t('nt.title'), S.bi ? routeText(w) : '', '#net') + go2('mqtt', t('tab.mqtt'), S.bi ? te('ms.', m.state || 'off') : '', '#mqtt', mqCls(m.state)) +
+  return '<h1 class="big">' + T('tab.bridge') + '</h1>' + (rpMode() ? '' : card(go2('map', t('tab.map'), '', '#map'), 'm16')) + card(go2('wifi', t('nt.title'), S.bi ? routeText(w) : '', '#net') + go2('mqtt', t('tab.mqtt'), S.bi ? te('ms.', m.state || 'off') : '', '#mqtt', mqCls(m.state)) +
     go2('clock', t('tm.t'), tzNow() ? hm(tzMin(tzNow())) : '', '#time'), 'm16') +
-    radiosCard() + card(go2('drivers', t('dr.title'), S.drv && S.drv.length ? String(S.drv.length) : '', '#drivers') + go2('fw', t('tab.fw'), b.version, '#fw', '', S.upd && t('fwAvail', {v: S.upd})) + go2('logs', t('tab.logs'), '', '#logs') + go2('info', t('infoTitle'), '', '#info'), 'm16') +
+    radiosCard() + card((rpMode() ? '' : go2('drivers', t('dr.title'), S.drv && S.drv.length ? String(S.drv.length) : '', '#drivers')) + go2('fw', t('tab.fw'), b.version, '#fw', '', S.upd && t('fwAvail', {v: S.upd})) + go2('logs', t('tab.logs'), '', '#logs') + go2('info', t('infoTitle'), '', '#info'), 'm16') +
     card(link(t('restart'), 'restartAsk') + (adm() === 'set' ? link(t('signOut'), 'logout') : ''), 'm16');
 };
 // The two radios side by side: over Wi-Fi some boards have room for only one
@@ -58,7 +64,9 @@ function radiosCard() {
   var z = S.zb, b = S.bt;
   if (!z || !b) return card(skel(t('loading'), 2), 'm16');
   var both = b.state !== 'none', run = btRuns(b), ar = can('around') && btOn(), odd = {restart: 'bl.later', failed: 'bl.not', memory: 'bl.not'}[b.state];
-  return card(radioRow('d.relay', 'Zigbee', zbText(z), z.state === 'old_firmware' || rpOut(z) ? 'warn' : RADIO_BAD[z.state] ? 'bad' : '', '#zigbee', sw(z.on, 'zbSet', z.on ? 'off' : 'on', 'Zigbee')) +
+  // As a repeater it has a tab for what it does: here is the radio alone, and
+  // no switch, since the way back is to its own network.
+  return card(radioRow('d.relay', rpMode() ? t('rp.radio') : 'Zigbee', rpMode() && !RADIO_BAD[z.state] ? z.firmware || '—' : zbText(z), z.state === 'old_firmware' ? 'warn' : RADIO_BAD[z.state] ? 'bad' : '', '#zigbee', rpMode() ? '' : sw(z.on, 'zbSet', z.on ? 'off' : 'on', 'Zigbee')) +
     (both ? radioRow('bt', t('bl.name'), ar ? arNear() : t(!run ? 'zbo.off' : odd || 'bl.on'), odd && run ? 'warn' : '', ar && '#around', sw(run, 'btSet', null, t('bl.name'), null, S.busy.bt)) : ''), 'm16') +
     (!both ? '' : odd && run ? btNote() : b.one_radio ? '<p class="note">' + T('zbo.one') + '</p>' : run ? '<p class="note">' + esc(btHears()) + '</p>' : '');
 }
@@ -100,7 +108,8 @@ A.zbSetGo = function () {
   }).then(function (r) {
     S.busy.ask = false;
     if (!r.ok) sh.err = errText(r);
-    else if (r.data.restart) waitRestart(t('waitRestart'), location.hash);
+    else if (r.data.restart) waitRestart(t('waitRestart'), sh.to || location.hash);
+    else if (sh.to) { S.sheet = null; loadZb().then(R); } // while Zigbee is off nothing restarts
     else S.sheet = null;
     R();
   });
@@ -110,14 +119,14 @@ A.zbSetGo = function () {
 
 LEAVE.zigbee = function () { S.zbErr = null; };
 ENTER.zigbee = function () { loadZb().then(R); loadNames().then(R); if (can('move')) loadMv().then(R); };
-POLL.zigbee = [function () { return S.zb && S.zb.repeater ? 1000 : 2000; }, function () { return Promise.all([loadZb(), loadNames(), can('move') && loadMv()]); }];
+POLL.zigbee = [2000, function () { return Promise.all([loadZb(), loadNames(), can('move') && loadMv()]); }];
 V.zigbee = function () {
-  var z = S.zb, h = head(t('zb.title'), t('zb.lead'));
+  var z = S.zb, h = rpMode() ? head(t('rp.radio')) : head(t('zb.title'), t('zb.lead'));
   if (!z) return h + card(skel(t('loading'), 3), 'm16');
   if (S.zbUp) return h + progress(t('zb.fwUp', {f: S.zbUp.file}), S.zbUp.pct, T('zb.fwKeep'));
   if (S.zbErr) h += '<div class="alert" role="alert"><span class="bad">' + ic('bang', 22) + '</span><span class="tx"><b>' + T('zb.fwBad') + '</b>' + esc(S.zbErr) + '</span></div>';
-  if (z.state === 'disabled') return h + (z.after ? alertW(t('zbo.after', {host: z.after})) : '') + zbOffCard() + (can('move') ? card(mvRow(), 'm24') : '');
-  if (z.repeater && z.state !== 'old_firmware') return repeaterView(z);
+  if (z.state === 'disabled' && !rpMode()) return h + (z.after ? alertW(t('zbo.after', {host: z.after})) : '') + zbOffCard() + (can('move') ? card(mvRow(), 'm24') : '');
+  if (rpMode()) return h + (z.state === 'old_firmware' ? radioFirst() : RADIO_BAD[z.state] ? radioAlert(z.state) : '') + card(row(t('zb.radio'), z.firmware) + (z.state === 'old_firmware' ? '' : radioFwRow()), 'm16', z.state !== 'old_firmware' && 'radio') + dropErr('radio');
   if (z.state === 'old_firmware') return h + radioFirst() + card(row(t('zb.radio'), z.firmware), 'm16') + oldNames();
   h += radioAlert(z.state) + card(row(t('zb.dev'), z.devices) + row(t('bi.chan'), z.channel) + row('PAN ID', z.pan) + row(t('zb.radio'), z.firmware) + (z.firmware_file ? radioFwRow() : ''), 'm16', z.firmware_file && 'radio') + dropErr('radio');
   h += hd(t('zb.bk')) + card(link(t('zb.save'), 'zbSave', null, '', ic('fw', 20)) + link(t('zb.load'), 'zbLoad'), 't0') + '<p class="note">' + T('zb.bkNote') + '</p>';
@@ -126,49 +135,6 @@ V.zigbee = function () {
   return h + card(link(t('zb.new'), 'zbNew', null, 'bd'), 'm24');
 };
 
-// ---- As a repeater ---------------------------------------------------------------
-
-// The radio strengthens somebody else's network and the bridge's own rests.
-// Out of a network there is one step, search; what went wrong last time is
-// said in its place, with what to do about it.
-function rpOut(z) { return z.repeater && {no_network: 1, choosing: 1, searching: 1, joining: 1}[z.state]; }
-function repeaterView(z) {
-  var on = z.state === 'online', hunt = z.state === 'searching', q = lqiOf(z.lqi),
-    k = {online: 'on', searching: 'look', joining: 'join', choosing: 'pick'}[z.state] || z.error || 'new';
-  if (!on && !rpOut(z)) return head(t('rp.title')) + radioAlert(z.state) + rpOwn(z);
-  var h = '<div class="hero' + (hunt || on ? ' ripple' : '') + (hunt ? ' on' : '') + '">' + (hunt ? '<b>0:' + ('0' + z.left).slice(-2) + '</b>' : z.state === 'joining' ? spin(36) : ic('d.relay', 36)) + '</div>' + head(te('rp.t.', k), te('rp.l.', k));
-  if (on) {
-    h += (z.lqi && q === 'weak' ? alertW(t('rp.weak')) : '') + card(row(t('bi.chan'), z.channel) + row('PAN ID', z.pan) + row(t('rp.way'), z.lqi ? t(z.direct ? 'rp.direct' : 'rp.via', {q: t('lq.' + q)}) : '—', z.lqi ? lqiCls(z.lqi) : '') +
-      row(t('rp.kids'), z.children) + link(t('rp.leave'), 'rpLeave'), 'm16');
-  } else if (z.networks) h += card(z.networks.map(function (n) {
-    return '<button type="button" class="r" data-a="rpDo" data-v="' + esc(n.pan) + '"><span class="tx"><span class="t1">' + T('zb.chan', {n: n.channel}) + '</span><span class="t2">PAN ID ' + esc(n.pan) + '</span></span><span class="v fx ' + lqiCls(n.lqi) + '">' + T('lq.' + lqiOf(n.lqi)) + '</span>' + CHEV + '</button>';
-  }).join(''), 'm16');
-  if (z.state === 'no_network' || z.networks) h += btn(t(z.networks ? 'lm.again' : 'rp.find'), 'rpDo', {cls: z.networks ? 'b2 mt' : 'mt', off: S.busy.rp});
-  return h + rpOwn(z);
-}
-function rpOwn(z) {
-  return hd(t('rp.own')) + card(link(t('rp.back'), 'rpBack'), 't0') + '<p class="note">' + Tn('rp.rest', z.devices) + '</p>' +
-    card(row(t('zb.radio'), z.firmware) + radioFwRow(), 'm24', 'radio') + dropErr('radio');
-}
-function rpSend(body) {
-  S.busy.rp = true;
-  return api('POST', '/api/zigbee/repeater', body).then(function (r) {
-    if (!r.ok) fail(r);
-    return new Promise(function (go) { setTimeout(go, 300); }); // the radio's turn
-  }).then(loadZb).then(function () { S.busy.rp = false; S.sheet = null; R(); });
-}
-// Searches, or joins the one that was picked.
-A.rpDo = function (pan) { rpSend(pan ? {'do': 'join', pan: pan} : {'do': 'search'}); };
-A.rpLeave = function () { ask(t('rp.leaveQ'), t('rp.leaveLead'), t('rp.leave'), 'rpLeaveGo'); };
-A.rpLeaveGo = function () { rpSend({'do': 'leave'}); };
-A.rpAsk = function () {
-  ask(t('rp.q'), tn('rp.qLead', S.zb.devices), t('rp.go'), 'zbSetGo');
-  S.sheet.put = {repeater: true};
-};
-A.rpBack = function () {
-  ask(t('rp.backQ'), t('rp.backLead'), t('rp.back'), 'zbSetGo');
-  S.sheet.put = {repeater: false};
-};
 // Names from the bridge this one takes over from.
 function oldNames() {
   var n = S.nms;
@@ -227,7 +193,7 @@ function radioFwRow() {
   return '<button type="button" class="r lnk" data-a="zbFw"><span class="tx">' + T('zb.fw') + dropLine() + '</span></button>';
 }
 A.zbFwGo = function () {
-  var f = S.sheet.file, x = new XMLHttpRequest();
+  var f = S.sheet.file, from = S.scr, x = new XMLHttpRequest();
   S.sheet = null;
   S.zbUp = {file: f.name, pct: 0};
   if (location.hash !== '#zigbee') location.hash = '#zigbee'; // its progress is there
@@ -240,7 +206,7 @@ A.zbFwGo = function () {
     try { d = JSON.parse(x.responseText); } catch (e) { d = null; }
     S.zbUp = null;
     if (x.status === 401) needLogin();
-    else if (x.status >= 200 && x.status < 300) toast(t('zb.fwDone'));
+    else if (x.status >= 200 && x.status < 300) { toast(t('zb.fwDone')); if (from === 'repeater' && S.scr === 'zigbee') up('#repeater'); }
     else { S.zbErr = te('e.', d && d.error || 'network'); if (S.scr !== 'zigbee') toast(t('zb.fwBad')); }
     loadZb().then(R);
     R();

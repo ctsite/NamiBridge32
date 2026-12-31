@@ -3,7 +3,7 @@
 // Start-up: where the page begins, the URL hash, and the DOM event wiring.
 
 // Screens reachable through the hash (#devices, #device/<address>, ...).
-var SET = {devices: 1, device: 1, circuit: 1, add: 1, lamp: 1, around: 1, keys: 1, topics: 1, tuya: 1, devfw: 1, yeelight: 1, restarts: 1, groups: 1, group: 1, triggers: 1, trigger: 1, link: 1, map: 1, bridge: 1, time: 1, net: 1, info: 1, logs: 1, mqtt: 1, fw: 1, zigbee: 1, move: 1, drivers: 1};
+var SET = {devices: 1, device: 1, circuit: 1, add: 1, lamp: 1, around: 1, keys: 1, topics: 1, tuya: 1, devfw: 1, yeelight: 1, restarts: 1, groups: 1, group: 1, triggers: 1, trigger: 1, link: 1, map: 1, bridge: 1, repeater: 1, rpnear: 1, rpinfo: 1, rprest: 1, time: 1, net: 1, info: 1, logs: 1, mqtt: 1, fw: 1, zigbee: 1, move: 1, drivers: 1};
 
 V.boot = function () { return wait(t('loading')); };
 V.offline = function () {
@@ -80,27 +80,27 @@ function hashRoute(h) {
   if (!h) inStep();
   h = h || location.hash;
   var p = h.replace(/^#\/?/, '').split('/');
-  if (!SET[p[0]] || !V[p[0]] || p[0] === 'lamp' && !can('lamps')) {
+  if (!SET[p[0]] || !V[p[0]] || p[0] === 'lamp' && !can('lamps') || notNow(p[0])) {
     // No such page: the address says what is shown.
-    history.replaceState(null, '', h = '#devices');
+    history.replaceState(null, '', h = firstTab());
     markHist();
-    p = ['devices'];
+    p = [h.slice(1)];
   }
   if (S.at) SPOT[S.at] = window.pageYOffset;
   S.from = S.at;
   // From the bridge's other address, to go on adding it to a home screen.
   var hs = p[1] === 'homescreen' && p[0] === 'devices';
   if (hs) {
-    history.replaceState(null, '', h = '#devices');
+    history.replaceState(null, '', h = firstTab());
     markHist();
-    p = ['devices'];
+    p = [h.slice(1)];
   }
   S.at = h;
   trail(h);
   S.spot = trail.back || TAB_OF[p[0]] === p[0] ? SPOT[h] || 0 : 0;
   S.chg = false;
   go(p[0], p[1] ? decodeURIComponent(p[1]) : null);
-  if (hs && hsBtn('devices')) A.hs();
+  if (hs && hsBtn(p[0])) A.hs();
   if (S.info.usage) usAuto();
 }
 

@@ -42,9 +42,75 @@ void zb_dev_free(zb_dev_t *d)
 #ifdef USE_CIRCUITS
     cJSON_free(d->fed);
 #endif
+#ifdef USE_WIFI_BACKUP
+    cJSON_free(d->way);
+    while (d->tie) {
+        zb_dev_untie(d, d->tie->by);
+    }
+#endif
     free(d->name);
     free(d);
 }
+
+#ifdef USE_WIFI_BACKUP
+bool zb_dev_way(zb_dev_t *d, const uint8_t by[8])
+{
+    cJSON_free(d->way);
+    d->way = by ? cJSON_malloc(sizeof(*d->way)) : NULL;
+    if (d->way) {
+        memset(d->way, 0, sizeof(*d->way));
+        memcpy(d->way->by, by, 8);
+    }
+    return d->way || !by;
+}
+
+zb_tie_t *zb_dev_tied(const zb_dev_t *d, const uint8_t by[8])
+{
+    zb_tie_t *t = d->tie;
+    while (t && memcmp(t->by, by, 8)) {
+        t = t->next;
+    }
+    return t;
+}
+
+zb_tie_t *zb_dev_tie(zb_dev_t *d, const uint8_t by[8])
+{
+    zb_tie_t *t = zb_dev_tied(d, by);
+    int n = 0;
+    for (const zb_tie_t *o = d->tie; o; o = o->next) {
+        n++;
+    }
+    if (!t && n < ZB_TIES_MAX && (t = cJSON_malloc(sizeof(*t))) != NULL) {
+        memset(t, 0, sizeof(*t));
+        memcpy(t->by, by, 8);
+        t->next = d->tie;
+        d->tie = t;
+    }
+    return t;
+}
+
+void zb_dev_untie(zb_dev_t *d, const uint8_t by[8])
+{
+    zb_tie_t *t = zb_dev_tied(d, by);
+    for (zb_tie_t **p = &d->tie; t && *p; p = &(*p)->next) {
+        if (*p == t) {
+            *p = t->next;
+            cJSON_free(t);
+            return;
+        }
+    }
+}
+
+static void tie_from(zb_dev_t *d, const cJSON *o)
+{
+    uint8_t ieee[8];
+    const cJSON *by = cJSON_GetObjectItemCaseSensitive(o, "by");
+    zb_tie_t *t = cJSON_IsString(by) && zb_ieee_parse(ieee, by->valuestring) ? zb_dev_tie(d, ieee) : NULL;
+    if (t) {
+        t->done = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "done"));
+    }
+}
+#endif
 
 #ifdef USE_CIRCUITS
 
@@ -423,6 +489,24 @@ cJSON *zb_dev_json(zb_dev_t *d, bool values)
         }
     }
 #endif
+#ifdef USE_WIFI_BACKUP
+    if (d->way) {
+        zb_ieee_text(t, d->way->by);
+        cJSON *way = cJSON_AddObjectToObject(o, "relay");
+        cJSON_AddStringToObject(way, "by", t);
+        if (d->way->no_reports) {
+            cJSON_AddBoolToObject(way, "reports", false);
+        }
+    }
+    cJSON *ties = d->tie ? cJSON_AddArrayToObject(o, "tied") : NULL;
+    for (const zb_tie_t *is = d->tie; ties && is; is = is->next) {
+        cJSON *tie = cJSON_CreateObject();
+        zb_ieee_text(t, is->by);
+        cJSON_AddStringToObject(tie, "by", t);
+        cJSON_AddBoolToObject(tie, "done", is->done);
+        cJSON_AddItemToArray(ties, tie);
+    }
+#endif
     if (d->manuf_code) {
         cJSON_AddNumberToObject(o, "code", d->manuf_code);
     }
@@ -555,6 +639,18 @@ zb_dev_t *zb_dev_from_json(const cJSON *o)
         zb_dev_feed(d, NULL, 0);
     }
     zb_dev_others(d, cJSON_GetObjectItemCaseSensitive(o, "others"));
+#endif
+#ifdef USE_WIFI_BACKUP
+    const cJSON *way = cJSON_GetObjectItemCaseSensitive(o, "relay"), *relay = cJSON_GetObjectItemCaseSensitive(way, "by");
+    if (cJSON_IsString(relay) && zb_ieee_parse(ieee, relay->valuestring) && zb_dev_way(d, ieee)) {
+        d->way->no_reports = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(way, "reports"));
+    }
+    const cJSON *tied = cJSON_GetObjectItemCaseSensitive(o, "tied"), *tie;
+    tie_from(d, tied); // one alone, as the first builds that had this wrote it
+    cJSON_ArrayForEach(tie, tied)
+    {
+        tie_from(d, tie);
+    }
 #endif
     d->manuf_code = (uint16_t)number(o, "code", 0);
     d->zone_type = (uint16_t)number(o, "zone", zone_of(d));

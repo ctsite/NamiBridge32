@@ -9,6 +9,7 @@
 #include <strings.h>
 
 #include "zb_net_i.h"
+#include "zb_twins.h"
 #include "zb_ts0601.h"
 
 #define TAG "zigbee"
@@ -44,12 +45,18 @@
 #define OCCUPANCY_MS 90000
 #define JUST_HEARD_MS 30000     // whoever spoke within that is there, whatever it missed
 #define CHECKS Q_MAX
+#define WAY_AGAIN_MS 600000     // Zigbee is tried first again when nobody reached the device for so long
+#define RELAY_LATER_MS 200      // it had too much to do
+#define LOOK_MS 1500            // a device that got a question has answered it by then
+#define HELD_MAX 6              // copies of what devices say, waiting for the one over Zigbee
+#define ROUTER 0xFCA0           // ZigRouter's own cluster
 #define PERMIT_TRIES 5
 #define LISTEN_MAX 16
 #define EPOCH_2000 946684800
 #define DAY_S 86400
 
-typedef enum { M_FREE, M_WAITING, M_FLYING } msg_state_t;
+typedef enum { M_FREE, M_WAITING, M_FLYING, M_RELAYED } msg_state_t; // the last: another router is asked to send it
+enum { BY_ZIGBEE = 1, BY_RELAY = 2 };                               // the ways it has been tried
 
 typedef struct {
     msg_state_t state;
@@ -58,6 +65,8 @@ typedef struct {
     uint16_t dst, profile, cluster;
     uint8_t src_ep, dst_ep, len, tries;
     bool slow;                  // to a device that didn't get the last one
+    uint8_t ways;               // it was tried by, for a device that has more than one
+    uint8_t look, look_seq;     // whether that is as wanted already, LOOK_…
     uint16_t tag;
     uint32_t order, born_ms, due_ms, sent_ms;
     uint8_t *data;
@@ -71,6 +80,14 @@ typedef struct {
     uint16_t cluster;
     uint32_t due_ms;
 } check_t;
+
+// What a device said to the router beside it, from its frame control on.
+typedef struct {
+    uint8_t ieee[8], ep, len;
+    uint16_t cluster;
+    uint32_t at_ms, due_ms;
+    uint8_t *data;
+} copy_t;
 
 static struct {
     const zb_radio_t *radio;
@@ -113,6 +130,15 @@ static struct {
     uint8_t gone_at;
     uint32_t gone_ms;
 
+#ifdef USE_WIFI_BACKUP
+    copy_t copy[HELD_MAX];
+    int n_copy;
+    struct {
+        uint16_t node;
+        uint8_t seq;
+    } key, about;               // routers whose answers are awaited
+#endif
+
     // Work for the task that has to happen with the lock released.
     bool do_form_new, do_form, form_restore, do_leave, do_permit, do_restart;
     volatile bool hold, held;   // the UART is lent, see zb_net_hold()
@@ -127,6 +153,7 @@ static struct {
 } s;
 
 static void check_later(uint16_t node, uint16_t group, uint8_t ep, uint16_t cluster, uint32_t extra_ms);
+static void cancel_checks(uint16_t node);
 
 // ---- Helpers --------------------------------------------------------------
 
@@ -322,6 +349,7 @@ static bool replaces(const msg_t *a, const uint8_t *data)
     m->data = memcpy(b, data, a->len);
     m->len = a->len;
     m->born_ms = zn_now();
+    m->ways = m->look = 0;
     // A lamp that is off takes no colour, so that comes after a brightness
     // that waits as well, which turns it on.
     for (msg_t *n; kind >= SET_COLOR && (n = newer_than(m, 0)) != NULL;) {
@@ -418,6 +446,252 @@ bool zn_zdo(uint16_t node, uint16_t cluster, zb_wr_t *w)
                    (uint8_t)w->len);
 }
 
+// ---- Which way a message goes ---------------------------------------------------
+//
+// Over Zigbee, as long as that works. What it didn't deliver to a device with
+// another router beside it goes there over Wi-Fi, and so does what follows,
+// until the device is heard over Zigbee again. Each way is tried once, and what
+// may not be done twice only by one of them.
+
+#ifdef USE_WIFI_BACKUP
+
+enum { LOOK_NOT, LOOK_ASKED, LOOK_THERE, LOOK_DONE }; // not needed or not yet; under way; it has the question; go on
+
+bool zn_relay_there(const zb_dev_t *d, const uint8_t by[8])
+{
+    return d->ready && !d->sleepy && s.host.relayed && s.host.relayed(s.host.ctx, by);
+}
+
+bool zn_carried(uint16_t cluster)
+{
+    switch (cluster) {
+    case 0x0015: // keys, firmware and codes aren't for others to carry
+    case 0x0019:
+    case 0x0021:
+    case 0x0101:
+    case 0x0501: // the codes of a keypad, and what it arms and disarms
+    case 0x0800:
+    case 0x1000:
+        return false;
+    }
+    return true;
+}
+
+// The router that would take it, or NULL. That is the one chosen for the device,
+// but bindings (zb_ties.c) go by the router they are about: with the way over
+// Zigbee closed, nobody else can undo one to a router that isn't chosen any more.
+static const uint8_t *carrier(const msg_t *m, const zb_dev_t *d)
+{
+    if (m->to != ZB_TO_NODE || m->len > ZB_RELAY_MAX || m->prio == Q_REPLY || !d) {
+        return NULL;
+    }
+    if (m->profile) {
+        return d->way && m->profile == ZCL_HA && zn_carried(m->cluster) ? d->way->by : NULL;
+    }
+    if ((m->cluster != ZDO_BIND && m->cluster != ZDO_UNBIND) || m->len != 22) {
+        return NULL;
+    }
+    const uint8_t *to = m->data + 13;
+    const zb_tie_t *t = zb_dev_tied(d, to);
+    return d->way && !memcmp(d->way->by, to, 8) ? d->way->by : t && m->cluster == ZDO_UNBIND ? t->by : NULL;
+}
+
+static zb_tie_t *tie_of(const msg_t *m, const zb_dev_t *d)
+{
+    const uint8_t *by = m->profile ? NULL : carrier(m, d);
+    return by ? zb_dev_tied(d, by) : NULL;
+}
+
+// Its own router, or one it had before.
+static bool chosen(const zb_dev_t *d, const uint8_t *by)
+{
+    return d->way && by && !memcmp(d->way->by, by, 8);
+}
+
+// What may have arrived without a word: whether it does no harm a second time.
+static bool may_repeat(const msg_t *m)
+{
+    return !m->profile || (m->data[0] & 0x03) == 0 || kind_of(m) || // reads and settings; how something is to be
+           (m->cluster == 0x0102 && m->len == 3 && m->data[2] <= 2); // up, down, stop
+}
+
+// The one place that decides. Not by how strong the signal is: that is only
+// known of the last hop to us, and stays what it was when the way is closed.
+static bool by_relay(const msg_t *m)
+{
+    if (m->ways & BY_RELAY) {
+        return false;
+    }
+    const zb_dev_t *d = m->to == ZB_TO_NODE ? zb_net_by_node(m->dst) : NULL;
+    const uint8_t *by = carrier(m, d);
+    if (!by || !zn_relay_there(d, by)) {
+        return false;
+    }
+    if (m->ways & BY_ZIGBEE) {
+        return may_repeat(m);
+    }
+#ifdef USE_WIFI_BACKUP_FIRST
+    if (d->way && d->way->first) {
+        return true;
+    }
+#endif
+    const zb_tie_t *t = tie_of(m, d);
+    if (t && (t->lost || d->failed)) {
+        return true;
+    }
+    // When the other router doesn't reach the device either, it may have been
+    // carried away, and Zigbee is given another chance now and then.
+    return d->way && d->way->lost && (d->way->reached || zn_since(d->way->lost_ms) < WAY_AGAIN_MS);
+}
+
+static void way_lost(zb_dev_t *d)
+{
+    d->way->lost = true;
+    d->way->lost_ms = zn_now();
+}
+
+// It wasn't delivered. Whether that was its one try on the way it went. While
+// the other router isn't there Zigbee tries again, but for what may not be done
+// twice.
+static bool only_once(msg_t *m, zb_dev_t *d)
+{
+    const uint8_t *by = carrier(m, d);
+    if (!by) {
+        return false;
+    }
+    const bool once = (m->ways & BY_RELAY) || zn_relay_there(d, by) || !may_repeat(m);
+    zb_tie_t *t = tie_of(m, d);
+    if (m->state == M_FLYING) {
+        if (d->way) {
+            way_lost(d);
+        }
+        if (t) {
+            t->lost = true;
+        }
+        m->ways |= once ? BY_ZIGBEE : 0;
+    }
+    if (m->ways & BY_RELAY) { // that one didn't reach it either
+        if (chosen(d, by)) {
+            d->way->reached = false;
+        }
+        if (t) {
+            t->lost = false;
+        }
+    }
+    return once;
+}
+
+// Toggled twice, a lamp is as it was. So one that has said how it is since the
+// last command is told how to be instead, before Zigbee has its try.
+static void settle_toggle(msg_t *m)
+{
+    zb_dev_t *d = m->cluster == 0x0006 && m->to == ZB_TO_NODE && m->len == 3 && (m->data[0] & 0x0F) == 0x01 && m->data[2] == 0x02
+                      ? zb_net_by_node(m->dst) : NULL;
+    if (!d || !d->way) {
+        return;
+    }
+    const cJSON *is = zb_dev_value(d, m->dst_ep, "Power");
+    for (int i = 0; i < d->n_ep; i++) {
+        if (d->ep[i].id == m->dst_ep && (d->way->sure >> i & 1) && cJSON_IsNumber(is)) {
+            m->data[2] = is->valuedouble == 0;
+        }
+    }
+}
+
+static void way_told(zb_dev_t *d, uint8_t ep, const cJSON *values)
+{
+    for (int i = 0; d->way && i < d->n_ep; i++) {
+        if (d->ep[i].id == ep && cJSON_GetObjectItemCaseSensitive(values, "Power")) {
+            d->way->sure |= (uint8_t)(1 << i);
+        }
+    }
+}
+
+static void way_unsure(const msg_t *m)
+{
+    for (zb_dev_t *d = m->cluster == 0x0006 || m->cluster == 0x0008 ? s.devs : NULL; d; d = d->next) {
+        if (d->way && (m->to != ZB_TO_NODE || d->node == m->dst)) {
+            d->way->sure = 0;
+        }
+    }
+}
+
+static void way_heard(zb_dev_t *d)
+{
+    if (d->way) {
+        d->way->lost = d->way->reached = false;
+    }
+    for (zb_tie_t *t = d->tie; t; t = t->next) {
+        t->lost = false;
+    }
+}
+
+// Zigbee doesn't deliver, and somebody else does: that is no device that
+// doesn't answer.
+static bool way_reaches(zb_dev_t *d)
+{
+    if (d->way && !d->way->lost) {
+        way_lost(d);
+    }
+    return d->way && d->way->reached && zn_relay_there(d, d->way->by);
+}
+
+// What came of a command to it isn't known yet.
+static bool way_open(uint16_t node)
+{
+    const zb_dev_t *d = zb_net_by_node(node);
+    if (!d || !d->way) {
+        return false;
+    }
+    for (int i = 0; i < Q_MAX; i++) {
+        if (s.q[i].state != M_FREE && s.q[i].prio == Q_USER && s.q[i].to == ZB_TO_NODE && s.q[i].dst == node) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#else
+
+static inline bool by_relay(const msg_t *m)
+{
+    (void)m;
+    return false;
+}
+static inline bool only_once(const msg_t *m, const zb_dev_t *d)
+{
+    (void)m, (void)d;
+    return false;
+}
+static inline void settle_toggle(const msg_t *m)
+{
+    (void)m;
+}
+static inline void way_told(const zb_dev_t *d, uint8_t ep, const cJSON *values)
+{
+    (void)d, (void)ep, (void)values;
+}
+static inline void way_unsure(const msg_t *m)
+{
+    (void)m;
+}
+static inline void way_heard(const zb_dev_t *d)
+{
+    (void)d;
+}
+static inline bool way_reaches(const zb_dev_t *d)
+{
+    (void)d;
+    return false;
+}
+static inline bool way_open(uint16_t node)
+{
+    (void)node;
+    return false;
+}
+
+#endif // USE_WIFI_BACKUP
+
 static bool put_zcl(zb_prio_t prio, zb_to_t to, uint16_t dst, uint8_t ep, uint16_t cluster, const zcl_hdr_t *h,
                     const uint8_t *payload, uint8_t len)
 {
@@ -459,16 +733,27 @@ bool zn_put(zb_prio_t prio, const zb_dev_t *d, uint8_t ep, uint16_t cluster, zcl
 }
 #endif
 
+static uint32_t expires(const msg_t *m)
+{
+    return m->prio == Q_BACKGROUND ? OTHER_EXPIRES_MS : m->prio == Q_ASK ? ASK_EXPIRES_MS : USER_EXPIRES_MS;
+}
+
+static bool under_way(const msg_t *m)
+{
+    return m->state == M_FLYING || m->state == M_RELAYED;
+}
+
 static bool may_broadcast(uint32_t t)
 {
     return !s.bcast_full || t - s.bcast_ms[s.bcast_at] >= BCAST_MS;
 }
 
-// The next message that may go now, or NULL.
-static msg_t *pick(void)
+// The next message that may go now, over Zigbee or by way of another router, or
+// NULL.
+static msg_t *pick(bool relay)
 {
     uint32_t t = zn_now();
-    if (s.state != ZB_RADIO_ONLINE || t - s.paced_ms < PACE_MS) {
+    if (s.state != ZB_RADIO_ONLINE || (!relay && t - s.paced_ms < PACE_MS)) {
         return NULL;
     }
     int flying = 0, late = 0, slow = 0, asking = 0, asked = 0, slow_asked = 0;
@@ -490,7 +775,7 @@ static msg_t *pick(void)
     msg_t *best = NULL;
     for (int i = 0; i < Q_MAX; i++) {
         msg_t *m = &s.q[i];
-        if (m->state != M_WAITING || !zn_after(t, m->due_ms) ||
+        if (m->state != M_WAITING || !zn_after(t, m->due_ms) || t - m->born_ms >= expires(m) || // that ends in queue_tick()
             (best && (m->prio > best->prio || (m->prio == best->prio && (int32_t)(m->order - best->order) > 0)))) {
             continue;
         }
@@ -498,7 +783,7 @@ static msg_t *pick(void)
         bool wait = m->prio == Q_USER && too_soon(m);
         if (m->to != ZB_TO_NODE) {
             wait |= !may_broadcast(t);
-        } else if (m->prio != Q_REPLY) {
+        } else if (m->prio != Q_REPLY && !relay) {
             // Some slots stay free for commands and answers. Commands to one
             // device keep their order; an answer must not wait at all, the
             // device sleeps again in a moment. A device without power takes
@@ -514,12 +799,13 @@ static msg_t *pick(void)
         for (int k = 0; k < Q_MAX && !wait && m->prio != Q_REPLY; k++) {
             const msg_t *o = &s.q[k];
             wait = o != m && o->to == m->to && o->dst == m->dst &&
-                   (ask ? o->state == M_FLYING || (o->state == M_WAITING && o->prio == Q_USER)
+                   (relay && o->state == M_RELAYED ? true // a packet that got lost would come after the next
+                    : ask ? under_way(o) || (o->state == M_WAITING && o->prio == Q_USER)
                         : o->prio == m->prio &&
-                          (o->state == M_FLYING || (o->state == M_WAITING && (int32_t)(o->order - m->order) < 0 &&
+                          (under_way(o) || (o->state == M_WAITING && (int32_t)(o->order - m->order) < 0 &&
                                                     !(m->cluster == 0x0300 && o->cluster == 0x0008 && too_soon(o)))));
         }
-        if (wait) {
+        if (wait || by_relay(m) != relay) {
             continue;
         }
         best = m;
@@ -532,8 +818,9 @@ static void send_next(void)
     uint8_t data[ZB_APS_MAX];
     zb_aps_out_t o;
     lock();
-    msg_t *m = pick();
+    msg_t *m = pick(false);
     if (m) {
+        settle_toggle(m);
         o = (zb_aps_out_t){.to = m->to, .dst = m->dst, .profile = m->profile, .cluster = m->cluster,
                            .src_ep = m->src_ep, .dst_ep = m->dst_ep, .data = data, .len = m->len};
         memcpy(data, m->data, m->len);
@@ -547,6 +834,7 @@ static void send_next(void)
         s.paced_ms = m->sent_ms;
         if (m->prio == Q_USER) {
             eased(m);
+            way_unsure(m);
         }
         if (m->to != ZB_TO_NODE) {
             s.bcast_ms[s.bcast_at] = m->sent_ms;
@@ -598,7 +886,20 @@ void zb_net_ping(const zb_dev_t *d)
 static void failed(msg_t *m)
 {
     zb_dev_t *d = zb_net_by_node(m->dst);
-    if (m->prio == Q_USER && m->tries < 2) {
+    const bool once = only_once(m, d);
+    if (once && by_relay(m) && zn_since(m->born_ms) < expires(m)) {
+        m->state = M_WAITING; // for relay_tick()
+        m->due_ms = zn_now();
+        return;
+    }
+    if (once && !(m->ways & BY_RELAY) && m->prio == Q_USER) {
+        // It may have arrived, and twice would be wrong: the other way tells.
+        zn_log('W', "0x%04X may not have got a command (cluster 0x%04X)", m->dst, m->cluster);
+        check_later(m->dst, 0, m->dst_ep, m->cluster, 0);
+        drop(m);
+        return;
+    }
+    if (m->prio == Q_USER && m->tries < 2 && !once) {
         msg_t *n = newer_than(m, 0);
         const uint8_t kind = kind_of(m);
         const bool old = n && kind > SET_POWER && n->dst_ep == m->dst_ep && instead(kind_of(n), kind);
@@ -614,7 +915,7 @@ static void failed(msg_t *m)
     }
     // Once more, for a way that has to be found first. Not to one that didn't
     // answer before either.
-    const bool again = m->prio == Q_ASK && m->tries < (m->slow ? 2 : ASK_TRIES);
+    const bool again = !once && m->prio == Q_ASK && m->tries < (m->slow ? 2 : ASK_TRIES);
     if (again) {
         m->state = M_WAITING;
         m->due_ms = zn_now() + (m->tries < 2 ? 2000 : 8000);
@@ -628,6 +929,8 @@ static void failed(msg_t *m)
         // Over a weak link one gets lost now and then, often our answer to
         // what the device just said. It is there.
         zn_log('D', "0x%04X missed a message (cluster 0x%04X)", m->dst, m->cluster);
+    } else if (d && way_reaches(d)) {
+        zn_log('D', "0x%04X is out of Zigbee's reach (cluster 0x%04X)", m->dst, m->cluster);
     } else if (d) {
         bool first = !d->failed;
         d->failed = true;
@@ -644,6 +947,9 @@ static void failed(msg_t *m)
     }
     if (!again) {
         drop(m);
+    }
+    if (once && !way_open(d->node)) {
+        cancel_checks(d->node); // nor would it answer
     }
 }
 
@@ -663,6 +969,9 @@ static void on_sent(void *ctx, uint16_t tag, bool ok)
                     d->failed = false;
                     zn_event(ZB_EV_HEARD, d);
                 }
+                if (d) {
+                    way_heard(d);
+                }
                 drop(m);
             } else {
                 failed(m);
@@ -680,9 +989,8 @@ static void queue_tick(uint32_t t)
         if (m->state == M_FLYING && zn_after(t, m->sent_ms + SENT_TIMEOUT_MS)) {
             failed(m);
         } else if (m->state == M_WAITING &&
-                   zn_after(t, m->born_ms + (m->prio == Q_BACKGROUND ? OTHER_EXPIRES_MS :
-                                             m->prio == Q_ASK ? ASK_EXPIRES_MS : USER_EXPIRES_MS))) {
-            if (m->tries && m->prio != Q_ASK) { // that one's turn just didn't come
+                   zn_after(t, m->born_ms + expires(m))) {
+            if ((m->tries || m->ways) && m->prio != Q_ASK) { // that one's turn just didn't come
                 m->tries = 2; // it had its chance
                 failed(m);
             } else {
@@ -946,6 +1254,7 @@ static void heard(zb_dev_t *d, uint8_t lqi, int8_t rssi)
         d->rssi = rssi;
     }
     d->failed = false;
+    way_heard(d);
     if (tell) {
         zn_event(ZB_EV_HEARD, d);
     }
@@ -1019,6 +1328,7 @@ static void tell(zb_dev_t *d, uint8_t ep, uint16_t group, uint8_t lqi, cJSON *va
 {
     if (!command) {
         zb_dev_keep(d, ep, values);
+        way_told(d, ep, values);
     }
     if (s.host.values) {
         s.host.values(s.host.ctx, d, ep, group, values, command);
@@ -1249,6 +1559,10 @@ static void check_tick(uint32_t t)
         if (!c->used || !zn_after(t, c->due_ms)) {
             continue;
         }
+        if (c->node != 0xFFFF && way_open(c->node)) {
+            c->due_ms = t + DEBOUNCE_MS; // the other way brings its own answer
+            continue;
+        }
         static const uint16_t first[] = {0x0000}, lift[] = {0x0008};
         static const uint16_t color[] = {0x0000, 0x0001, 0x0003, 0x0004, 0x0007, 0x0008};
         const uint16_t *a = c->cluster == 0x0300 ? color : c->cluster == 0x0102 ? lift : first;
@@ -1297,7 +1611,413 @@ static bool groups_told(zb_dev_t *d, const zb_aps_in_t *in, const zcl_hdr_t *h, 
     return true;
 }
 
-static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in)
+#ifdef USE_WIFI_BACKUP
+
+// What somebody can switch at the device itself.
+void zn_read_state(const zb_dev_t *d)
+{
+    static const uint16_t WHAT[] = {0x0006, 0x0008, 0x0300, 0x0102};
+    for (int i = 0; i < d->n_ep; i++) {
+        for (int k = 0; k < 4; k++) {
+            if (zb_ep_has(&d->ep[i], WHAT[k], false)) {
+                check_later(d->node, 0, d->ep[i].id, WHAT[k], 0);
+            }
+        }
+    }
+}
+
+// ---- What another router carries for us, and tells of itself ------------------------
+
+static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in, bool relayed, uint32_t ago_ms);
+static void let_go(int i);
+
+enum { ROUTER_HOST = 0x0008, ROUTER_IP = 0x0009, ROUTER_VERSION = 0x000A, ROUTER_KEY = 0x00 };
+
+// It told us so by way of the other router, or got something there. Not heard():
+// that is Zigbee's, and how well the router hears it is none of ours.
+static void reached(zb_dev_t *d)
+{
+    if (!d->way) {
+        return;
+    }
+    const int64_t t = zn_utc();
+    const bool news = d->failed || d->way->reached != d->way->lost || (t && t / 60 != d->seen / 60);
+    d->way->said_ms = zn_now();
+    d->way->reached = d->way->lost;
+    d->failed = false;
+    d->seen = t ? t : d->seen;
+    if (news) {
+        zn_event(ZB_EV_HEARD, d);
+    }
+}
+
+// "On" or "off" that may have arrived over Zigbee: once more only if the
+// device says that it didn't.
+static bool looks_first(const msg_t *m)
+{
+    return (m->ways & BY_ZIGBEE) && m->look == LOOK_NOT && on_or_off(m->cluster, m->data, m->len);
+}
+
+static bool hand_over(msg_t *m, uint32_t t)
+{
+    uint8_t b[8];
+    zb_wr_t w = zb_wr(b, sizeof(b));
+    const bool look = looks_first(m);
+    zb_dev_t *d = zb_net_by_node(m->dst);
+    zb_relay_ask_t a = {.dev = d, .by = carrier(m, d), .profile = m->profile, .cluster = m->cluster, .ep = m->dst_ep, .data = m->data,
+                        .len = m->len, .left_ms = m->born_ms + expires(m) - t, .tried = m->ways & BY_ZIGBEE};
+    if (look) {
+        const zcl_hdr_t h = {.seq = ++s.zcl_seq, .cmd = ZCL_READ};
+        zcl_put_header(&w, &h);
+        zb_w16(&w, 0x0000);
+        a.data = b;
+        a.len = (uint8_t)w.len;
+    }
+    if (!++s.tag) {
+        s.tag = 1;
+    }
+    a.id = s.tag;
+    if (!s.host.relay(s.host.ctx, &a)) {
+        return false;
+    }
+    m->tag = s.tag;
+    m->state = M_RELAYED;
+    m->sent_ms = t;
+    if (look) {
+        m->look = LOOK_ASKED;
+        m->look_seq = b[1];
+    } else if (m->prio == Q_USER) {
+        eased(m);
+        way_unsure(m);
+    }
+    return true;
+}
+
+static void go_on(msg_t *m, uint8_t look, uint32_t wait_ms)
+{
+    m->state = M_WAITING;
+    m->look = look;
+    m->due_ms = zn_now() + wait_ms;
+}
+
+void zb_net_relayed(uint16_t id, zb_relay_came_t came)
+{
+    msg_t *m = NULL;
+    for (int i = 0; i < Q_MAX && !m; i++) {
+        m = s.q[i].state == M_RELAYED && s.q[i].tag == id ? &s.q[i] : NULL;
+    }
+    if (!m || m->look == LOOK_THERE) {
+        return;
+    }
+    zb_dev_t *d = zb_net_by_node(m->dst);
+    const bool look = m->look == LOOK_ASKED;
+    if (came == ZB_RELAY_LATER) {
+        go_on(m, look ? LOOK_NOT : m->look, RELAY_LATER_MS);
+    } else if (came == ZB_RELAY_DELIVERED) {
+        if (d && chosen(d, carrier(m, d))) {
+            reached(d);
+        }
+        if (look) {
+            m->look = LOOK_THERE;
+            m->sent_ms = zn_now();
+        } else {
+            drop(m);
+        }
+    } else if (came == ZB_RELAY_UNSENT || (came == ZB_RELAY_NOT_NEAR && !(m->ways & BY_ZIGBEE) && d && d->way && !d->way->lost)) {
+        m->ways |= BY_RELAY; // nothing went out there: that leaves Zigbee
+        go_on(m, LOOK_NOT, 0);
+    } else {
+        m->ways |= BY_RELAY;
+        m->tries = 2;
+        failed(m);
+    }
+}
+
+static void relay_tick(uint32_t t)
+{
+    bool any = false;
+    for (const zb_dev_t *d = s.devs; d && !any; d = d->next) {
+        any = d->way || d->tie;
+    }
+    for (int i = 0; i < Q_MAX; i++) {
+        msg_t *m = &s.q[i];
+        if (m->state == M_RELAYED && m->look == LOOK_THERE && t - m->sent_ms >= LOOK_MS) {
+            go_on(m, LOOK_DONE, 0); // it has the question and doesn't say
+        } else if (m->state == M_RELAYED && t - m->sent_ms >= ZB_RELAY_END_MS) {
+            zb_net_relayed(m->tag, ZB_RELAY_LOST);
+        }
+    }
+    for (msg_t *m; any && s.host.relay && (m = pick(true)) != NULL && hand_over(m, t);) {
+    }
+    for (int i = 0; i < s.n_copy;) {
+        const zb_dev_t *d = zb_net_by_ieee(s.copy[i].ieee);
+        if (zn_after(t, s.copy[i].due_ms) || !d || (d->way && d->way->lost)) {
+            let_go(i);
+        } else {
+            i++;
+        }
+    }
+    tw_tick(t);
+    tie_tick(s.devs);
+}
+
+// The answer to looks_first(). True: nobody else has to know, since what is
+// wanted follows at once.
+static bool looked(const zb_dev_t *d, uint8_t ep, uint16_t cluster, const zcl_hdr_t *h, zb_rd_t r)
+{
+    if (cluster != 0x0006 || h->cluster_specific || h->cmd != ZCL_READ_RSP) {
+        return false;
+    }
+    for (int i = 0; i < Q_MAX; i++) {
+        msg_t *m = &s.q[i];
+        if (m->state != M_RELAYED || (m->look != LOOK_ASKED && m->look != LOOK_THERE) || m->dst != d->node || m->dst_ep != ep ||
+            m->look_seq != h->seq) {
+            continue;
+        }
+        zv_t v;
+        const bool told = zb_u16(&r) == 0x0000 && !zb_u8(&r) && zcl_value(&r, zb_u8(&r), &v) && v.kind == ZV_NUM;
+        if (told && (v.num != 0) == (m->data[2] != 0)) {
+            zn_log('D', "0x%04X had got it", d->node);
+            drop(m);
+            return false;
+        }
+        go_on(m, LOOK_DONE, 0);
+        return true;
+    }
+    return false;
+}
+
+// What it said, from its frame control on, at at_ms.
+static void relay_use(zb_dev_t *d, uint8_t ep, uint16_t cluster, const uint8_t *data, uint8_t len, uint32_t at_ms)
+{
+    tw_said_t w = {.ep = ep, .cluster = cluster, .zcl = data, .len = len, .at_ms = at_ms};
+    memcpy(w.ieee, d->ieee, 8);
+    if (tw_news(&w, true, true)) {
+        const zb_aps_in_t in = {.src = d->node, .profile = ZCL_HA, .cluster = cluster, .src_ep = ep, .dst_ep = 1, .lqi = d->lqi,
+                                .data = data, .len = len};
+        on_zcl(d, &in, true, zn_since(at_ms));
+    }
+}
+
+// The oldest is the first in s.copy, and nothing newer of a device goes before
+// what it said earlier.
+static void let_go(int i)
+{
+    const copy_t c = s.copy[i];
+    memmove(&s.copy[i], &s.copy[i + 1], (size_t)(--s.n_copy - i) * sizeof(c));
+    zb_dev_t *d = zb_net_by_ieee(c.ieee);
+    if (d) {
+        relay_use(d, c.ep, c.cluster, c.data, c.len, c.at_ms);
+    }
+    free(c.data);
+}
+
+static void let_go_of(const zb_dev_t *d)
+{
+    for (int i = 0; i < s.n_copy;) {
+        if (memcmp(s.copy[i].ieee, d->ieee, 8)) {
+            i++;
+        } else {
+            let_go(i);
+        }
+    }
+}
+
+static bool hold(const zb_dev_t *d, const zb_relay_heard_t *h, uint32_t at_ms)
+{
+    copy_t c = {.ep = h->ep, .cluster = h->cluster, .len = h->len, .at_ms = at_ms, .due_ms = zn_now() + TW_HOLD_MS,
+                .data = malloc(h->len)};
+    if (!c.data) {
+        return false;
+    }
+    memcpy(c.ieee, d->ieee, 8);
+    memcpy(c.data, h->data, h->len);
+    if (s.n_copy == HELD_MAX) {
+        let_go(0);
+    }
+    s.copy[s.n_copy++] = c;
+    return true;
+}
+
+void zb_net_relay_heard(const zb_relay_heard_t *h)
+{
+    if (h->profile && !zn_carried(h->cluster)) {
+        return; // not by this way, whatever the router thinks
+    }
+    zb_dev_t *d = zb_ieee_set(h->ieee) ? zb_net_by_ieee(h->ieee) : zb_net_by_node(h->node);
+    const bool itself = d && !memcmp(d->ieee, h->by, 8);
+    // From one that isn't chosen any more only what it was asked about a binding:
+    // reports come by the one that is, and would count twice.
+    if (!d || !h->len || (!itself && !chosen(d, h->by) && (h->profile || !zb_dev_tied(d, h->by)))) {
+        return;
+    }
+    if (h->ago_ms < TW_HOLD_MS && chosen(d, h->by)) {
+        reached(d);
+    }
+    if (!h->profile) {
+        tie_told(d, h->cluster, h->data[0], h->len > 1 ? h->data[1] : 0);
+        return;
+    }
+    zb_rd_t r = zb_rd(h->data, h->len);
+    zcl_hdr_t z;
+    if (h->profile != ZCL_HA || !h->ep || !zcl_header(&r, &z) || looked(d, h->ep, h->cluster, &z, r)) {
+        return;
+    }
+    // Where that router is, it may have said over Zigbee since.
+    if (itself && d->heard && zn_since(d->heard_ms) < h->ago_ms) {
+        return;
+    }
+    const uint32_t at_ms = zn_now() - h->ago_ms;
+    tw_said_t w = {.ep = h->ep, .cluster = h->cluster, .zcl = h->data, .len = h->len, .at_ms = at_ms};
+    memcpy(w.ieee, d->ieee, 8);
+    if (!tw_news(&w, true, false)) {
+        return;
+    }
+    // What it says by itself it says over Zigbee, too, which may be on its way.
+    const bool twice = d->way && !d->way->lost && (z.cluster_specific || z.cmd == ZCL_REPORT);
+    if (!twice || !hold(d, h, at_ms)) {
+        let_go_of(d);
+        relay_use(d, h->ep, h->cluster, h->data, h->len, at_ms);
+    }
+}
+
+bool zb_net_router_is(const zb_dev_t *d)
+{
+    for (int i = 0; i < d->n_ep; i++) {
+        if (zb_ep_has(&d->ep[i], ROUTER, false)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool zb_net_router_ask(zb_dev_t *d)
+{
+    static const uint8_t WHAT[] = {ROUTER_HOST, 0, ROUTER_IP, 0, ROUTER_VERSION, 0};
+    if (!usable() || !zn_zcl(Q_BACKGROUND, d, zb_net_ep_for(d, ROUTER), ROUTER, false, ZCL_READ, WHAT, sizeof(WHAT))) {
+        return false;
+    }
+    s.about.node = d->node;
+    s.about.seq = s.zcl_seq;
+    return true;
+}
+
+bool zb_net_router_key(zb_dev_t *d, const uint8_t key[16])
+{
+    if (!usable() || !zn_zcl(Q_BACKGROUND, d, zb_net_ep_for(d, ROUTER), ROUTER, true, ROUTER_KEY, key, key ? 16 : 0)) {
+        return false;
+    }
+    s.key.node = d->node;
+    s.key.seq = s.zcl_seq;
+    return true;
+}
+
+// Whether the other router has handed this over already.
+static bool way_said(const zb_dev_t *d, const zb_aps_in_t *in)
+{
+    if (!d->way || in->group || in->broadcast || in->len > 0xFF) {
+        return false;
+    }
+    tw_said_t w = {.ep = in->src_ep, .cluster = in->cluster, .zcl = in->data, .len = (uint8_t)in->len, .at_ms = zn_now()};
+    memcpy(w.ieee, d->ieee, 8);
+    return !tw_news(&w, false, true);
+}
+
+static void way_reset(void)
+{
+    while (s.n_copy) {
+        free(s.copy[--s.n_copy].data);
+    }
+    tw_reset();
+    tie_reset();
+}
+
+// Where to ask it is nobody's business but ours.
+static void router_hide(cJSON *values)
+{
+    cJSON_DeleteItemFromObjectCaseSensitive(values, "FCA0/0009");
+    cJSON_DeleteItemFromObjectCaseSensitive(values, "FCA0/000A");
+}
+
+// True: it was an answer to us.
+static bool router_told(zb_dev_t *d, const zb_aps_in_t *in, const zcl_hdr_t *h, zb_rd_t r)
+{
+    if (in->cluster != ROUTER || !s.host.router || h->cluster_specific || h->manuf_specific || !h->from_server) {
+        return false;
+    }
+    zb_router_told_t t = {0};
+    char host[33];
+    if (h->cmd == ZCL_DEFAULT_RSP) {
+        const uint8_t cmd = zb_u8(&r);
+        t.key = zb_u8(&r);
+        t.has_key = cmd == ROUTER_KEY && !r.bad && s.key.node == d->node && s.key.seq == h->seq;
+        s.key.node = t.has_key ? 0 : s.key.node;
+    }
+    while ((h->cmd == ZCL_READ_RSP || h->cmd == ZCL_REPORT) && zb_left(&r) >= 3) {
+        const uint16_t attr = zb_u16(&r);
+        zv_t v;
+        if (h->cmd == ZCL_READ_RSP && zb_u8(&r)) {
+            if (attr == ROUTER_VERSION) {
+                t.has_version = t.old = true;
+            }
+            continue;
+        }
+        if (!zcl_value(&r, zb_u8(&r), &v)) {
+            break;
+        }
+        if (attr == ROUTER_HOST && v.kind == ZV_TEXT) {
+            snprintf(host, sizeof(host), "%.*s", v.len < sizeof(host) ? (int)v.len : 0, (const char *)v.p);
+            t.host = host;
+        } else if (attr == ROUTER_IP && v.kind == ZV_NUM) {
+            t.has_ip = true;
+            t.ip = (uint32_t)v.num;
+        } else if (attr == ROUTER_VERSION && v.kind == ZV_NUM) {
+            t.has_version = true;
+            t.version = (uint8_t)v.num;
+        }
+    }
+    if (t.host || t.has_ip || t.has_version || t.has_key) {
+        s.host.router(s.host.ctx, d, &t);
+    }
+    return t.has_key || (h->cmd == ZCL_READ_RSP && s.about.node == d->node && s.about.seq == h->seq);
+}
+
+#else
+
+static inline void relay_tick(uint32_t t)
+{
+    (void)t;
+}
+static inline bool way_said(const zb_dev_t *d, const zb_aps_in_t *in)
+{
+    (void)d, (void)in;
+    return false;
+}
+static inline void way_reset(void)
+{
+}
+static inline void router_hide(cJSON *values)
+{
+    (void)values;
+}
+static inline bool router_told(zb_dev_t *d, const zb_aps_in_t *in, const zcl_hdr_t *h, zb_rd_t r)
+{
+    (void)d, (void)in, (void)h, (void)r;
+    return false;
+}
+
+#endif // USE_WIFI_BACKUP
+
+// A key that was pressed, a cube that was turned, or a command: something is done
+// because of it, unlike a value.
+static bool is_press(const cJSON *values, const zb_learned_t *l)
+{
+    return l->command || cJSON_HasObjectItem(values, "Click") || cJSON_HasObjectItem(values, "AqaraCube") ||
+           cJSON_HasObjectItem(values, "AqaraRotate");
+}
+
+// relayed: another router got it, ago_ms ago, and hands it over. It has answered, too.
+static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in, bool relayed, uint32_t ago_ms)
 {
     zb_rd_t r = zb_rd(in->data, in->len);
     zcl_hdr_t h;
@@ -1306,18 +2026,19 @@ static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in)
     }
     const bool cast = in->group || in->broadcast;
     bool answered = cast;
-    bool repeat = h.cluster_specific && d->last_any && d->last_ep == in->src_ep && d->last_seq == h.seq &&
+    bool repeat = h.cluster_specific && !relayed && d->last_any && d->last_ep == in->src_ep && d->last_seq == h.seq &&
                   zn_since(d->last_ms) < DEBOUNCE_MS;
-    if (h.cluster_specific) {
+    if (h.cluster_specific && !relayed) {
         d->last_any = true;
         d->last_ep = in->src_ep;
         d->last_seq = h.seq;
         d->last_ms = zn_now();
     }
-    if (ot_told(d, in, &h, r)) {
+    if (!relayed && ot_told(d, in, &h, r)) {
         return;
     }
-    if (!repeat && !groups_told(d, in, &h, r) && !ty_told(d, in, &h, r)) {
+    repeat |= !relayed && way_said(d, in);
+    if (!repeat && !groups_told(d, in, &h, r) && !ty_told(d, in, &h, r) && !router_told(d, in, &h, r)) {
         zb_from_t from = about(d);
         // One message of a Tuya device may be of several keys, told one by one.
         uint16_t keys = 1 << 1;
@@ -1331,12 +2052,19 @@ static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in)
             cJSON *values = zb_attr_decode(&from, in->cluster, &h, &body, &l, &merge);
             keys |= l.keys;
             learn(d, &l);
-            if (l.tuya_time) {
+            if (l.tuya_time && !relayed) {
                 answer_tuya_time(in, &h);
                 answered = true;
             }
             const uint8_t ep = from.key == 1 ? in->src_ep : from.key;
-            if (values && values->child) {
+            if (in->cluster == ROUTER) {
+                router_hide(values);
+            }
+            if (relayed && ago_ms > ZB_RELAY_LATE_MS && values && is_press(values, &l)) {
+                // Nobody expects a light to go on for it any more.
+                zn_log('W', "0x%04X was pressed %u s ago, which came too late", d->node, (unsigned)(ago_ms / 1000));
+                cJSON_Delete(values);
+            } else if (values && values->child) {
                 occupancy(d, ep, in->cluster, values);
                 tell(d, ep, in->group, in->lqi, values, merge, l.command);
             } else {
@@ -1349,7 +2077,12 @@ static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in)
                 check_later(0xFFFF, in->group, 0xFF, in->cluster, 0);
             }
         }
-        iv_zcl(d, in->src_ep, in->cluster, &h, r);
+        if (!relayed) {
+            iv_zcl(d, in->src_ep, in->cluster, &h, r);
+        }
+    }
+    if (relayed) {
+        return;
     }
     if (!h.cluster_specific && h.cmd == ZCL_READ && !cast) {
         answer_read(in, &h, r);
@@ -1374,7 +2107,7 @@ static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in)
 static void on_zdo(zb_dev_t *d, const zb_aps_in_t *in)
 {
     zb_rd_t r = zb_rd(in->data, in->len);
-    zb_u8(&r); // sequence number
+    const uint8_t seq = zb_u8(&r);
     uint8_t ieee[8];
     if (in->cluster == ZDO_ANNOUNCE) {
         uint16_t node = zb_u16(&r);
@@ -1411,7 +2144,7 @@ static void on_zdo(zb_dev_t *d, const zb_aps_in_t *in)
     } else if (in->cluster & ZDO_RSP) {
         zb_rd_t r2 = r;
         map_zdo(in->src, in->cluster, &r2);
-        if (d) {
+        if (d && !tie_told(d, in->cluster, seq, zb_left(&r) ? r.p[r.pos] : 0)) {
             iv_zdo(d, in->cluster, &r);
         }
     }
@@ -1429,7 +2162,7 @@ static void on_aps(void *ctx, const zb_aps_in_t *in)
     if (!in->profile) {
         on_zdo(d, in);
     } else if (d) {
-        on_zcl(d, in);
+        on_zcl(d, in, false, 0);
     } else {
         ask_who(in->src);
     }
@@ -1933,6 +2666,7 @@ static void tick(void)
     }
     queue_tick(t);
     if (s.state == ZB_RADIO_ONLINE && s.have_net) {
+        relay_tick(t);
         check_tick(t);
         iv_tick(s.devs);
         ty_tick();
@@ -1957,6 +2691,7 @@ void zb_net_stop(void)
     }
     queue_clear();
     map_reset();
+    way_reset();
     while (s.devs) {
         zb_dev_t *d = s.devs;
         s.devs = d->next;

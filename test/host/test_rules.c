@@ -232,6 +232,9 @@ static uint32_t roll(uint32_t from, uint32_t to)
     dice = dice * 1103515245u + 12345u;
     return from + (dice >> 16) % (to - from + 1);
 }
+// Every word comes a second time, a while after the first, as it may from a
+// device that reports to two.
+static bool twice;
 // Nothing overtakes what went the same way before it.
 static void send_off(uint32_t *last, uint32_t wait, int dev, int v, bool report)
 {
@@ -242,6 +245,10 @@ static void send_off(uint32_t *last, uint32_t wait, int dev, int v, bool report)
         fly[n_fly].dev = (uint8_t)dev;
         fly[n_fly].v = (uint8_t)v;
         fly[n_fly++].report = report;
+    }
+    if (report && twice && n_fly < FLIGHTS) {
+        fly[n_fly] = fly[n_fly - 1];
+        fly[n_fly++].at = *last += roll(1, 900);
     }
 }
 static uint32_t slowest;
@@ -336,7 +343,9 @@ static void storm(uint32_t slow, int runs)
         for (int i = 1; i < n; i++) {
             CHECK(state[i] == state[0]);
         }
-        if (sides == 1) {
+        // A word that comes twice may pass for a press: zb_twins.c is there to
+        // take it out. Without that they still agree in the end, and rest.
+        if (sides == 1 && !twice) {
             CHECK(state[0] == last);
         }
         run_for(60000);
@@ -968,6 +977,11 @@ int main(void)
     storm(6000, 240);
     storm(12000, 240);
     storm(18000, 240);
+    twice = true;
+    storm(300, 240);
+    storm(6000, 240);
+    storm(12000, 240);
+    twice = false;
     mirrors();
     against_a_link(300);
     against_a_link(6000);

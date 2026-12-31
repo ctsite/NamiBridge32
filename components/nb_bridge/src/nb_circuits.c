@@ -374,6 +374,16 @@ bool circuits_unheard(void *ctx, zb_dev_t *d, bool power)
 
 // ---- What devices say --------------------------------------------------------------------
 
+// Another number once it has said something, by whichever way.
+static uint32_t spoke(const zb_dev_t *l)
+{
+#ifdef USE_WIFI_BACKUP
+    return l->heard_ms + (l->way ? l->way->said_ms : 0);
+#else
+    return l->heard_ms;
+#endif
+}
+
 static void key_is(zb_dev_t *l, int on, uint8_t hops)
 {
     zb_fed_t *f = l->fed;
@@ -386,7 +396,7 @@ static void key_is(zb_dev_t *l, int on, uint8_t hops)
         return; // said again
     }
     f->since_ms = now;
-    f->mark_ms = l->heard_ms;
+    f->mark_ms = spoke(l);
     f->hops = hops;
     f->asked = f->past = f->again = false;
     f->tell = !on;
@@ -569,8 +579,8 @@ void circuits_tick(void)
             }
             if (!f->past) {
                 f->past = now - f->since_ms > WORD_MS;
-                f->mark_ms = l->heard_ms;
-            } else if (l->heard_ms != f->mark_ms) {
+                f->mark_ms = spoke(l);
+            } else if (spoke(l) != f->mark_ms) {
                 // It has power. The key's "on" may have been lost, or it hangs
                 // somewhere else.
                 f->state = CI_LIVE;
@@ -579,7 +589,7 @@ void circuits_tick(void)
                 bridge_shown(l);
             }
         } else if (f->state == CI_WAKING) {
-            if (l->ble ? now - f->since_ms >= LISTENS_MS : l->heard_ms != f->mark_ms) {
+            if (l->ble ? now - f->since_ms >= LISTENS_MS : spoke(l) != f->mark_ms) {
                 wake(l);
             } else if (!l->ble && !f->asked && now - f->since_ms >= WORD_MS) {
                 f->asked = true;

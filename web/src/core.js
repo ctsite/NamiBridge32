@@ -439,6 +439,7 @@ POLL.wait = [2000, function () {
     // restart was quicker than one poll.
     if (w.down || Date.now() - w.from > 25000) {
       S.wait = null;
+      S.info = r.data; // which pages there are now, before the hash asks for one
       if (w.then) location.hash = w.then;
       boot();
     }

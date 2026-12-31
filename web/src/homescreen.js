@@ -19,7 +19,7 @@ function hsKind() {
 // On the first tab alone, so that the icon opens there: a phone keeps the
 // address as it is when the page is added.
 function hsBtn(s) {
-  return s === 'devices' && !S.wait && S.info.mode === 'normal' && S.info.via === 'home' && hsKind() ?
+  return '#' + s === firstTab() && !S.wait && S.info.mode === 'normal' && S.info.via === 'home' && hsKind() ?
     '<button type="button" class="ib" id="hsbtn" data-a="hs" aria-haspopup="dialog" aria-label="' + T('hs.title') + '">' + ic('phone', 22) + '</button>' : '';
 }
 // The bridge's name on the network when the page is open at another address,

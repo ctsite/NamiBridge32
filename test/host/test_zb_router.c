@@ -168,9 +168,10 @@ static void there_and_back(void)
     CHECK(ncp.bad_commands == 0);
 }
 
-static void join_first(void)
+static void join_first(bool no_word)
 {
     ncp_new();
+    ncp.no_word = no_word;
     air(0, 0x5511, 15, true);
     start();
     CHECK(until("no_network", 5000) && ncp.leaves == 0);
@@ -208,7 +209,7 @@ static void choosing(void)
 static void trouble(void)
 {
     // Thrown out: it stays out until someone asks.
-    join_first();
+    join_first(false);
     ncp_removed(100);
     CHECK(until("no_network", 5000));
     CHECK_STR(zb_router_status()->error, "removed");
@@ -281,7 +282,7 @@ static void ask(uint16_t cluster, uint16_t group, const char *hex)
 
 static void answering(void)
 {
-    join_first();
+    join_first(false);
     // Version, manufacturer, model, power source, and one it doesn't have.
     ask(0x0000, 0, "0042000000040005000700FE7F");
     static const char want[] = "\x18\x42\x01\x00\x00\x00\x20\x08\x04\x00\x00\x42\x0CNamiBridge32\x05\x00\x00\x42\x08Repeater"
@@ -300,6 +301,404 @@ static void answering(void)
     CHECK(above.others == 0 && ncp.bad_commands == 0);
 }
 
+// ---- The way to the first hop -----------------------------------------------------------
+
+static struct {
+    int asked, mute;        // questions, and the first so many get no answer
+    uint32_t ms;            // the rest take so long
+    uint16_t dst;
+    bool wrong;             // answers of another number, and somebody else's
+} hop;
+
+static void on_ask(const zb_aps_out_t *m)
+{
+    if (m->profile || m->cluster != 0x0002) {
+        return;
+    }
+    CHECK(m->src_ep == 0 && m->dst_ep == 0 && m->len == 3 && m->data[1] == (uint8_t)m->dst && m->data[2] == m->dst >> 8);
+    hop.dst = m->dst;
+    uint8_t a[] = {m->data[0], 0, m->data[1], m->data[2], 0x01, 0x40, 0x8E};
+    if (hop.asked++ < hop.mute) {
+        return;
+    }
+    if (hop.wrong) {
+        ncp_incoming(5, 0x4444, 0, 0x8002, 0, 0, 0, 200, a, sizeof(a));
+        a[0] ^= 0x11;
+    }
+    ncp_incoming(hop.ms, m->dst, 0, 0x8002, 0, 0, 0, 180, a, sizeof(a));
+    hop.ms += 10;
+}
+
+static const zb_router_test_t *tested(int mute, uint32_t ms, bool wrong)
+{
+    memset(&hop, 0, sizeof(hop));
+    hop.mute = mute;
+    hop.ms = ms;
+    hop.wrong = wrong;
+    CHECK(zb_router_test() && !zb_router_test() && zb_router_status()->test.running && !zb_router_status()->test.sent);
+    for (uint32_t t = ncp.clock; zb_router_status()->test.running && ncp.clock - t < 20000;) {
+        RP->poll(5);
+    }
+    CHECK(!zb_router_status()->test.running && hop.asked == ZB_ROUTER_ASKS);
+    return &zb_router_status()->test;
+}
+
+static void first_hop(void)
+{
+    ncp_new();
+    start();
+    CHECK(until("no_network", 5000));
+    CHECK(!zb_router_test() && zb_router_status()->hop == 0xFFFF && !zb_router_status()->n_near);
+    const uint8_t looked = zb_router_status()->looked;
+    join_first(false);
+    const zb_router_status_t *st = zb_router_status();
+    CHECK(st->looked != looked && st->power == 20);
+    CHECK(st->hop == 0xFFFF && !st->rssi && st->silent_s == UINT32_MAX);
+    CHECK(!zb_router_test()); // no way to ask along
+    ncp.way_home = 0xB222;
+    ncp.neighbors[0] = 0xB222;
+    ncp.child = 0xC111;
+    run(RP, 16000);
+    CHECK(st->hop == 0xB222 && !st->direct && st->n_near == 2 && st->children == 1);
+    CHECK_STR(state(), "online");
+
+    ncp.on_send = on_ask;
+    const zb_router_test_t *t = tested(0, 20, false);
+    CHECK(hop.dst == 0xB222 && t->sent == 4 && t->answered == 4);
+    CHECK(t->min >= 20 && t->min <= 40 && t->max >= 50 && t->max <= 75 && t->avg >= t->min && t->avg <= t->max);
+    CHECK(st->rssi == -60);     // of its answers
+    t = tested(2, 20, false);
+    CHECK(t->sent == 4 && t->answered == 2 && t->min && t->max < 60);
+    CHECK(t->avg >= t->min && t->avg <= t->max); // nothing of the last test's
+    t = tested(4, 20, false);
+    CHECK(t->sent == 4 && !t->answered && !t->avg && !t->min && !t->max);
+    t = tested(0, 20, true);    // nobody else's, and none to another question
+    CHECK(!t->answered);
+    t = tested(3, 3500, false); // too late
+    CHECK(!t->answered);
+    run(RP, 3000);
+    CHECK(!zb_router_status()->test.answered);
+    CHECK(zb_router_status()->silent_s == UINT32_MAX); // none of that was the coordinator
+
+    // Another way: what the signal was belongs to the old one. The coordinator's word.
+    ncp.way_home = 0x0000;
+    ncp.neighbors[0] = 0x0000;
+    ncp.neighbor_lqi[0] = 150;
+    run(RP, 16000);
+    CHECK(zb_router_status()->hop == 0x0000 && zb_router_status()->direct && !zb_router_status()->rssi);
+    t = tested(0, 20, false);
+    CHECK(hop.dst == 0x0000 && t->answered == 4 && zb_router_status()->rssi == -60 && zb_router_status()->silent_s <= 1);
+    run(RP, 90000);
+    CHECK(zb_router_status()->silent_s >= 89 && zb_router_status()->silent_s <= 92);
+
+    // The radio starts anew in the middle of it.
+    CHECK(zb_router_test());
+    run(RP, 100);
+    ncp_crash();
+    for (uint32_t c = ncp.clock; !strcmp(state(), "online") && ncp.clock - c < 5000;) {
+        RP->poll(20);
+    }
+    run(RP, 40);
+    CHECK(strcmp(state(), "online") && !zb_router_status()->test.running);
+    CHECK(until("online", 9000));
+    run(RP, 16000);
+    ncp.on_send = on_ask;
+
+    // It ends with the network.
+    CHECK(zb_router_test());
+    run(RP, 100);
+    ncp_removed(10);
+    CHECK(until("no_network", 5000));
+    CHECK(!zb_router_status()->test.running && !zb_router_status()->test.sent && zb_router_status()->hop == 0xFFFF);
+    CHECK(!zb_router_status()->n_near && zb_router_status()->silent_s == UINT32_MAX && !zb_router_test());
+    CHECK(above.others == 0 && ncp.bad_commands == 0);
+}
+
+// ---- For whoever carries messages ----------------------------------------------------
+
+static struct {
+    bool ready, keeps;
+    uint32_t ip;
+    uint8_t version, status;
+    int keys, networks, gone, heard, sent;
+    uint8_t key_len, ext[8];
+    uint16_t node, profile, cluster;
+    uint8_t ep, lqi, len, data[255], tag;
+    bool ok;
+} cy;
+
+static struct {
+    int n;
+    uint16_t dst, profile, cluster, options;
+    uint8_t src_ep, dst_ep, len, data[128];
+} went;
+
+static void c_about(char host[ZB_CARRY_HOST], uint32_t *ip, uint8_t *version)
+{
+    strcpy(host, "nb-up");
+    *ip = cy.ip;
+    *version = cy.version;
+}
+
+static bool c_ready(void)
+{
+    return cy.ready;
+}
+
+static uint8_t c_key(const uint8_t *key, uint8_t len)
+{
+    CHECK(!len || key[0] == 0x10);
+    cy.keys++;
+    cy.key_len = len;
+    return cy.status;
+}
+
+static bool c_heard(uint16_t node, uint16_t profile, uint16_t cluster, uint8_t ep, uint8_t lqi, const uint8_t *data, uint8_t len)
+{
+    cy.heard++;
+    cy.node = node;
+    cy.profile = profile;
+    cy.cluster = cluster;
+    cy.ep = ep;
+    cy.lqi = lqi;
+    cy.len = len;
+    memcpy(cy.data, data, len);
+    return cy.keeps;
+}
+
+static void c_sent(uint8_t tag, bool ok)
+{
+    cy.sent++;
+    cy.tag = tag;
+    cy.ok = ok;
+}
+
+static const char *c_build(void)
+{
+    return "9.8.7";
+}
+static void c_network(const uint8_t ext[8])
+{
+    if (ext) {
+        cy.networks++;
+        memcpy(cy.ext, ext, 8);
+    } else {
+        cy.gone++;
+    }
+}
+
+static void on_any(const zb_aps_out_t *m)
+{
+    went.n++;
+    went.dst = m->dst;
+    went.profile = m->profile;
+    went.cluster = m->cluster;
+    went.options = ncp.options;
+    went.src_ep = m->src_ep;
+    went.dst_ep = m->dst_ep;
+    went.len = m->len;
+    memcpy(went.data, m->data, m->len);
+}
+
+static bool says(const char *want, size_t n)
+{
+    return went.len == n && !memcmp(went.data, want, n);
+}
+#define SAYS(text) says(text, sizeof(text) - 1)
+
+static void from(uint16_t src, uint16_t profile, uint16_t cluster, uint8_t ep, const char *hex)
+{
+    uint8_t d[64];
+    uint8_t n = 0;
+    for (unsigned x; sscanf(hex + 2 * n, "%2x", &x) == 1; n++) {
+        d[n] = (uint8_t)x;
+    }
+    went.n = cy.heard = cy.keys = 0;
+    ncp_incoming(10, src, profile, cluster, ep, profile ? 1 : 0, 0, 170, d, n);
+    run(RP, 200);
+}
+
+static void carrying(void)
+{
+    static const zb_carrier_t C = {.about = c_about, .ready = c_ready, .key = c_key, .heard = c_heard, .sent = c_sent, .network = c_network, .build = c_build};
+    memset(&cy, 0, sizeof(cy));
+    memset(&went, 0, sizeof(went));
+    cy.version = 1;
+    cy.ip = 0xC0A80A05;
+    cy.keeps = true;
+    zb_router_carrier(&C);
+    join_first(true); // which network it is in is told once the radio says it
+    ncp.on_send = on_any;
+    CHECK(!cy.networks);
+    ncp.no_word = false;
+    run(RP, 16000);
+    CHECK(cy.networks && !memcmp(cy.ext, ncp.net.ext_pan, 8));
+    const int gone = cy.gone; // it was in none before
+    zb_router_self_t me;
+    zb_router_self(&me);
+    CHECK(me.online && me.node == 0x3A7C && !memcmp(me.ieee, ncp_eui, 8) && me.silent_s == UINT32_MAX);
+
+    // What it is, where, and whether it carries. Of the last, 0 is no.
+    from(0x0000, 0x0104, 0xFCA0, 7, "004200080009000A000B00");
+    CHECK(went.n == 1 && went.dst_ep == 7 && SAYS("\x18\x42\x01\x08\x00\x00\x42\x05nb-up\x09\x00\x00\x23\x05\x0A\xA8\xC0\x0A\x00\x00\x20\x01\x0B\x00\x86"));
+    // How it is connected: the first hop, LQI, RSSI, children, neighbors, versions.
+    from(0x0000, 0x0104, 0xFCA0, 7, "004200010002000300040005000600");
+    CHECK(SAYS("\x18\x42\x01\x01\x00\x00\x21\xFF\xFF\x02\x00\x00\x20\x00\x03\x00\x00\x28\xC4\x04\x00\x00\x20\x01\x05\x00\x00\x20\x01"
+               "\x06\x00\x00\x42\x05""9.8.7"));
+    from(0x0000, 0x0104, 0xFCA0, 7, "00420007000000");
+    CHECK(went.n == 1 && went.len >= 13 && !memcmp(went.data, "\x18\x42\x01\x07\x00\x00\x42\x07""9.1.2.0", 15));
+    cy.version = 0;
+    from(0x0000, 0x0104, 0xFCA0, 7, "0042000A00");
+    CHECK(SAYS("\x18\x42\x01\x0A\x00\x00\x20\x00"));
+    cy.version = 1;
+
+    // The key: from the coordinator, and nobody else.
+    from(0x0000, 0x0104, 0xFCA0, 1, "014300101112131415161718191A1B1C1D1E1F");
+    CHECK(cy.keys == 1 && cy.key_len == 16 && went.n == 1 && SAYS("\x18\x43\x0B\x00\x00"));
+    from(0x0000, 0x0104, 0xFCA0, 1, "014400");
+    CHECK(cy.keys == 1 && cy.key_len == 0 && SAYS("\x18\x44\x0B\x00\x00"));
+    from(0x5522, 0x0104, 0xFCA0, 1, "014500101112131415161718191A1B1C1D1E1F");
+    CHECK(!cy.keys && went.n == 1 && went.dst == 0x5522 && SAYS("\x18\x45\x0B\x00\x7E"));
+    cy.status = 0x85;
+    from(0x0000, 0x0104, 0xFCA0, 1, "1146001011");
+    CHECK(cy.keys == 1 && cy.key_len == 2 && SAYS("\x18\x46\x0B\x00\x85")); // told though nobody asked
+    cy.status = 0;
+    from(0x0000, 0x0104, 0xFCA0, 1, "114700101112131415161718191A1B1C1D1E1F");
+    CHECK(cy.keys == 1 && !went.n);
+
+    // Without a key it says nothing by itself, and what devices command is not for it.
+    went.n = 0;
+    run(RP, 400000);
+    CHECK(!went.n);
+    cy.keeps = false;
+    from(0xB222, 0x0104, 0x0006, 3, "010502");
+    CHECK(went.n == 1 && SAYS("\x18\x05\x0B\x02\x81"));
+    cy.keeps = true;
+
+    // With one it tells where it is, every five minutes and as soon as that changes.
+    ncp.deliver = 0;
+    ncp.neighbors[0] = 0xB222;
+    cy.ready = true;
+    went.n = cy.heard = 0;
+    run(RP, 500);
+    CHECK(went.n == 1 && went.dst == 0x0000 && went.profile == 0x0104 && went.cluster == 0xFCA0 && went.src_ep == 1 && went.dst_ep == 1);
+    CHECK(went.data[0] == 0x18 && went.data[2] == 0x0A && !memcmp(went.data + 3, "\x08\x00\x42\x05nb-up\x09\x00\x23\x05\x0A\xA8\xC0", 16) && went.len == 19);
+    CHECK(went.options != 0x0040 && !cy.heard); // that one may look for a route
+    run(RP, 2000);
+    CHECK(cy.heard == 1 && cy.node == 0x3A7C && cy.cluster == 0xFCA0 && cy.len == 19 && !memcmp(cy.data, went.data, 19)); // the other way
+    zb_router_self(&me);
+    CHECK(me.silent_s >= 400 && me.silent_s < 420); // since it answered the coordinator
+    ncp.deliver = 1;
+    went.n = 0;
+    run(RP, 290000);
+    CHECK(!went.n);
+    run(RP, 10000);
+    CHECK(went.n == 1 && cy.heard == 1);
+    zb_router_self(&me);
+    CHECK(me.silent_s < 10);
+    cy.ip++;
+    run(RP, 300);
+    CHECK(went.n == 2 && went.data[15] == 0x06);
+    cy.ip = 0; // off the home's network
+    run(RP, 700000);
+    CHECK(went.n == 2);
+    zb_router_self(&me);
+    CHECK(me.silent_s >= 699 && me.silent_s < 720);
+    from(0x5522, 0x0104, 0x0000, 1, "0042000500");
+    run(RP, 300);
+    zb_router_self(&me);
+    CHECK(went.n == 1 && me.silent_s >= 699); // what somebody else got says nothing of the coordinator
+    cy.ip = 0xC0A80A05;
+    run(RP, 300);
+    CHECK(went.n == 2);
+    zb_router_self(&me);
+    CHECK(me.silent_s < 10);
+
+    // A device's own word is handed on, and answered if it was kept and the device wants to know.
+    from(0xB222, 0x0104, 0x0006, 3, "08070A00001001");
+    CHECK(cy.heard == 1 && cy.node == 0xB222 && cy.profile == 0x0104 && cy.cluster == 6 && cy.ep == 3 && cy.lqi == 170 && cy.len == 7 && cy.data[6] == 1);
+    CHECK(went.n == 1 && went.dst == 0xB222 && went.cluster == 6 && went.src_ep == 1 && went.dst_ep == 3 && SAYS("\x10\x07\x0B\x0A\x00"));
+    CHECK(went.options == 0x0040); // straight to it
+    from(0xB222, 0x0104, 0x0006, 3, "18070A00001001");
+    CHECK(cy.heard == 1 && !went.n);
+    from(0xB222, 0x0104, 0x0006, 3, "0807010000001001"); // the answer to a read
+    CHECK(cy.heard == 1 && !went.n);
+    from(0xB222, 0x0104, 0x0006, 3, "0C5F1107FD01"); // a maker's own command
+    CHECK(cy.heard == 1 && !went.n);
+    from(0xB222, 0x0104, 0x0006, 3, "0D5F1107FD01");
+    CHECK(cy.heard == 1 && went.n == 1 && SAYS("\x14\x5F\x11\x07\x0B\xFD\x00"));
+    from(0xB222, 0x0104, 0x0006, 3, "010502"); // a key, bound to this router
+    CHECK(cy.heard == 1 && went.n == 1 && SAYS("\x18\x05\x0B\x02\x00"));
+    cy.keeps = false;
+    from(0xB222, 0x0104, 0x0006, 3, "08070A00001001");
+    CHECK(cy.heard == 1 && !went.n);
+    cy.keeps = true;
+    from(0xB222, 0, 0x8021, 0, "0900");
+    CHECK(cy.heard == 1 && !cy.profile && cy.cluster == 0x8021 && !cy.ep && cy.len == 2 && !went.n);
+    from(0xB222, 0, 0x0006, 0, "0900");
+    CHECK(!cy.heard);
+    from(0xB222, 0x0104, 0x0000, 3, "0042000500"); // what this is, is nobody else's to say
+    CHECK(!cy.heard && went.n == 1 && went.dst == 0xB222);
+    from(0x0000, 0x0104, 0x0006, 7, "014302");
+    CHECK(!cy.heard && SAYS("\x18\x43\x0B\x02\x81"));
+
+    // Who is near, read anew when that is wanted and it isn't fresh.
+    const zb_neighbor_t *near;
+    ncp.child = 0xC111;
+    run(RP, 31000);
+    CHECK(zb_router_near(&near, false) == 2 && near[0].node == 0xB222 && near[0].ieee[0] == 0x22 && near[0].ieee[2] == 0xB2 && near[1].node == 0xC111 && near[1].ieee[0] == 0xC1);
+    ncp.neighbors[1] = 0xB333;
+    ncp.neighbor_lqi[1] = 90;
+    CHECK(zb_router_near(&near, false) == 2);
+    int commands = ncp.commands;
+    run(RP, 100);
+    commands = ncp.commands;
+    zb_router_near(&near, false);
+    CHECK(ncp.commands == commands);
+    uint32_t t = ncp.clock;
+    while (zb_router_near(&near, true) != 3 && ncp.clock - t < 4000) {
+        run(RP, 100);
+    }
+    CHECK(near[1].node == 0xB333 || near[2].node == 0xB333);
+    commands = ncp.commands;
+    zb_router_near(&near, true);
+    CHECK(ncp.commands == commands);
+
+    // To one of them, and what became of it. No number goes to the coordinator's.
+    went.n = cy.sent = 0;
+    CHECK(zb_router_send(0xB222, 0x0104, 0x0006, 3, 0x85, (const uint8_t *)"\x01\x42\x02", 3));
+    run(RP, 200);
+    CHECK(went.n == 1 && went.dst == 0xB222 && went.src_ep == 1 && went.dst_ep == 3 && went.options == 0x0040 && SAYS("\x01\x42\x02"));
+    CHECK(cy.sent == 1 && cy.tag == 0x85 && cy.ok);
+    ncp.deliver = 0;
+    CHECK(zb_router_send(0xB222, 0, 0x0021, 0, 0xFF, (const uint8_t *)"\x09\x01", 2));
+    run(RP, 3000);
+    CHECK(went.src_ep == 0 && went.dst_ep == 0 && cy.sent == 2 && cy.tag == 0xFF && !cy.ok);
+    zb_router_self(&me);
+    CHECK(me.silent_s > 30);
+    ncp.deliver = 1;
+    ncp.refuse_sends = true;
+    CHECK(!zb_router_send(0xB222, 0x0104, 0x0006, 3, 0x86, (const uint8_t *)"\x01\x42\x02", 3));
+    ncp.refuse_sends = false;
+
+    // The module starts anew, and it is the same network.
+    ncp_crash();
+    run(RP, 10000);
+    CHECK_STR(state(), "online");
+    CHECK(cy.gone == gone && !memcmp(cy.ext, ncp.net.ext_pan, 8));
+    // Out of it: told once, and nobody is near any more.
+    ncp_removed(10);
+    CHECK(until("no_network", 5000));
+    CHECK(cy.gone == gone + 1 && zb_router_near(&near, true) == 0);
+    zb_router_self(&me);
+    CHECK(!me.online && me.silent_s == UINT32_MAX);
+    went.n = 0;
+    run(RP, 400000);
+    CHECK(!went.n);
+    CHECK(ncp.bad_commands == 0);
+    zb_router_carrier(NULL);
+}
+
 int main(int argc, char **argv)
 {
     ncp_verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -307,5 +706,7 @@ int main(int argc, char **argv)
     choosing();
     trouble();
     answering();
+    first_hop();
+    carrying();
     return report("test_zb_router");
 }

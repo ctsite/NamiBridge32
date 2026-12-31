@@ -137,6 +137,7 @@ const statistics = async (p, m, lang) => {
 // finds that network closed, the second one two that are open.
 const strengthen = async (p, m, lang) => {
   const {text, act, shot} = lampTools(p), zh = lang !== 'en', has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, 20000), pic = n => shot(lang, 'rp-' + n);
+  const tabs = () => p.run(`[...document.querySelectorAll('.tabs button')].map(b=>b.innerText.trim()).join()`);
   await m.api('PUT', '/api/lang', {lang});
   await p.open(m.base + '/?' + lang + '#zigbee');
   await act('rpAsk');
@@ -144,36 +145,177 @@ const strengthen = async (p, m, lang) => {
   ok(/19/.test(await p.run(`document.querySelector('.sheet').innerText`)), 'it says how many devices rest', await p.run(`document.querySelector('.sheet').innerText`));
   await pic('question');
   await act('zbSetGo');
-  await has(zh ? '尋找網路' : 'Find the Network', 'back after the restart, with one step');
-  ok(!(await text()).includes('PAN ID'), 'on no network');
+  await has(zh ? '加入要增強的網路' : 'Join the Network to Strengthen', 'back after the restart, with what to do');
+  ok(await p.run('location.hash') === '#repeater' && await tabs() === (zh ? '增強器,裝置,觸發,橋接器' : 'Repeater,Devices,Triggers,Bridge'), 'on a tab of its own, and none for groups', await tabs());
+  ok(!(await text()).includes('PAN ID') && await p.run(`!!document.querySelector('.way.out .wn.slot')&&document.querySelectorAll('.steps li').length===2`), 'on no network, in two steps');
   await pic('start');
   await act('rpDo');
-  await p.until(`!!document.querySelector('.hero.ripple.on')&&/0:[23]\\d/.test(document.body.innerText)`, 'it searches, and counts');
+  await p.until(`!!document.querySelector('.wn.me.on')&&/^0:[23]\\d$/.test(document.querySelector('.wn.me').innerText)`, 'it searches, and counts');
   await pic('search');
   await has(zh ? '網路沒有開放加入' : 'The Network Isn’t Open', 'what to do about a closed one');
   await act('rpDo');
   await p.until(`document.querySelectorAll('[data-a=rpDo][data-v]').length===2`, 'two to choose from', 20000);
   await pic('choose');
   await act('rpDo', 1);
-  await has(zh ? '正在增強網路' : 'Strengthening the Network', 'in it');
-  ok((zh ? /頻道\s+25[\s\S]*微弱，經由其他裝置/ : /Channel\s+25[\s\S]*Weak, through a device/).test(await text()) && (await text()).includes(zh ? '請放在主機與需要增強的裝置中間' : 'about halfway'), 'where it stands badly, it says where to put it', await text());
+  await has(zh ? '訊號太弱' : 'The Signal Is Too Weak', 'in it, but badly');
+  ok(await p.run(`!!document.querySelector('.way.weak .wn.mid')`) && /24%/.test(await p.run(`document.querySelector('.wcap').innerText`)) && (await text()).includes(zh ? '把它移近協調器' : 'Move it closer to the coordinator') &&
+    (await text()).includes(zh ? '另一個裝置' : 'Another device'), 'another device is in between, and it says where to put it', await text());
   await pic('weak');
-  await p.run(`location.hash='#bridge'`);
-  await has(zh ? '增強器，頻道 25' : 'Repeater, channel 25');
-  await p.run(`location.hash='#devices'`);
-  await p.until(`!!document.querySelector('[data-a=rpBack]')`, 'the list says why its devices rest');
-  ok((await text()).includes(zh ? '橋接器目前是增強器' : 'The bridge is a repeater') && !/Zigbee is off|Zigbee 已關閉/.test(await text()), 'and not that Zigbee is off');
-  await pic('devices');
-  await p.run(`location.hash='#triggers'`);
-  await has(zh ? '目前是增強器。用到' : 'is a repeater. Triggers', 'so do the triggers');
-  await p.run(`location.hash='#zigbee'`);
   await act('rpLeave');
   await act('rpLeaveGo');
-  await has(zh ? '尋找網路' : 'Find the Network', 'it left');
+  await has(zh ? '加入要增強的網路' : 'Join the Network to Strengthen', 'it left');
   await act('rpBack');
   await act('zbSetGo');
-  await p.until(`!!document.querySelector('[data-a=rpAsk]')`, 'its own network again', 20000);
+  await p.until(`location.hash==='#devices'&&${JSON.stringify(zh ? '裝置,群組,觸發,橋接器' : 'Devices,Groups,Triggers,Bridge')}===[...document.querySelectorAll('.tabs button')].map(b=>b.innerText.trim()).join()`, 'its own network again', 20000);
   ok((await m.get('zigbee')).repeater === false && (await m.get('devices')).state === 'online', 'with its devices');
+  await p.run(`location.hash='#repeater'`);
+  await p.until(`location.hash==='#devices'`, 'and the other tab is gone');
+};
+
+const toRepeater = async m => {
+  await m.api('PUT', '/api/zigbee', {repeater: true});
+  for (let i = 0, away = false; i < 80; i++) { // it restarts, a moment later
+    const role = (await m.get('info').catch(() => ({}))).role;
+    away = away || !role;
+    if (away && role) break;
+    await sleep(200);
+  }
+};
+
+// Nothing wider than the screen, no text beyond its box, no control without a name, nothing raw.
+const fits = async (p, lang, width, s) => {
+  const r = await p.run(`(()=>{const w=innerWidth,out=[...document.querySelectorAll('#app *')].filter(e=>e.getBoundingClientRect().right>w+1&&!e.closest('canvas,.sea,.pills,pre,.log,.ripple')).slice(0,3).map(e=>e.tagName+'.'+e.className);
+    const mute=[...document.querySelectorAll('#app button,#app a,#app input:not([type=file]),#app select')].filter(e=>!(e.innerText||'').trim()&&!e.getAttribute('aria-label')&&!e.getAttribute('aria-labelledby')&&!(e.labels&&e.labels.length)&&!e.hidden).slice(0,3).map(e=>e.outerHTML.slice(0,120));
+    const key=(document.body.innerText.match(/(^|\\s)(undefined|null|NaN|\\[object Object\\]|[a-z]{1,4}\\.[A-Za-z]{2,}\\d?)(?=\\s|$)/gm)||[]).filter(x=>!/zb$|local$|bin$/.test(x));
+    // Text that leaves its own box lies under what is beside it, or is cut off by the card.
+    const over=[],walk=document.createTreeWalker(document.getElementById('app'),NodeFilter.SHOW_TEXT);
+    for(let n;(n=walk.nextNode())&&over.length<3;){
+      const e=n.parentElement,box=e.closest('.k,.v,.t1,.t2,.tx,.note,.b,.pill');if(!n.data.trim()||!box)continue;
+      let cut=false;for(let a=e;a!==box.parentElement;a=a.parentElement){const c=getComputedStyle(a);cut=cut||c.overflowX!=='visible'||c.position==='absolute'}
+      const g=document.createRange();g.selectNodeContents(n);const a=g.getBoundingClientRect(),b=box.getBoundingClientRect();
+      if(!cut&&a.width&&b.width&&(a.right>b.right+2||a.left<b.left-2))over.push(box.className+': '+n.data)}
+    return {out,mute,key,over}})()`);
+  ok(!r.out.length, `${lang} ${width} ${s} is wider than the screen`, r.out);
+  ok(!r.over.length, `${lang} ${width} ${s} has text beyond its box`, r.over);
+  ok(!r.mute.length, lang + ' ' + s + ' has a control without a name', r.mute);
+  ok(!r.key.length, lang + ' ' + s + ' shows something raw', r.key);
+};
+
+// In that network: what its pages show, and what goes wrong there.
+const strengthens = async (p, m, lang) => {
+  const {text, act, shot} = lampTools(p), zh = lang !== 'en', has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x, 20000), pic = n => shot(lang, 'rp-' + n);
+  const go = async (hash, x, why) => { await p.run(`location.hash=${JSON.stringify(hash)}`); await p.until(`document.querySelector('.scr').dataset.k.startsWith(${JSON.stringify(hash.slice(1).split('/')[0])})`, hash); await has(x, why); };
+  const tap = async v => { await p.until(`!!document.querySelector('[data-v="${v}"]')`, v); await p.run(`document.querySelector('[data-v="${v}"]').click()`); };
+  // What the mock is told shows at once, not when the page looks again.
+  const poke = async d => { await m.poke(d); await p.run(`document.dispatchEvent(new Event('visibilitychange'))`); }, rp = async (say, x, why) => { await poke({rp: say}); await has(x, why); };
+  await m.api('PUT', '/api/lang', {lang});
+  await toRepeater(m);
+  await m.poke({rp: {state: 'online'}});
+  await p.open(m.base + '/?' + lang);
+  await has(zh ? '已加入網路' : 'Joined the Network', 'the first tab without an address');
+
+  // As good as it gets, and a signal that isn't measured yet is no bad one.
+  await rp({state: 'online', lqi: 0, via: null}, zh ? '還沒量到' : 'Not measured yet', 'nothing measured');
+  ok(await p.run(`!!document.querySelector('.way.none')`) && (await text()).includes(zh ? '已加入網路' : 'Joined the Network'), 'which is no weak signal');
+  await rp({state: 'online', lqi: 214, via: '0x0000', direct: true, children: 2}, '84%');
+  ok(await p.run(`!!document.querySelector('.way.good')&&!document.querySelector('.wn.mid')`), 'straight to the coordinator');
+
+  // Whether it carries messages for that network's bridge, and what comes of it.
+  const line = `document.querySelector('label[for=rl-c] .t2').innerText`, says = (x, why) => p.until(`${line}.startsWith(${JSON.stringify(x)})`, why, 20000),
+    lit = on => p.until(`document.getElementById('rl-c').getAttribute('aria-checked')==='${on}'&&!document.getElementById('rl-c').disabled`, 'the switch: ' + on);
+  await says(zh ? '協調器還沒有選用這台' : 'The coordinator hasn’t chosen', 'nobody uses it yet');
+  await poke({carrier: {key: true}});
+  await says(zh ? '等待協調器連線' : 'Waiting for the coordinator', 'it has a key, and no link');
+  ok(!await p.run(`!!document.querySelector('a.r[target=_blank]')`), 'nobody knows who the coordinator is');
+  // Now it does: the bridge at that address is asked for its name, here the mock itself.
+  await poke({carrier: {linked: true, bridge: m.base.replace('http://', '')}});
+  await says(zh ? '已連上協調器，還沒用到' : 'Connected to the coordinator, not used yet', 'linked');
+  await p.until(`document.querySelector('a.r[target=_blank]')?.href===${JSON.stringify(m.base + '/')}`, 'and the way to its page', 20000);
+  const name = (await m.get('reach')).name;
+  ok(name && await p.run(`document.querySelector('a.r[target=_blank]').innerText.includes(${JSON.stringify(name)})`), 'under its name');
+  await poke({carrier: {used: 240, sent: 3, failed: 0, heard: 5}});
+  await says(zh ? '已連上協調器，4 分鐘前用過' : 'Connected to the coordinator, last used 4 min ago', 'when it was used');
+  await pic('good');
+  await p.run(`document.getElementById('rl-c').scrollIntoView({block:'center'})`);
+  await pic('carry');
+  await p.run(`document.querySelector('label[for=rl-c]').click()`); // its words are part of the switch
+  await lit(false);
+  await says(zh ? '已關閉，訊息只走 Zigbee' : 'Off. Messages go by Zigbee only', 'switched off');
+  ok((await m.get('zigbee')).carrier.on === false, 'at the bridge as well');
+  await p.run(`document.getElementById('rl-c').click()`);
+  await lit(true);
+  ok((await m.get('zigbee')).carrier.on === true, 'and on again');
+
+  // Whom it hears, the weakest first, and what sleeps behind it last.
+  await tap('#rpnear');
+  await p.until(`document.querySelectorAll('.card .r .t1').length===8`, 'all it hears');
+  const pct = await p.run(`[...document.querySelectorAll('.card .r .sg b')].map(b=>parseInt(b.innerText))`);
+  ok(pct.length === 6 && pct.every((x, i) => !i || x >= pct[i - 1]) && await p.run(`!document.querySelector('.card .r:last-child .sg')`), 'in that order', pct);
+  ok(await p.run(`document.querySelectorAll('.card .r .bdg').length===1&&document.querySelector('.bdg').closest('.r').innerText.includes(${JSON.stringify(name)})`), 'and which one it goes through');
+  await pic('near');
+  await act('back');
+  await p.until(`location.hash==='#repeater'`, 'back to the tab');
+
+  // The numbers behind it, and four questions to the next device.
+  await tap('#rpinfo');
+  await has('0x3B9C', 'its own address');
+  ok(/LQI 214/.test(await text()) && /FADEC000A55A9F9C/.test(await text()) && /20 dBm/.test(await text()) && (await text()).includes(zh ? '還沒有' : 'Not yet'), 'and the rest', await text());
+  await act('rpTest');
+  await p.until(`document.querySelector('[data-a=rpTest]').disabled`, 'one at a time');
+  await has(zh ? '4 次都有回應，平均 27 ms（18–41 ms）' : 'All 4 answered, 27 ms on average (18–41 ms)', 'how it went');
+  await rp({state: 'online', silent_s: 125, rssi: -58}, zh ? '2 分鐘前' : '2 min ago', 'when the coordinator was heard');
+  ok(/-58 dBm/.test(await text()), 'and how strong');
+  await pic('info');
+  await poke({rp: {state: 'online', mute: true}});
+  await act('rpTest');
+  await has(zh ? '沒有回應。把橋接器移近一點' : 'No answer. Move the bridge closer', 'nobody answered');
+  await p.run(`document.execCommand=()=>{window.got=document.activeElement.value;return true}`);
+  await act('rpCopy');
+  const facts = await p.run('window.got');
+  ok(/"lqi"/.test(facts) && !/FADEC|0x5A|127\.0/.test(facts), 'a report without whose network it is', facts);
+  await m.poke({rp: {state: 'online', mute: false}});
+
+  // The other tabs: what works, and what rests in one row.
+  await go('#bridge', zh ? 'Zigbee 無線模組' : 'Zigbee Radio');
+  ok(await p.run(`!document.querySelector('[data-v="#map"]')&&!document.querySelector('[data-v="#drivers"]')&&!document.querySelector('.r [role=switch]')`), 'no map, drivers or Zigbee switch');
+  await pic('bridge');
+  await go('#zigbee', 'EmberZNet');
+  ok(await p.run(`!document.querySelector('[data-a=rpAsk]')&&!!document.querySelector('[data-a=zbFw]')`), 'the radio and its firmware, nothing else', await text());
+  for (const gone of ['groups', 'group/1', 'map', 'drivers']) {
+    await p.run(`location.hash='#${gone}'`);
+    await p.until(`location.hash==='#repeater'`, gone + ' leads to the first tab');
+  }
+  await go('#devices', zh ? '19 個 Zigbee 裝置休息中' : '19 Zigbee devices are resting');
+  ok(!/Zigbee is off|Zigbee 已關閉/.test(await text()) && await p.run(`!document.querySelector('.rest')`), 'and not that Zigbee is off');
+  await pic('devices');
+  await tap('#rprest');
+  await p.until(`document.querySelectorAll('.rest .r').length===19`, 'which ones');
+  ok(await p.run(`document.querySelector('.tabs [aria-current=page]').innerText.trim()`) === (zh ? '裝置' : 'Devices'), 'they belong to that tab');
+  await pic('resting');
+  await act('back');
+  await p.until(`location.hash==='#devices'`);
+  await go('#add', zh ? 'Zigbee 裝置要等' : 'Zigbee devices can be added once');
+  ok(await p.run(`!document.querySelector('[data-a=permit]')`) && /Yeelight/.test(await text()), 'what can be added now', await text());
+  await pic('add');
+  await go('#triggers', zh ? '休息中的項目用到' : 'What rests uses');
+  ok(await p.run(`document.querySelectorAll('.lr.idle').length===3`), 'which triggers rest');
+  await pic('triggers');
+
+  // What goes wrong, each with its way out.
+  await go('#repeater', zh ? '已加入網路' : 'Joined the Network');
+  await rp({state: 'no_network', error: 'removed'}, zh ? '已被移出網路' : 'Taken off the Network', 'the coordinator removed it');
+  ok(await p.run(`!!document.querySelector('.way.cut .wx')&&document.querySelectorAll('.steps li').length===2&&!!document.querySelector('[data-a=rpDo]')&&!!document.querySelector('[data-a=rpBack]')`), 'join again, or be a bridge again');
+  await pic('removed');
+  for (const [error, x] of [['none', zh ? '找不到網路' : 'No Network Heard'], ['failed', zh ? '沒有加入成功' : 'Joining Didn’t Work']]) {
+    await rp({state: 'no_network', error}, x);
+    ok(await p.run(`document.querySelectorAll('.main .b, .main [data-a=rpDo]').length>0&&!!document.querySelector('[data-a=rpBack]')`), error + ': another try, or back');
+  }
+  await rp({state: 'no_answer', error: ''}, zh ? '無線模組沒有回應' : 'radio', 'the radio says nothing');
+  await pic('silent');
+  await rp({state: 'old_firmware'}, zh ? '請先更新 Zigbee' : 'Update the Zigbee radio first', 'its firmware is too old');
+  ok(await p.run(`!!document.querySelector('[data-a=zbFw],[data-v="#zigbee"]')`), 'and the way to a newer one', await text());
+  await pic('old');
+  await rp({state: 'online', lqi: 214, via: '0x0000', direct: true}, zh ? '已加入網路' : 'Joined the Network', 'all well again');
 };
 
 // What one device sends over MQTT, triggers as the old bridge's scripts had
@@ -1779,7 +1921,171 @@ const mqttCopies = async (p, m, lang) => {
   ok(JSON.stringify((await all()).map(x => x[0])) === JSON.stringify(['tele/Attic/STATE', 'tele/Attic/LWT', 'cmnd/Attic/State', 'stat/Attic/RESULT']), 'the bridge\'s own', await all());
   await shot('bridge');
 };
+// The Wi-Fi path: choosing a ZigRouter, trying it, and what says that it is used.
+const wifiPath = async (p, m, lang) => {
+  const {text} = lampTools(p), zh = lang !== 'en', w = (en, tw) => zh ? tw : en, sheet = `document.querySelector('.sheet')`;
+  const ZR = 'FADEC000A55A1A21', ZR2 = 'FADEC000A55A1A22', dev = async id => (await m.get('devices')).devices.find(x => x.ieee === id);
+  const pic = async n => {
+    for (const [tag, width, dark] of [['', 390, false], ['-dark', 390, true], ['-320', 320, false]]) {
+      await p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true});
+      await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]});
+      await sleep(/map/.test(n) ? 500 : 250);
+      ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), 'path ' + lang + ' ' + n + tag + ' fits');
+      if (SHOTS) await p.shot(join(SHOTS, 'path-' + lang + '-' + n + tag + '.png'), !/sheet|map/.test(n));
+    }
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'light'}]});
+  };
+  const act = async (a, v) => { const at = `document.querySelector('[data-a=${a}]${v === undefined ? '' : `[data-v="${v}"]`}')`; await p.until(`(e=>e&&!e.disabled)(${at})`, a + ' ' + v + ' can be pressed', 8000); await p.run(at + '.click()'); };
+  await m.api('PUT', '/api/lang', {lang});
+  // Nobody chose one.
+  await p.open(m.base + '/?' + lang + '#device/' + LAMP);
+  await p.until(`!!document.querySelector('[data-a=rlPick]')`, 'the row for it');
+  ok((await text()).includes(w('Zigbee only', '只用 Zigbee')) && !(await text()).includes(w('Reached by Wi-Fi', '目前經 Wi-Fi 路徑')), 'only Zigbee so far');
+  await act('rlPick', LAMP);
+  await p.until(`${sheet}&&${sheet}.querySelectorAll('[role=radio]').length===3`, 'both, and none');
+  await p.until(`${sheet}.querySelectorAll('[role=radio]')[1].innerText.includes('Stairs')`, 'the one that hears it first');
+  ok(await p.run(`${sheet}.querySelectorAll('[role=radio]')[0].getAttribute('aria-checked')==='true'&&${sheet}.innerText.includes(${JSON.stringify(w('Good signal', '訊號良好'))})`), 'with how well', await p.run(sheet + '.innerText'));
+  await pic('sheet-pick');
+  // Chosen: stored at once, given its key, and tried, all in one sheet.
+  const before = (await dev(LAMP)).eps[0].values;
+  await act('rlSet', ZR);
+  await p.until(`!!${sheet}.querySelector('.wpst')`, 'what it is doing');
+  await pic('sheet-trying');
+  await p.until(`${sheet}.innerText.includes(${JSON.stringify(w('The Wi-Fi path works', 'Wi-Fi 路徑可以用'))})`, 'and that it works', 8000);
+  await pic('sheet-works');
+  ok((await dev(LAMP)).relay.by === ZR && JSON.stringify((await dev(LAMP)).eps[0].values) === JSON.stringify(before), 'chosen, and nothing was switched');
+  await act('close');
+  await p.until(`!${sheet}&&document.querySelector('[data-a=rlPick]').innerText.includes('Stairs ZigRouter')`, 'it is in the row');
+  ok(!(await text()).includes(w('Reached by Wi-Fi', '目前經 Wi-Fi 路徑')), 'and Zigbee is what is used');
+  // What goes wrong, with what to do about it.
+  for (const [zigrouter, result, says] of [['ready', 'not_near', w('Move', '移近')], ['ready', 'undelivered', w('power', '通電')], ['ready', 'busy', w('in a moment', '等一下')], ['away', '', w('same network', '同一個網路')], ['off', '', w('Switch it on', '設定頁打開')], ['old', '', w('Update it', '先更新')], ['offline', '', w('Add it again', '重新加入')], ['no_wifi', '', 'Wi-Fi'], ['no_key', '', w('open it', '打開')]]) {
+    await m.poke({zigrouter, result: result || 'delivered'});
+    await act('rlTry', LAMP);
+    if (zigrouter === 'no_key') { await sleep(1500); ok(await p.run(`!!${sheet}.querySelector('.wpst')`), 'a key takes a while'); await act('close'); continue; }
+    await p.until(`!!${sheet}.querySelector('.why .bad')`, zigrouter + ' ' + result, 8000);
+    ok(await p.run(`${sheet}.innerText.includes(${JSON.stringify(says)})&&!!${sheet}.querySelector('[data-a=rlAgain]')`), 'what to do about ' + zigrouter + ' ' + result, await p.run(sheet + '.innerText'));
+    if (result === 'not_near') await pic('sheet-far');
+    await act('close');
+    await p.until('!' + sheet);
+  }
+  await m.poke({zigrouter: 'ready', result: 'delivered'});
+  // The door closes: no fault, and said where one looks.
+  await m.poke({door: true});
+  await p.until(`document.body.innerText.includes(${JSON.stringify(w('Reached by Wi-Fi', '目前經 Wi-Fi 路徑'))})`, 'which way it takes');
+  ok(!(await text()).includes(w('Not responding', '沒有回應')), 'that is no fault');
+  ok(!/100%/.test(await p.run(`document.querySelector('[data-a=nav][data-v^="#map/"]').innerText`)), 'and Zigbee’s signal isn’t told as its own');
+  await pic('device');
+  await p.open(m.base + '/?' + lang + '#devices');
+  await p.until(`[...document.querySelectorAll('.r,.lr')].some(e=>e.innerText.includes('Bedroom lamp'))`);
+  ok(await p.run(`[...document.querySelectorAll('.facts')].filter(e=>e.innerText.includes(${JSON.stringify(w('Reached by Wi-Fi', '目前經 Wi-Fi 路徑'))})).length===1`), 'in the list, too');
+  await pic('list');
+  // The ZigRouter's own page says whom it carries for.
+  await p.open(m.base + '/?' + lang + '#device/' + ZR);
+  await p.until(`document.body.innerText.includes('Bedroom lamp')&&document.body.innerText.includes('dBm')`, 'its own page');
+  ok(!await p.run(`!!document.querySelector('[data-a=rlPick]')`), 'it needs none itself');
+  await pic('zigrouter');
+  // The map: the arc's words, and both ends of it.
+  await p.open(m.base + '/?' + lang + '#map');
+  await p.until(`!!document.querySelector('.mkey .air')`, 'the legend');
+  await sleep(1200);
+  await pic('map');
+  ok(!(await text()).includes('0x0000'), 'the coordinator has a name');
+  await p.open(m.base + '/?' + lang + '#map/' + ZR);
+  await p.until(`!!document.querySelector('.wpg .air')`, 'the ZigRouter tells of its path');
+  await sleep(1200);
+  await pic('map-zigrouter');
+  await p.open(m.base + '/?' + lang + '#map/bridge');
+  await p.until(`!!document.querySelector('.wpg')&&document.querySelector('.mpan').innerText.includes(${JSON.stringify(w('Coordinator', '協調器'))})`, 'and so does the bridge');
+  await sleep(900);
+  await pic('map-bridge');
+  await p.open(m.base + '/?' + lang + '#map/' + LAMP);
+  await p.until(`!!document.querySelector('.mpan')&&document.querySelector('.mpan').innerText.includes('Stairs ZigRouter')`, 'whom the lamp is reached by');
+  await sleep(900);
+  ok(!/Living room switch/.test(await p.run(`document.querySelector('.mpan').innerText`)) && !!await p.run(`!!document.querySelector('.route .wf')`), 'by the way it takes now', await p.run(`document.querySelector('.mpan').innerText`));
+  await pic('map-lamp');
+  await p.open(m.base + '/?' + lang + '#map');
+  await act('mapView', 'list');
+  await p.until(`!!document.querySelector('.mlist .air')`, 'the same in words');
+  await pic('maplist');
+  // What it goes over is a cable only when both ends are on one, and each end
+  // says how it is connected itself.
+  const cable = w('Cable', '網路線'), said = [], rows = () => p.run(`[...document.querySelectorAll('.wpg > div')].map(e=>e.innerText.replace(/\\s+/g,' '))`);
+  await act('mapView', '3d');
+  for (const wired of [[], ['bridge'], ['zigrouter'], ['bridge', 'zigrouter']]) {
+    const both = wired.length === 2, n = 'cable-' + (wired.map(x => x[0]).join('') || 'none'), over = both ? cable : 'Wi-Fi';
+    await m.poke({wired});
+    // What the picture says is drawn, not written, so the words are caught on their way.
+    await p.open(m.base + '/?' + n + '&' + lang + '#map/' + ZR);
+    await p.run(`(()=>{const c=CanvasRenderingContext2D.prototype,f=c.fillText;window.drawn=[];c.fillText=function(s){drawn.push(s);return f.apply(this,arguments);};})()`);
+    await p.until(`document.querySelectorAll('.wpg > div').length===2`, n + ': both ends');
+    await p.until(`drawn.includes(${JSON.stringify(over)})`, n + ': the arc says ' + over);
+    ok(!await p.run(`drawn.includes(${JSON.stringify(both ? 'Wi-Fi' : cable)})`), n + ': and nothing else');
+    const [there, here] = await rows();
+    ok(there.includes('Stairs') && there.includes(wired.includes('zigrouter') ? cable : 'Wi-Fi') && here.includes(wired.includes('bridge') ? cable : 'Wi-Fi'), n + ': how each end is connected', [there, here]);
+    said.push(await p.run(`document.querySelectorAll('.wpg svg, .wpg .bars').length`));
+    if (wired.length) await pic('map-' + n);
+    await p.open(m.base + '/?' + n + '2&' + lang + '#map/bridge');
+    await p.until(`document.querySelectorAll('.wpg > div').length===2`, n + ': the bridge has both as well');
+    ok((await rows())[0].includes(wired.includes('bridge') ? cable : 'Wi-Fi'), n + ': itself first', await rows());
+    if (both) await pic('map-' + n + '-bridge');
+    await p.open(m.base + '/?' + n + '3&' + lang + '#map/' + LAMP);
+    await p.until(`!!document.querySelector('.route .wf')`, n + ': the way to the lamp');
+    await p.until(`document.querySelector('.route .wf').textContent.includes(${JSON.stringify(over)})`, n + ': over ' + over);
+    await p.run(`(()=>{const c=CanvasRenderingContext2D.prototype,f=c.fillText;window.drawn=[];c.fillText=function(s){drawn.push(s);return f.apply(this,arguments);};})()`);
+    await p.until(`drawn.includes(${JSON.stringify(over)})`, n + ': written on the way that is used');
+    if (both) await pic('map-' + n + '-lamp');
+    await act('mapView', 'list');
+    await p.until(`!!document.querySelector('[data-v="#map/${ZR}"] .air')`, n + ': the list');
+    ok(await p.run(`document.querySelector('[data-v="#map/${ZR}"] .t2').innerText.includes(${JSON.stringify(over)})&&document.querySelector('[data-v="#map/${LAMP}"]').innerText.includes(${JSON.stringify(over)})`), n + ': the same in the list', await p.run(`document.querySelector('.mlist').innerText.slice(0,400)`));
+    if (both) await pic('map-' + n + '-list');
+    await act('mapView', '3d');
+  }
+  // One that doesn't answer can't say how it is connected, so nothing is made up.
+  await m.poke({wired: ['bridge', 'zigrouter']});
+  await m.poke({zigrouter: 'away'});
+  await p.open(m.base + '/?gone=1&' + lang + '#map');
+  await p.run(`(()=>{const c=CanvasRenderingContext2D.prototype,f=c.fillText;window.drawn=[];c.fillText=function(s){drawn.push(s);return f.apply(this,arguments);};})()`);
+  await p.until(`drawn.includes(${JSON.stringify(w('Not connected', '未連線'))})`, 'the arc says that it is not connected');
+  await pic('map-cable-lost');
+  await m.poke({wired: []});
+  await m.poke({zigrouter: 'ready'});
+  await act('mapView', 'list');
+  // Not there any more: grey, and off is no path at all.
+  await m.poke({zigrouter: 'away'});
+  await act('mapView', '3d');
+  await p.open(m.base + '/?lost=1&' + lang + '#map');
+  await p.until(`!!document.querySelector('.mkey .air')`);
+  await sleep(1200);
+  await pic('map-lost');
+  await act('mapView', 'list');
+  await p.until(`!!document.querySelector('[data-v="#map/${ZR}"] .air.lost')`, 'the list says that it is not connected');
+  ok(await p.run(`!document.querySelector('.air.used,.air.ready')`), 'and nothing goes that way');
+  await act('mapView', '3d');
+  await m.poke({zigrouter: 'off'});
+  await p.open(m.base + '/?off=1&' + lang + '#map');
+  await p.until(`!!document.querySelector('.mkey')`);
+  await sleep(600);
+  ok(!await p.run(`!!document.querySelector('.mkey .air')`), 'switched off there is none');
+  // None again.
+  await m.poke({zigrouter: 'ready'});
+  await m.poke({door: false});
+  await p.open(m.base + '/?' + lang + '#device/' + LAMP);
+  await p.until(`!!document.querySelector('[data-a=rlPick]')`);
+  await act('rlPick', LAMP);
+  await p.until(`${sheet}&&${sheet}.querySelectorAll('[role=radio]').length===3`);
+  await act('rlSet', '');
+  await p.until(`document.querySelector('[data-a=rlPick]').innerText.includes(${JSON.stringify(w('Zigbee only', '只用 Zigbee'))})`, 'Zigbee only');
+  ok(!(await dev(LAMP)).relay, 'and the bridge knows');
+  ok((await m.api('PATCH', '/api/devices/' + REMOTE, {relay: {by: ZR}})).error === 'relay', 'none for what sleeps');
+  await p.open(m.base + '/?' + lang + '#device/' + REMOTE);
+  await p.until(`document.body.innerText.includes('Bedside remote')`);
+  await sleep(500);
+  ok(!await p.run(`!!document.querySelector('[data-a=rlPick]')`), 'nor offered to it');
+};
 const FLOWS = {
+  pathEn: (p, m) => wifiPath(p, m, 'en'),
+  pathZh: (p, m) => wifiPath(p, m, 'zh-Hant'),
   copiesEn: (p, m) => mqttCopies(p, m, 'en'),
   copiesZh: (p, m) => mqttCopies(p, m, 'zh-Hant'),
   circuitKeys,
@@ -2899,6 +3205,32 @@ const FLOWS = {
   },
   repeaterZh: (p, m) => strengthen(p, m, 'zh-Hant'),
   repeaterEn: (p, m) => strengthen(p, m, 'en'),
+  repeaterInZh: (p, m) => strengthens(p, m, 'zh-Hant'),
+  repeaterInEn: (p, m) => strengthens(p, m, 'en'),
+  // Its screens in every state, on the narrowest phone.
+  async repeaterNarrow(p, m) {
+    const rp = d => m.poke({rp: d}), HERE = ['repeater', 'rpnear', 'rpinfo', 'rprest', 'devices', 'triggers', 'trigger/new', 'add', 'bridge', 'zigbee'];
+    const STATES = [[{state: 'online', lqi: 214}, HERE], [{state: 'online', lqi: 0, via: null, direct: false, children: 0}, ['repeater', 'rpinfo']], [{state: 'online', lqi: 40, direct: false, via: '0x1E64'}, ['repeater', 'rpinfo']],
+      ...['none', 'closed', 'failed', 'removed', ''].map(error => [{state: 'no_network', error}, ['repeater']]), [{state: 'choosing'}, ['repeater']], [{state: 'joining'}, ['repeater']], [{state: 'searching'}, ['repeater']],
+      [{state: 'no_answer'}, ['repeater', 'rpinfo']], [{state: 'old_firmware'}, ['repeater', 'add']]];
+    await p.open(m.base);
+    await toRepeater(m);
+    for (const lang of ['en', 'zh-Hant']) {
+      await p.call('Emulation.setDeviceMetricsOverride', {width: 320, height: 844, deviceScaleFactor: 2, mobile: true});
+      await m.api('PUT', '/api/lang', {lang});
+      for (const [state, screens] of STATES) {
+        await rp(state);
+        await p.open(m.base + '/?' + lang + state.state + (state.error || '') + (state.lqi || '') + '#repeater');
+        for (const s of screens) {
+          await p.run(`location.hash=${JSON.stringify('#' + s)}`);
+          await sleep(300);
+          await fits(p, lang, 320, s + ' ' + state.state + ' ' + (state.error || ''));
+          if (SHOTS) await p.shot(join(SHOTS, `${lang}-320-${s.replace(/\//g, '-')}-${state.state}${state.error || ''}${state.lqi ?? ''}.png`));
+          await p.run(`S.dr=null;S.sheet=null`).catch(() => {});
+        }
+      }
+    }
+  },
   async map(p, m) {
     const back = async hash => { await p.run(`document.querySelector('[data-a=back]').click()`); await p.until(`location.hash==='${hash}'`, 'back to ' + hash); };
     // It is one of the things on the bridge's page.
@@ -2932,7 +3264,7 @@ const FLOWS = {
     ok((await p.run(`document.querySelectorAll('.scr .r').length`)) >= 19, 'the list has every device');
     ok(/Weakest first[^\n]*\s+Garage switch/.test(await p.run('document.body.innerText')), 'the weakest is first', (await p.run('document.body.innerText')).slice(0, 200));
     await p.tap('Sink leak sensor');
-    await p.until(`/Sink leak sensor\\s+24%\\s+Weak\\s+Kitchen presence\\s+43%\\s+Fair\\s+Bridge/.test(document.body.innerText)`, 'its way to the bridge');
+    await p.until(`/Sink leak sensor\\s+24%\\s+Weak\\s+Kitchen presence\\s+43%\\s+Fair\\s+NamiBridge32 7F3A/.test(document.body.innerText)`, 'its way to the bridge');
     ok(/(Just now|\d+ min ago)\s+Battery\s+97%/.test(await p.run(`document.querySelector('.mpan .facts').innerText`)), 'and how it is', await p.run(`document.querySelector('.mpan .facts').innerText`));
     ok(await p.run(`!!document.querySelector('canvas')`), 'in the picture');
     await back('#map');
@@ -3499,7 +3831,7 @@ const FLOWS = {
     await p.until(`document.body.innerText.includes('4 steps to the bridge')`);
     await p.run('window.drawn=[]');
     await sleep(600);
-    ok((await p.run(`['20%','53%','70%','85%','Garage switch','Study switch','Landing repeater','Bridge'].every(s=>window.drawn.includes(s))`)), 'the strength and the name of every step', await p.run('[...new Set(window.drawn)]'));
+    ok((await p.run(`['20%','53%','70%','85%','Garage switch','Study switch','Landing repeater','NamiBridge32 7F3A'].every(s=>window.drawn.includes(s))`)), 'the strength and the name of every step', await p.run('[...new Set(window.drawn)]'));
     ok(/Signal\s+Good\s+Fair\s+Weak/.test(await p.run(`document.querySelector('.mkey').innerText`)), 'and what the colours mean');
   },
   async bridge(p, m) {
@@ -4011,21 +4343,7 @@ const FLOWS = {
       for (const s of screens) {
         await p.run(`location.hash=${JSON.stringify('#' + s)}`);
         await sleep(260);
-        const r = await p.run(`(()=>{const w=innerWidth,out=[...document.querySelectorAll('#app *')].filter(e=>e.getBoundingClientRect().right>w+1&&!e.closest('canvas,.sea,.pills,pre,.log,.ripple')).slice(0,3).map(e=>e.tagName+'.'+e.className);
-          const mute=[...document.querySelectorAll('#app button,#app a,#app input:not([type=file]),#app select')].filter(e=>!(e.innerText||'').trim()&&!e.getAttribute('aria-label')&&!e.getAttribute('aria-labelledby')&&!(e.labels&&e.labels.length)&&!e.hidden).slice(0,3).map(e=>e.outerHTML.slice(0,120));
-          const key=(document.body.innerText.match(/(^|\\s)(undefined|null|NaN|\\[object Object\\]|[a-z]{1,4}\\.[A-Za-z]{2,}\\d?)(?=\\s|$)/gm)||[]).filter(x=>!/zb$|local$|bin$/.test(x));
-          // Text that leaves its own box lies under what is beside it, or is cut off by the card.
-          const over=[],walk=document.createTreeWalker(document.getElementById('app'),NodeFilter.SHOW_TEXT);
-          for(let n;(n=walk.nextNode())&&over.length<3;){
-            const e=n.parentElement,box=e.closest('.k,.v,.t1,.t2,.tx,.note,.b,.pill');if(!n.data.trim()||!box)continue;
-            let cut=false;for(let a=e;a!==box.parentElement;a=a.parentElement){const c=getComputedStyle(a);cut=cut||c.overflowX!=='visible'||c.position==='absolute'}
-            const g=document.createRange();g.selectNodeContents(n);const a=g.getBoundingClientRect(),b=box.getBoundingClientRect();
-            if(!cut&&a.width&&b.width&&(a.right>b.right+2||a.left<b.left-2))over.push(box.className+': '+n.data)}
-          return {out,mute,key,over}})()`);
-        ok(!r.out.length, `${lang} ${width} ${s} is wider than the screen`, r.out);
-        ok(!r.over.length, `${lang} ${width} ${s} has text beyond its box`, r.over);
-        ok(!r.mute.length, lang + ' ' + s + ' has a control without a name', r.mute);
-        ok(!r.key.length, lang + ' ' + s + ' shows something raw', r.key);
+        await fits(p, lang, width, s);
         if (SHOTS) await p.shot(join(SHOTS, lang + (width === 390 ? '-' : '-320-') + s.replace(/\//g, '-') + '.png'));
         await p.run(`S.dr=null;S.sheet=null`).catch(() => {});
       }
@@ -4040,7 +4358,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
+    const m = await mock(/^repeater/.test(name) ? 'mode=normal,admin=declined,board=zbgw03' : /^path/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,relay=near' : /^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

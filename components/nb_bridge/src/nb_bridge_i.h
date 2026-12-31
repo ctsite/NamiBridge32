@@ -135,6 +135,34 @@ void names_device_ready(zb_dev_t *d);
 bool names_due(void);
 void names_save(void); // without the lock
 
+// ZigRouters that reach a device when Zigbee doesn't (nb_relay.c). The first
+// ones with the lock held.
+#define RELAYS_FILE "relays.json"
+#ifdef USE_WIFI_BACKUP
+bool relays_there(void *ctx, const uint8_t by[8]);                // as zb_host_t.relayed
+bool relays_send(void *ctx, const zb_relay_ask_t *a);            // as zb_host_t.relay
+void relays_told(void *ctx, zb_dev_t *d, const zb_router_told_t *t); // as zb_host_t.router
+#endif
+// "relay" of a PATCH, NULL when it isn't in there. NULL, or a code.
+const char *relays_check(const zb_dev_t *d, const cJSON *relay);
+void relays_set(zb_dev_t *d, const cJSON *relay);
+void relays_gone(const zb_dev_t *gone); // before it goes
+void relays_json(const zb_dev_t *d, cJSON *o); // for the page
+void relays_load(void);                 // once the devices are there
+void relays_tick(void);
+bool relays_due(void);
+void relays_save(void);                 // without the lock
+void relays_poll(void);                 // and so this
+bool relays_hmac(const uint8_t key[16], const void *text, size_t len, uint8_t mac[32]);
+
+// nb_carry.c: the other end of it, while this bridge is a repeater
+void carrier_start(bool repeater);      // before the radio
+void carrier_tick(void);                // of the bridge's task, without the lock
+void carrier_json(cJSON *o);            // these three with it
+void carrier_set(bool on);
+bool carrier_due(void);
+void carrier_save(void);                // and this without
+
 // Bluetooth sensors, and lamps among them (nb_sensors.c); with the lock held.
 void sensors_start(void);
 void sensors_tick(void);

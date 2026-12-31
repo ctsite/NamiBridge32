@@ -22,10 +22,12 @@ typedef struct {
     int lose_percent;       // frames lost, both ways
     int garble_percent;     // frames with a flipped bit
     bool refuse_sends;      // out of message buffers
+    bool no_word;           // it doesn't say which network it is in
     int deliver;            // what becomes of unicasts: 1 delivered, 0 not
     uint16_t off;           // a node without power, which gets none, or 0
     bool zdo_passes;        // says of every ZDO question that it arrived, as ZNP's backend does
-    bool (*away)(uint16_t node); // more of them; these take their time to be given up on
+    bool (*away)(uint16_t node); // more of them; these take their time to be given up on,
+    uint32_t away_ms;       // so long; 0: 5000
     // A mesh that carries so many unicasts at a time, each for air_ms with its
     // acknowledgement. What is sent beyond that is lost, and known to be after
     // 3 seconds. 0: all it is given.
@@ -43,6 +45,7 @@ typedef struct {
     uint16_t neighbors[8];
     uint8_t neighbor_lqi[8];
     uint16_t child, route_to;
+    uint16_t node;          // its own short address
     uint16_t way_home;      // a router's first hop to its coordinator, 0: no route
     bool half;              // tells the network's key and nothing else of the kind
     // What it saw.
@@ -61,12 +64,14 @@ typedef struct {
     int concentrator;
     int endpoints;
     uint16_t groups[16];
+    uint16_t options;       // of the last message sent
     int bad_commands;       // longer or shorter than the command should be
     // Called for every message sent; may call ncp_incoming().
     void (*on_send)(const zb_aps_out_t *m);
 } fake_ncp_t;
 
 extern fake_ncp_t ncp;
+extern const uint8_t ncp_eui[8]; // its own address
 extern bool ncp_verbose;
 
 void ncp_new(void); // a new module: no network, firmware 9.1.2

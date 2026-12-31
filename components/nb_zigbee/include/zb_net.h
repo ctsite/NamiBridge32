@@ -32,6 +32,55 @@ typedef struct {
     uint16_t group;
 } zb_target_t;
 
+// ---- The way over Wi-Fi (USE_WIFI_BACKUP) ----
+//
+// One more way for a message in the mesh: a router beside the device sends it,
+// and hands back what the device says, over the home's network (nb_relay.c,
+// docs/wifi-backup.md).
+
+#define ZB_RELAY_MAX 82         // bytes of a message it takes
+#define ZB_RELAY_END_MS 30000   // the host has given an answer by then
+#define ZB_RELAY_LATE_MS 10000  // a press that comes later than that is told to nobody
+
+typedef struct {
+    uint16_t id;                // for zb_net_relayed()
+    const zb_dev_t *dev;        // only for the call, as are `by` and `data`
+    const uint8_t *by;          // the router
+    uint16_t profile, cluster;
+    uint8_t ep, len;
+    const uint8_t *data;
+    uint32_t left_ms;           // for how long it may still go out
+    bool tried;                 // Zigbee has just failed to deliver it; or else that way is closed for now
+} zb_relay_ask_t;
+
+typedef enum {
+    ZB_RELAY_DELIVERED,         // the device confirmed it
+    ZB_RELAY_LOST,              // it went out, or may have, and nobody confirmed it
+    ZB_RELAY_NOT_NEAR,          // the device isn't around that router, so surely nothing went out;
+    ZB_RELAY_UNSENT,            // nor here, since the router can't be asked,
+    ZB_RELAY_LATER,             // or has too much to do: once more in a moment
+} zb_relay_came_t;
+
+// What a device said to the router.
+typedef struct {
+    const uint8_t *by;          // the router
+    uint8_t ieee[8];            // all zero: the router doesn't know whose `node` is
+    uint16_t node, profile, cluster;
+    uint8_t ep, len;
+    const uint8_t *data;
+    uint32_t ago_ms;
+} zb_relay_heard_t;
+
+// What a router tells of itself on its cluster 0xFCA0.
+typedef struct {
+    const char *host;           // its name on the home's network, or NULL: not told
+    bool has_ip, has_version, has_key;
+    uint32_t ip;                // a.b.c.d is a << 24 | …; 0: it isn't on Wi-Fi
+    uint8_t version;            // of the protocol; 0: it is switched off there, or
+    bool old;                   // its firmware knows nothing of this
+    uint8_t key;                // the status of its answer to zb_net_router_key()
+} zb_router_told_t;
+
 typedef struct {
     void *ctx;
     void (*lock)(void *ctx);
@@ -57,6 +106,14 @@ typedef struct {
     bool (*unheard)(void *ctx, zb_dev_t *d, bool power);
     // The answer to zb_net_groups_ask(), which goes nowhere else.
     void (*groups)(void *ctx, zb_dev_t *d, uint8_t ep, const uint16_t *ids, int n);
+#ifdef USE_WIFI_BACKUP
+    // Whether that router can be asked over Wi-Fi, as far as is known.
+    bool (*relayed)(void *ctx, const uint8_t by[8]);
+    // Has it sent. What came of it is told with zb_net_relayed(), never from in
+    // here. False: too much is under way.
+    bool (*relay)(void *ctx, const zb_relay_ask_t *a);
+    void (*router)(void *ctx, zb_dev_t *d, const zb_router_told_t *t);
+#endif
 } zb_host_t;
 
 void zb_net_start(const zb_radio_t *radio, const zb_port_t *port, const zb_host_t *host);
@@ -126,6 +183,13 @@ void zb_net_listen(uint16_t group);
 // of it, not to host.values(); keep: as its last values, too.
 void zb_net_say(zb_dev_t *d, uint8_t ep, cJSON *values, bool keep);
 bool zb_net_routed(const zb_target_t *t);           // host.route() without a name
+#ifdef USE_WIFI_BACKUP
+void zb_net_relayed(uint16_t id, zb_relay_came_t came);
+void zb_net_relay_heard(const zb_relay_heard_t *h);
+bool zb_net_router_is(const zb_dev_t *d);           // it has the cluster
+bool zb_net_router_ask(zb_dev_t *d);                // host.router() gets the answers to these
+bool zb_net_router_key(zb_dev_t *d, const uint8_t key[16]); // NULL: it is to forget it
+#endif
 // The first endpoint with this input cluster, else the first; 0 for none.
 uint8_t zb_net_ep_for(zb_dev_t *d, uint16_t cluster);
 

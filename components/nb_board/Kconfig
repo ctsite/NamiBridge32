@@ -103,6 +103,22 @@ menu "NamiBridge32 board"
         bool
         default y
 
+    config NB_WIFI_BACKUP
+        bool "Reach a device over Wi-Fi, by way of a ZigRouter, when Zigbee doesn't"
+        default y
+        help
+            USE_WIFI_BACKUP. The bridge itself may be on a cable: only the
+            ZigRouter is on Wi-Fi. Nothing is asked for before somebody has
+            picked a ZigRouter for a device.
+
+    config NB_WIFI_BACKUP_FIRST
+        bool "Let a test send a device's commands over Wi-Fi though Zigbee works"
+        depends on NB_WIFI_BACKUP
+        default n
+        help
+            For trial builds, never for a release: "first" in a device's
+            "relay", until the next start.
+
     # 5 KB of memory, which the triggers of a ZB-GW03 need more.
     config NB_MQTT_LOG
         bool

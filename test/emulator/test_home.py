@@ -10,6 +10,7 @@ as well.
 """
 import base64
 import datetime
+import hmac
 import http.client
 import json
 import os
@@ -1811,8 +1812,9 @@ def repeater(b):
     else:
         check(b.api("GET", "bluetooth")["state"] == "none", "no Bluetooth")
     before, z, n = strip(b.devices()), zb(), net()
-    check(z["repeater"] is False and n["type"] == 1, "a network of its own", z, n)
+    check(z["repeater"] is False and z["role"] == b.api("GET", "info")["role"] == "coordinator" and n["type"] == 1, "a network of its own", z, n)
     refused(b, "POST", "zigbee/repeater", {"do": "search"}, "offline")
+    refused(b, "GET", "zigbee/near", None, "offline")
     refused(b, "PUT", "zigbee", {"repeater": 1}, "bad_request")
     check(b.api("PUT", "zigbee", {"repeater": False}) == {"restart": False}, "no change, no restart")
     keys = b.api("GET", "zigbee/network")
@@ -1821,6 +1823,9 @@ def repeater(b):
     soon("out of its own network", state("no_network"), 20)
     y, n = zb(), net()
     check((y["on"], y["repeater"], y["devices"], y["error"]) == (True, True, z["devices"], "") and "pan" not in y, "a repeater without a network", y)
+    check(y["role"] == b.api("GET", "info")["role"] == "repeater", "and says so to the page", y)
+    refused(b, "GET", "zigbee/near", None, "offline")
+    refused(b, "POST", "zigbee/repeater", {"do": "test"}, "offline")
     check(y["firmware"] == z["firmware"] and n["leaves"] == 1 and not n["joined"], "it left once", y, n)
     check(strip(b.devices()) == before and b.api("GET", "devices")["state"] == "repeater", "its devices are listed as they were")
     dev = "devices/" + ieee(0x1A01)
@@ -1847,6 +1852,16 @@ def repeater(b):
     soon("how it hears its way", lambda: zb()["lqi"] == 90 and not zb()["direct"], 20)
     y, n = zb(), net()
     check((y["pan"], y["channel"], n["type"], n["joins"]) == ("0x5522", 25, 2, 1), "as a router", y, n)
+    check(y["via"] == "0xB222" and y["power"] == 20 and y["silent_s"] is None and "test" not in y, "where it is there", y)
+    check(len(y["node"]) == 6 and len(y["ieee"]) == 16, "and who", y)
+    near = b.api("GET", "zigbee/near")["devices"]
+    check(len(near) == y["near"] and sum(x["type"] == "end" for x in near) == y["children"], "whom it hears", near, y)
+    check([x["lqi"] for x in near if x["node"] == "0xB222"] == [90] and all(len(x["ieee"]) == 16 for x in near), "and how well", near)
+    b.api("POST", "zigbee/repeater", {"do": "test"})
+    check(zb()["test"]["running"], "the way there is tried")
+    soon("which takes some seconds", lambda: not zb()["test"]["running"], 12)
+    y = zb()
+    check((y["test"]["sent"], y["test"]["answered"]) == (4, 4) and 0 < y["test"]["min"] <= y["test"]["avg"] <= y["test"]["max"] < 3000 and y["rssi"] == -60, "four questions, four answers", y)
     refused(b, "GET", "zigbee/network", None, "offline")
 
     # Bluetooth goes on, and nothing of that network is stored.
@@ -1860,6 +1875,9 @@ def repeater(b):
 
     # Zigbee off and on: a repeater still.
     check(b.restarted(lambda: b.api("PUT", "zigbee", {"on": False})) == {"restart": True} and zb()["state"] == "disabled", "switched off")
+    check(zb()["role"] == b.api("GET", "info")["role"] == "repeater" and zb()["repeater"] is False, "a repeater that rests", zb())
+    check(b.api("PUT", "zigbee", {"repeater": False}) == {"restart": False} and zb()["role"] == "coordinator", "no restart for a role that does nothing")
+    check(b.api("PUT", "zigbee", {"repeater": True}) == {"restart": False} and zb()["role"] == "repeater", "nor back")
     b.restarted(lambda: b.api("PUT", "zigbee", {"on": True}))
     soon("and on again", state("online"), 20)
 
@@ -3032,6 +3050,18 @@ def news(b):
     b.ask("quiet 1")
     rev = lambda: b.api("GET", "devices")["rev"]
     w = Waiter(b)
+
+    def calm():
+        """The state once nothing more comes: a remote that woke up may tell its battery late, too."""
+        for _ in range(20):
+            r = w.ask(rev(), 1).told()
+            if w.took >= 1:
+                break
+        return r["rev"]
+
+    def told(r, *who):
+        """Of what was told, those a step is about: who was only heard comes along, and wakes nobody."""
+        return [d for d in r["devices"] if d["ieee"] in who]
     # Everything, or something from before: at once.
     for since in (0, 1, rev() + 1000):
         r = w.ask(since, 20).told()
@@ -3042,18 +3072,18 @@ def news(b):
     check(2.9 < w.took < 4 and not r["all"] and set(r) == plain, "without news, when the time is up", w.took, r)
     check(w.update == "", "with the headers of any other answer", w.update)
     # A key, and what somebody does to a lamp.
-    r = w.ask(rev(), 20).meanwhile(lambda: b.ask("press 2b01 1 double"))
+    r = w.ask(calm(), 20).meanwhile(lambda: b.ask("press 2b01 1 double"))
     check(r["presses"] == [{"dev": ieee(0x2B01), "ep": 1, "press": "double"}] and w.since < 0.8, "a press", w.since, r["presses"])
-    r = w.ask(r["rev"], 20).meanwhile(lambda: b.ask("flip 1a03"))
-    check([d["ieee"] for d in r["devices"]] == [ieee(0x1A03)] and "Power" in r["devices"][0]["eps"][0]["values"] and w.since < 0.8, "a plug switched by hand", w.since, r["devices"])
+    r = w.ask(calm(), 20).meanwhile(lambda: b.ask("flip 1a03"))
+    check([d for d in told(r, ieee(0x1A03)) if "Power" in d["eps"][0]["values"]] and w.since < 0.8, "a plug switched by hand", w.since, r["devices"])
     # Several at once come together.
-    r = w.ask(r["rev"], 20).meanwhile(lambda: [b.ask("flip " + n) for n in ("1a06", "1a01 1", "1a01 2")])
-    check({d["ieee"] for d in r["devices"]} == {ieee(0x1A06), ieee(0x1A01)}, "what comes together is told together", [d["name"] for d in r["devices"]])
-    r = w.ask(r["rev"], 20).meanwhile(lambda: b.api("POST", "devices/" + ieee(0x1A04) + "/command", {"ep": 1, "cmd": "Power", "v": [2]}))
-    check(r["devices"] and r["devices"][0]["ieee"] == ieee(0x1A04) and w.since < 2, "a lamp says that it did what it was told", w.since, r["devices"])
+    r = w.ask(calm(), 20).meanwhile(lambda: [b.ask("flip " + n) for n in ("1a06", "1a01 1", "1a01 2")])
+    check(len(told(r, ieee(0x1A06), ieee(0x1A01))) == 2, "what comes together is told together", [d["name"] for d in r["devices"]])
+    r = w.ask(calm(), 20).meanwhile(lambda: b.api("POST", "devices/" + ieee(0x1A04) + "/command", {"ep": 1, "cmd": "Power", "v": [2]}))
+    check(told(r, ieee(0x1A04)) and w.since < 2, "a lamp says that it did what it was told", w.since, r["devices"])
     time.sleep(1.5)
-    r = w.ask(rev(), 20).meanwhile(lambda: b.api("PATCH", "devices/" + ieee(0x1A04), {"name": "Bed lamp"}))
-    check([d["name"] for d in r["devices"]] == ["Bed lamp"] and w.since < 0.8, "a new name", w.since)
+    r = w.ask(calm(), 20).meanwhile(lambda: b.api("PATCH", "devices/" + ieee(0x1A04), {"name": "Bed lamp"}))
+    check([d["name"] for d in told(r, ieee(0x1A04))] == ["Bed lamp"] and w.since < 0.8, "a new name", w.since)
     # The network opens and closes; the seconds that are left are no news.
     r = w.ask(rev(), 20).meanwhile(lambda: b.api("POST", "zigbee/permit", {"seconds": 60}))
     check(r["permit"] > 55 and w.since < 0.8, "it looks for devices", w.since, r["permit"])
@@ -3066,10 +3096,10 @@ def news(b):
     time.sleep(1)
     tell = lambda: b.api("POST", "devices/" + ieee(0x1A03) + "/command", {"ep": 1, "cmd": "Power", "v": [2]})
     b.ask("mute 1a03 1")
-    r = w.ask(rev(), 25).meanwhile(tell)
+    r = w.ask(calm(), 25).meanwhile(tell)
     check([d["failed"] for d in r["devices"] if d["ieee"] == ieee(0x1A03)] == [True], "a plug without power", w.since, r["devices"])
     b.ask("mute 1a03 0")
-    r = w.ask(rev(), 25).meanwhile(tell)
+    r = w.ask(calm(), 25).meanwhile(tell)
     check([d["failed"] for d in r["devices"] if d["ieee"] == ieee(0x1A03)] == [False], "which is back", w.since, r["devices"])
     check(w.c.sock is w.sock, "all of it on one connection")
     if ble:
@@ -3078,12 +3108,12 @@ def news(b):
         soon("a door is heard", lambda: b.api("GET", "bluetooth")["heard"])
         b.api("POST", "bluetooth/keep", {"id": "0000A4C138005A01"})
         time.sleep(1)
-        r = w.ask(rev(), 20).meanwhile(lambda: b.advertise("A4C138005A01", "D2FC4400F11A01", times=2))
-        check(w.since < 0.8 and [d["eps"][0]["values"]["Contact"] for d in r["devices"]] == [1], "it opens", w.since, r["devices"])
-        r = w.ask(r["rev"], 20).meanwhile(lambda: b.api("DELETE", "devices/0000A4C138005A01"))
+        r = w.ask(calm(), 20).meanwhile(lambda: b.advertise("A4C138005A01", "D2FC4400F11A01", times=2))
+        check(w.since < 0.8 and [d["eps"][0]["values"]["Contact"] for d in told(r, "0000A4C138005A01")] == [1], "it opens", w.since, r["devices"])
+        r = w.ask(calm(), 20).meanwhile(lambda: b.api("DELETE", "devices/0000A4C138005A01"))
         check(r["all"] and w.since < 0.5 and len(r["devices"]) == 16, "one is gone: all the others", w.since, len(r["devices"]))
     # The radio goes away.
-    r = w.ask(rev(), 25).meanwhile(b.stop_home)
+    r = w.ask(calm(), 25).meanwhile(b.stop_home)
     check(r["state"] != "online" and w.took < 24, "the radio is gone", w.since, r["state"])
     time.sleep(1)
     kept(b, "without a radio")
@@ -3348,8 +3378,346 @@ def talk(b):
 
 # Each on a bridge of its own, side by side; but not "scripts" beside "wifi",
 # since Yeelight lamps have ports of their own.
+def carried(b):
+    """What the ZigRouter has sent since the last time: node, cluster, the kind of frame, command, the rest."""
+    hellos, pings, links, *did = b.ask("carried").split()
+    did = [x.split(":") for x in did]
+    return (int(hellos), int(pings), int(links)), [(int(n, 16), int(c, 16), int(f[1], 16) & 3, f[2:4], f[4:]) for n, c, f in did]
+
+
+def relay(b):
+    """A lamp that Zigbee doesn't reach any more, and a ZigRouter beside it, which the bridge has a link to over Wi-Fi."""
+    LAMP, OTHER, NODE = ieee(0x1A04), ieee(0x1A08), 0x1A0B
+    ZR = f"{NODE:X}"
+    b.name_all()
+    b.api("PUT", "mqtt", {"enabled": True, "host": HOST, "port": m.port, "topic": "gw"})
+    check(m.wait("tele/gw/LWT", lambda p: p == "Online"), "MQTT connects")
+    check("relay" in b.api("GET", "info")["features"], "this build has it")
+    check(b.api("GET", "relays") == [], "no ZigRouter")
+    b.api("POST", "zigbee/permit", {"seconds": 200})
+    soon("the radio takes devices", lambda: b.ask("permit") != "0")
+    is_ = b.ask(f"router {ZR} ZigRouter-test 10 0 2 2")
+    check(is_ == "ok", "its port is free", is_)
+    soon("a ZigRouter joins", lambda: b.devices().get(ieee(NODE), {}).get("ready"), 20)
+    b.api("POST", "zigbee/permit", {"seconds": 0})
+    check(b.api("GET", "relays") == [{"ieee": ieee(NODE)}], "it is there, and nobody uses it", b.api("GET", "relays"))
+    time.sleep(3)
+    check(b.ask(f"handed {ZR}").startswith("0") and carried(b) == ((0, 0, 0), []), "so it is left alone")
+
+    # Chosen for a lamp.
+    refused(b, "PATCH", "devices/" + LAMP, {"relay": {"by": OTHER}}, "relay")
+    refused(b, "PATCH", "devices/" + LAMP, {"relay": {"by": 5}}, "bad_request")
+    refused(b, "POST", f"devices/{LAMP}/relay", {}, "relay")
+    way = lambda: b.devices()[LAMP].get("relay")
+    b.api("PATCH", "devices/" + LAMP, {"relay": {"by": ieee(NODE), "reports": False}})
+    soon("it is ready", lambda: way() == {"by": ieee(NODE), "reports": False, "state": "ready", "now": False}, 15)
+    time.sleep(7)
+    check(b.ask("tied 1A04") == "0", "and nothing is written into the lamp when that isn't wanted", b.ask("tied 1A04"))
+    b.api("PATCH", "devices/" + LAMP, {"relay": {"by": ieee(NODE)}})
+    check(way() == {"by": ieee(NODE), "state": "ready", "now": False}, "now it is", way())
+    key = b.ask(f"handed {ZR}").split()[1]
+    check(len(key) == 32 and b.ask(f"handed {ZR}").startswith("1 "), "with a key, given once", b.ask(f"handed {ZR}"))
+    is_ = b.api("GET", "relays")
+    check(is_ == [{"ieee": ieee(NODE), "state": "ready", "host": "ZigRouter-test", "ip": HOST, "rssi": -61}], "and it is known where", is_)
+    soon("the lamp reports there as well", lambda: b.ask("tied 1A04") == "3", 15)
+    test = lambda: b.api("GET", f"devices/{LAMP}/relay")
+    b.api("POST", f"devices/{LAMP}/relay", {})
+    soon("it doesn't have the lamp near it", lambda: test() == {"state": "done", "result": "not_near"}, 8)
+    b.ask("near 1A04 1")
+    b.api("POST", f"devices/{LAMP}/relay", {})
+    soon("now it has", lambda: test() == {"state": "done", "result": "delivered"}, 8)
+    links, did = carried(b)
+    check(links == (1, 1, 1) and did == [(0x1A04, 6, 0, "00", "0000")], "one link, and nothing was switched", links, did)
+    check(b.api("GET", f"devices/{OTHER}/relay") == {"state": "none"}, "nor was another one asked for")
+
+    tell = lambda cmd, *v: b.api("POST", f"devices/{LAMP}/command", {"ep": 1, "cmd": cmd, "v": list(v)})
+    now = lambda: b.devices()[LAMP]["eps"][0]["values"]
+    lamp = lambda i: b.ask("state 1A04").split(":")[i]
+    done = int(b.ask("obeyed 1A04").split()[0])
+    k = len(m.messages)
+    tell("Power", 1)
+    soon("Zigbee works", lambda: now().get("Power") == 1)
+    time.sleep(3)
+    check(not carried(b)[1] and int(b.ask("obeyed 1A04").split()[0]) == done + 1, "so nobody else sends it")
+    told = [x for x in m.messages[k:] if x[1] == "tele/gw/Bedroom_lamp/SENSOR" and '"Power":1' in x[2]]
+    check(len(told) == 1, "and what comes by both ways is told once", told)
+
+    # Somebody closes the door.
+    b.ask("door 1A04 1")
+    k, t = len(m.messages), time.monotonic()
+    tell("Power", 0)
+    soon("the lamp goes off all the same", lambda: lamp(1) == "0", 12)
+    first = time.monotonic() - t
+    soon("which it is told to have done", lambda: now()["Power"] == 0 and way()["now"] and not b.devices()[LAMP]["failed"])
+    got = m.wait("tele/gw/Bedroom_lamp/SENSOR", lambda p: '"Power":0' in p, k)
+    check(got, "on MQTT, too", got)
+    did = carried(b)[1]
+    check([x[2:4] for x in did if x[1] == 6][:2] == [(0, "00"), (1, "00")] and sum(x[1:3] == (6, 1) for x in did) == 1, "asked first, and told once", did)
+    t = time.monotonic()
+    tell("Power", 1)
+    tell("Dimmer", 77)
+    tell("CT", 300)
+    soon("what follows goes that way at once", lambda: b.ask("state 1A04") == "1:1:77:300", 5)
+    second = time.monotonic() - t
+    check(second < 2, "without waiting for Zigbee", first, second)
+    soon("and is told", lambda: now() == {**now(), "Power": 1, "Dimmer": 77, "CT": 300})
+    carried(b)
+    for v in range(20, 220, 8):
+        tell("Dimmer", v)
+        time.sleep(0.05)
+    soon("a slider ends where it was left", lambda: lamp(2) == "212" and now()["Dimmer"] == 212, 8)
+    did = [x for x in carried(b)[1] if x[2] == 1]
+    check(1 < len(did) < 14, "without each step on the way", len(did))
+    lines = [x["msg"] for x in b.api("GET", "logs?since=0")["lines"] if " by way of " in x["msg"]]
+    said = [re.fullmatch(r"Bedroom lamp: (0x[0-9A-F]{4}) by way of ZigRouter-test, since Zigbee (didn't deliver it|doesn't get there now): (\w+) after (\d+) ms", x) for x in lines]
+    check(all(said) and {x[2] for x in said} == {"didn't deliver it", "doesn't get there now"} and {x[1] for x in said} >= {"0x0006", "0x0008", "0x0300"}
+          and {x[3] for x in said} == {"delivered"} and max(int(x[4]) for x in said) < 5000, "the log says of each why, by whom, what came of it and when", lines)
+    done = int(b.ask("obeyed 1A04").split()[0])
+    tell("Power", 2)
+    soon("the other way is off", lambda: lamp(1) == "0" and now()["Power"] == 0, 5)
+    time.sleep(2)
+    check(int(b.ask("obeyed 1A04").split()[0]) == done + 1 and lamp(1) == "0", "and stays off")
+    k = len(m.messages)
+    b.ask("flip 1A04 1")
+    soon("what is done to it there is seen here", lambda: now()["Power"] == 1, 5)
+    time.sleep(2)
+    told = [x for x in m.messages[k:] if x[1] == "tele/gw/Bedroom_lamp/SENSOR" and '"Power":1' in x[2]]
+    check(len(told) == 1, "and told once", told)
+    is_ = b.api("GET", "relays")[0]
+    check(is_["used"] < 10, "the page can say that it is in use", is_)
+
+    # The ZigRouter starts anew, which nobody says until it is asked something.
+    links = carried(b)[0]
+    b.ask(f"restart {ZR}")
+    done = int(b.ask("obeyed 1A04").split()[0])
+    tell("Power", 0)
+    soon("a new link, and the command", lambda: lamp(1) == "0", 5)
+    time.sleep(1)
+    check(carried(b)[0][2] == links[2] + 1 and int(b.ask("obeyed 1A04").split()[0]) == done + 1, "once")
+
+    # A restart: the key and the address are kept.
+    time.sleep(6)
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    b.online()
+    soon("it is ready again", lambda: way()["state"] == "ready", 15)
+    check(b.ask(f"handed {ZR}").split() == ["1", key], "with the same key", b.ask(f"handed {ZR}"))
+    tell("Power", 1)
+    soon("and it works", lambda: lamp(1) == "1" and now()["Power"] == 1, 12)
+    check(b.ask("tied 1A04") == "3", "with the same bindings")
+
+    # Its Wi-Fi is gone as well.
+    b.ask(f"wifi {ZR} 0")
+    carried(b)
+    t = time.monotonic()
+    tell("Power", 0)
+    soon("nobody reaches it", lambda: b.devices()[LAMP]["failed"], 25)
+    soon("and the page can say so", lambda: way()["state"] == "away" and not way()["now"], 8)
+    done = b.ask("obeyed 1A04")
+    check(lamp(1) == "1" and not carried(b)[1], "nothing went out", done)
+    # The lamp may be marked for a question that got lost, with the command still
+    # waiting behind it, and that is wanted for 10 seconds.
+    time.sleep(max(0, t + 11 - time.monotonic()))
+    b.ask(f"wifi {ZR} 1")
+    b.api("POST", f"devices/{LAMP}/relay", {})
+    soon("somebody tries it, and it is back", lambda: test() == {"state": "done", "result": "delivered"} and way()["state"] == "ready", 12)
+    time.sleep(3)
+    check(lamp(1) == "1", "what failed isn't sent later", carried(b), b.ask("obeyed 1A04"), now())
+    b.ask(f"zr {ZR} version 0")
+    b.ask(f"restart {ZR}")
+    b.api("POST", f"devices/{LAMP}/relay", {})
+    soon("switched off there", lambda: way()["state"] == "off", 80)
+    b.ask(f"zr {ZR} version 1")
+    b.api("POST", f"devices/{LAMP}/relay", {})
+    soon("and on", lambda: way()["state"] == "ready", 15)
+
+    # The door is open again, which is known once the lamp is heard.
+    b.ask("door 1A04 0")
+    b.ask("flip 1A04 1")
+    soon("Zigbee is back", lambda: now()["Power"] == 0 and not way()["now"] and not b.devices()[LAMP]["failed"], 15)
+    carried(b)
+    tell("Power", 1)
+    soon("and is what it goes by", lambda: lamp(1) == "1" and now()["Power"] == 1, 5)
+    check(not carried(b)[1], "alone")
+
+    # Its key is nowhere to be read.
+    log = b.console()
+    page = json.dumps([b.api("GET", "devices"), b.api("GET", "relays"), b.api("GET", "logs"), b.api("GET", "zigbee/network")]) + log
+    page += "".join(f"{x[1]} {x[2]}" for x in m.messages)
+    check(key.lower() not in page.lower(), "its key is in no answer, message or log")
+    check("FCA0/0009" not in page and "FCA0/000A" not in page, "nor its address on MQTT")
+
+    # And it goes: first from the lamp, then itself.
+    b.api("PATCH", "devices/" + LAMP, {"relay": None})
+    check(way() is None, "none is chosen")
+    soon("the lamp reports here alone", lambda: b.ask("tied 1A04") == "0", 15)
+    soon("and the key is taken back", lambda: b.ask(f"handed {ZR}").split() == ["2"], 5)
+    b.api("PATCH", "devices/" + LAMP, {"relay": {"by": ieee(NODE)}})
+    soon("chosen again", lambda: way()["state"] == "ready", 15)
+    check(b.ask(f"handed {ZR}").split()[1:] not in ([], [key]), "it gets another key")
+    b.api("DELETE", "devices/" + ieee(NODE))
+    soon("without it there is none", lambda: way() is None and b.api("GET", "relays") == [])
+
+
+class Bridge:
+    """The other end of a repeater that carries messages: the bridge of its network (docs/wifi-backup.md)."""
+    def __init__(self, port, key):
+        self.to, self.key, self.session, self.counter, self.back = ("127.0.0.1", port), key, bytes(8), 0, b""
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    def packet(self, type, body=b"", counter=None):
+        if counter is None:
+            self.counter += 1
+            counter = self.counter
+        p = b"ZR\x01" + bytes([type]) + self.session + struct.pack("<I", counter) + body
+        return p + hmac.new(self.key, p, "sha256").digest()[:16]
+
+    def ask(self, p, want=None, seconds=3):
+        """Sends it until there is an answer of that type; that one's body. None: nothing came."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if p:
+                self.s.sendto(p, self.to)
+            self.s.settimeout(0.6)
+            try:
+                while True:
+                    q = self.s.recv(300)
+                    if q[3] == 0x8E or hmac.new(self.key, q[:-16], "sha256").digest()[:16] == q[-16:]:
+                        if want is None or q[3] == want:
+                            return q[16:] if q[3] == 0x8E else q[16:-16]
+            except (TimeoutError, ConnectionError):
+                pass
+        return None
+
+    def hello(self, want=0x81):
+        self.back, self.session = os.urandom(8), bytes(8)
+        w = self.ask(self.packet(1, self.back, 0), want)
+        if w and want == 0x81:
+            self.session, self.counter = w[:8], 0
+            self.ask(self.packet(2), 0x82)
+        return w
+
+    def send(self, dev, frame, cluster=6, ep=3, ms=3000):
+        return self.packet(3, struct.pack("<H", ms) + dev + struct.pack("<HHB", 0x0104, cluster, ep) + bytes.fromhex(frame))
+
+
+def carry(b):
+    """As a repeater it carries for the bridge of the network it is in, which is played here."""
+    KEY, OTHER, BESIDE = os.urandom(16), os.urandom(16), b"\x22" + b"\xb2" * 7
+    zb, net, state = RP(b)
+    is_ = lambda: zb()["carrier"]
+    wrote = lambda: b.ask("wrote").split()
+    given = lambda key, seq="50": f"01{seq}00{key.hex()}"
+    br = Bridge(b.port + 1, KEY)
+    check({"relay", "repeater"} <= set(b.api("GET", "info")["features"]) and "carrier" not in zb(), "a bridge of its own has nothing of it", zb())
+    check(br.ask(br.packet(1, b"12345678", 0), seconds=1) is None, "and answers nobody there")
+    role(b, True)
+    soon("out of its own network", state("no_network"), 20)
+    check(is_() == {"on": True, "key": False, "linked": False}, "nobody has set it up", is_())
+    b.ask("air 0 5511 15 open")
+    b.api("POST", "zigbee/repeater", {"do": "search"})
+    soon("in the other network", state("online"), 40)
+    b.ask("way b222 200")
+
+    # What the coordinator may ask, and the key that it alone may give.
+    wrote()
+    b.ask("say 0000 FCA0 1 004200080009000A00")
+    got = []
+    soon("it says who it is", lambda: got.extend(wrote()) or got)
+    text = bytes.fromhex(got[0].split(":")[3])
+    host = text[8:8 + text[7]].decode()
+    check(got[0].startswith("0000:FCA0:1:") and host and text[8 + text[7]:] == b"\x09\0\0\x23" + bytes([15, 2, 0, 10]) + b"\x0a\0\0\x20\x01", "its name, address and version", got)
+    check(br.hello(0x8E)[:1] == b"\x02", "no link yet: it has no key")
+    b.ask("say B222 FCA0 1 " + given(KEY))
+    soon("a key from somebody else is refused", lambda: "B222:FCA0:1:18500B007E" in wrote())
+    b.ask("say 0000 FCA0 1 01510011")
+    soon("and half of one", lambda: "0000:FCA0:1:18510B0085" in wrote())
+    check(not is_()["key"], "still none")
+    b.ask("say 0000 FCA0 1 " + given(KEY, "52"))
+    got = []
+    soon("the coordinator's is taken", lambda: got.extend(wrote()) or "0000:FCA0:1:18520B0000" in got)
+    soon("and now it tells where it is", lambda: got.extend(wrote()) or [x for x in got if x.startswith("0000:FCA0:1:18") and f"0A080042{len(host):02X}{host.encode().hex().upper()}0900230F02000A" in x])
+    check(is_() == {"on": True, "key": True, "linked": False}, "so the page is told", is_())
+    br.key = OTHER
+    check(br.hello(0x8E)[:1] == b"\x03", "not with another key")
+    br.key = KEY
+
+    # The link.
+    w = br.hello()
+    check(w and len(w) == 22 and w[16:18] == b"\x7c\x3a" and w[18] == 1 and w[19] == 0, "a link; it is on a cable", w)
+    soon("the page says so", lambda: is_() == {"on": True, "key": True, "linked": True, "bridge": HOST})
+
+    # A command, once, however often it is asked for. Who is near isn't read anew within two seconds.
+    time.sleep(2.2)
+    wrote()
+    p = br.send(BESIDE, "014202")
+    r = br.ask(p, 0x83)
+    while r and r[4] == 0:
+        time.sleep(0.1)
+        r = br.ask(p, 0x83)
+    check(r and r[4] == 1 and r[5] == 200, "delivered", r)
+    check(br.ask(p, 0x83)[4] == 1 and wrote() == ["B222:0006:3:014202"], "and sent once")
+    n = br.ask(br.packet(5, b"\0"), 0x85) # it looked for that device just now
+    check(n and n[4] >= 1 and n[6:18] == b"\x22\xb2" + BESIDE + bytes([200, 2]), "who is beside it", n)
+    check(br.ask(br.send(b"\x77" * 8, "014302"), 0x83)[4] == 3, "somebody it doesn't hear")
+    check(br.ask(br.send(BESIDE, "014402", cluster=0x0101), 0x83)[4] == 6 and not wrote(), "and no door lock")
+    soon("the page counts them", lambda: is_().get("sent") == 1 and is_()["failed"] == 1 and is_()["used"] < 10)
+
+    # What the device says.
+    b.ask("say B222 0006 3 08070A00001001")
+    h = br.ask(None, 0x84)
+    check(h and h[4:6] == b"\x22\xb2" and h[6:14] == BESIDE and h[14:19] == b"\x04\x01\x06\0\x03" and h[20:] == bytes.fromhex("08070A00001001"), "a report", h)
+    soon("the device is told that it arrived", lambda: "B222:0006:3:10070B0A00" in wrote())
+    # Its number is in the packet's head: the next that comes again is the same.
+    br.s.settimeout(3)
+    q = br.s.recv(300)
+    check(q[3] == 0x84 and q[16 + 20:-16] == bytes.fromhex("08070A00001001"), "it comes until it was confirmed", q)
+    br.s.sendto(br.packet(4, q[12:16]), br.to)
+    soon("which counts", lambda: is_().get("heard") == 1)
+
+    # From somebody who isn't on its list, which it reads anew while that message is still in its hands.
+    time.sleep(2.2)
+    b.ask("say 7777 0006 1 08080A00001000")
+    h = br.ask(None, 0x84)
+    check(h and h[4:14] == b"\x77\x77" + bytes(8) and h[20:] == bytes.fromhex("08080A00001000"), "handed on whole, without an address", h)
+    soon("and that one is answered, too", lambda: "7777:0006:1:10080B0A00" in wrote())
+    check(state("online")() and br.ask(br.packet(2), 0x82), "the radio and the link go on")
+
+    # The switch, a restart, and whom the key belongs to.
+    refused(b, "POST", "zigbee/repeater", {"do": "carry", "on": 1}, "bad_request")
+    refused(b, "POST", "zigbee/repeater", {"do": "carry"}, "bad_request")
+    b.api("POST", "zigbee/repeater", {"do": "carry", "on": False})
+    soon("switched off", lambda: br.hello(0x8E)[:1] == b"\x01")
+    check(is_()["on"] is False and is_()["key"] and not is_()["linked"], "and the key is kept", is_())
+    b.ask("say 0000 FCA0 1 0053000A00")
+    soon("which it says", lambda: "0000:FCA0:1:1853010A00002000" in wrote())
+    time.sleep(2)   # it is stored a moment later
+    b.restarted(lambda: b.api("POST", "restart", {}))
+    soon("in it after a restart", state("online"), 20)
+    check(is_()["on"] is False and is_()["key"], "off still, with its key", is_())
+    b.api("POST", "zigbee/repeater", {"do": "carry", "on": True})
+    soon("on again, with the same key", lambda: br.hello(), 8)
+    check(KEY.hex() not in (b.console() + json.dumps(zb())).lower(), "nobody is told the key")
+    b.api("POST", "zigbee/repeater", {"do": "leave"})
+    soon("it leaves", state("no_network"), 20)
+    check(not is_()["key"] and br.hello(0x8E)[:1] == b"\x02", "and forgets the key", is_())
+
+    # Back in its own network, and out again: the key is gone as well.
+    b.api("POST", "zigbee/repeater", {"do": "search"})
+    soon("in it once more", state("online"), 40)
+    b.ask("say 0000 FCA0 1 " + given(KEY, "54"))
+    soon("with a key", lambda: is_()["key"])
+    time.sleep(2)
+    role(b, False)
+    soon("its own network", state("online"), 40)
+    check("carrier" not in zb(), "nothing of it there")
+    time.sleep(2)
+    role(b, True)
+    soon("a repeater again", state("no_network"), 20)
+    check(is_() == {"on": True, "key": False, "linked": False}, "without that key", is_())
+
+
 PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
-         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156)}
+         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156), "relay": (relay, 8160), "carry": (carry, 8164)}
 
 
 def run(name):

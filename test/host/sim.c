@@ -13,8 +13,20 @@ uint16_t order[64];
 int n_order;
 uint8_t permit_all;
 
+void (*sim_beside)(sim_t *d, uint16_t profile, uint16_t cluster, uint8_t ep, const uint8_t *data, uint8_t len);
+const uint8_t *sim_beside_to;
+void (*sim_got)(sim_t *d, const zb_aps_out_t *m, bool carried);
+static bool carried;            // the message it answers came from there
+
 static void reply(sim_t *d, uint16_t profile, uint16_t cluster, uint8_t ep, uint8_t to, const zb_wr_t *w)
 {
+    if (carried) {
+        sim_beside(d, profile, cluster, ep, w->p, (uint8_t)w->len);
+        return;
+    }
+    if (d->closed) {
+        return;
+    }
     ncp_incoming(d->late && profile ? d->late : 15, d->node, profile, cluster, ep, to, 0, 100, w->p, (uint8_t)w->len);
 }
 
@@ -90,8 +102,43 @@ static void sim_zdo(sim_t *d, const zb_aps_out_t *m)
         break;
     }
     case 0x0021:
-        d->binds++;
+    case 0x0022: {
+        uint8_t to[8];
+        zb_take(&r, 8);
+        const uint8_t ep = zb_u8(&r);
+        const uint16_t cluster = zb_u16(&r);
+        zb_u8(&r);
+        zb_bytes(&r, to, 8);
+        if (!memcmp(to, ncp_eui, 8)) {
+            d->binds++;
+            break;
+        }
+        b[1] = d->refuses_ties;
+        if (b[1]) {
+            break;
+        }
+        int i = 0;
+        while (i < d->n_tied && (d->tied[i].ep != ep || d->tied[i].cluster != cluster || memcmp(d->tied[i].to, to, 8))) {
+            i++;
+        }
+        if (m->cluster == 0x0021) {
+            if (i == (d->ties_max ? d->ties_max : 16)) {
+                b[1] = 0x8C; // its table is full
+                break;
+            }
+            memcpy(d->tied_to, to, 8);
+            memcpy(d->tied[i].to, to, 8);
+            d->tied[i].ep = ep;
+            d->tied[i].cluster = cluster;
+            d->n_tied += i == d->n_tied;
+        } else if (i < d->n_tied) {
+            d->tied[i] = d->tied[--d->n_tied];
+            d->unbinds++;
+        } else {
+            b[1] = 0x88;
+        }
         break;
+    }
     case 0x0031: {
         uint8_t start = zb_u8(&r);
         int n = count(d->neighbors, SIM_NEIGHBORS);
@@ -213,7 +260,18 @@ void sim_report(sim_t *d, int e, uint16_t cluster, uint16_t attr)
     zcl_put_header(&w, &h);
     zb_w16(&w, attr);
     if (value(d, e, cluster, attr, &w)) {
+        const bool was = carried;
+        carried = false;
         reply(d, 0x0104, cluster, d->ep[e].id, 1, &w);
+        carried = was;
+        for (int i = 0; i < d->n_tied && sim_beside; i++) {
+            if (d->tied[i].ep == d->ep[e].id && d->tied[i].cluster == cluster) {
+                b[1] = ++seq; // one for each binding
+                sim_beside_to = d->tied[i].to;
+                sim_beside(d, 0x0104, cluster, d->ep[e].id, b, (uint8_t)w.len);
+                sim_beside_to = NULL;
+            }
+        }
     }
 }
 
@@ -462,6 +520,41 @@ static void fw_heard(sim_t *d, const zcl_hdr_t *h, zb_rd_t *r)
     }
 }
 
+static void zr_heard(sim_t *d, const zcl_hdr_t *h, zb_rd_t *r)
+{
+    uint8_t b[80];
+    zb_wr_t w = zb_wr(b, sizeof(b));
+    zcl_hdr_t a = {.from_server = true, .no_default_rsp = true, .seq = h->seq};
+    a.cmd = h->cluster_specific ? ZCL_DEFAULT_RSP : ZCL_READ_RSP;
+    zcl_put_header(&w, &a);
+    if (h->cluster_specific) {
+        d->zr.handed++;
+        d->zr.len = (uint8_t)zb_left(r);
+        zb_bytes(r, d->zr.key, d->zr.len < 16 ? d->zr.len : 16);
+        zb_w8(&w, h->cmd);
+        zb_w8(&w, d->zr.refuses);
+    }
+    while (!h->cluster_specific && zb_left(r) >= 2) {
+        const uint16_t attr = zb_u16(r);
+        zb_w16(&w, attr);
+        const bool none = attr != 0x0008 && d->zr.version == 0xFF;
+        zb_w8(&w, none ? 0x86 : 0);
+        if (none) {
+        } else if (attr == 0x0008) {
+            zb_w8(&w, ZT_STRING);
+            zb_w8(&w, (uint8_t)strlen(d->zr.host));
+            zb_wn(&w, (const uint8_t *)d->zr.host, strlen(d->zr.host));
+        } else if (attr == 0x0009) {
+            zb_w8(&w, 0x23);
+            zb_w32(&w, d->zr.ip);
+        } else {
+            zb_w8(&w, ZT_U8);
+            zb_w8(&w, d->zr.version);
+        }
+    }
+    reply(d, 0x0104, 0xFCA0, 1, 1, &w);
+}
+
 static void sim_zcl(sim_t *d, const zb_aps_out_t *m)
 {
     zb_rd_t r = zb_rd(m->data, m->len);
@@ -471,6 +564,10 @@ static void sim_zcl(sim_t *d, const zb_aps_out_t *m)
     }
     if (m->cluster == 0x0019 && d->fw.version) {
         fw_heard(d, &h, &r);
+        return;
+    }
+    if (m->cluster == 0xFCA0 && d->zr.host) {
+        zr_heard(d, &h, &r);
         return;
     }
     uint8_t b[120];
@@ -515,6 +612,9 @@ static void sim_zcl(sim_t *d, const zb_aps_out_t *m)
             return;
         }
         d->commands++;
+        if (sim_got) {
+            sim_got(d, m, carried);
+        }
         d->last_cluster = m->cluster;
         d->last_len = m->len;
         memcpy(d->last, m->data, m->len < sizeof(d->last) ? m->len : sizeof(d->last));
@@ -603,13 +703,22 @@ static void on_send(const zb_aps_out_t *m)
     sent_groups += m->to == ZB_TO_GROUP;
     for (int i = 0; i < n_sim; i++) {
         sim_t *d = &sim[i];
-        if ((m->to == ZB_TO_NODE && m->dst != d->node) || d->silent || d->sleeping || d->deaf) {
+        if ((m->to == ZB_TO_NODE && m->dst != d->node) || d->silent || d->closed || d->sleeping || d->deaf) {
             continue;
         }
         if (m->to == ZB_TO_ALL) {
             continue;
         }
         m->profile ? sim_zcl(d, m) : sim_zdo(d, m);
+    }
+}
+
+void sim_carry(sim_t *d, const zb_aps_out_t *m)
+{
+    if (!d->silent && !d->sleeping) {
+        carried = true;
+        m->profile ? sim_zcl(d, m) : sim_zdo(d, m);
+        carried = false;
     }
 }
 
@@ -656,6 +765,8 @@ void sim_clear(void)
     memset(sim, 0, sizeof(sim));
     n_sim = n_order = sent_all = sent_groups = 0;
     ncp.on_send = on_send;
+    sim_beside = NULL;
+    sim_got = NULL;
 }
 
 void sim_join(sim_t *d)

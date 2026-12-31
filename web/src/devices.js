@@ -36,6 +36,7 @@ function loadDevices() {
     (d.presses || []).forEach(function (p) { happened({dev: p.dev, ep: p.ep, press: p.press}); });
     D.rev = d.rev;
     D.state = d.state;
+    if (d.state !== 'disabled' && (d.state === 'repeater') !== rpMode()) loadZb();
     D.permit = d.permit;
     D.ok = true;
     D.list = Object.keys(D.by).map(function (k) { return D.by[k]; }).sort(function (a, b) { return byText(devName(a), devName(b)); });
@@ -285,6 +286,8 @@ function heardAs(v) { return v && can('znp') ? Math.min(254, 3 * v) : v; }
 function lqiOf(v) { return v == null ? null : v >= 140 ? 'good' : v >= 80 ? 'fair' : 'weak'; }
 function lqiCls(v) { return {good: 'ok', fair: 'warn', weak: 'bad'}[lqiOf(v)] || ''; }
 function sigCls(v) { return lqiOf(v) === 'weak' ? 'bad' : ''; } // beside words, only what needs a look
+// Zigbee doesn't reach it now, and a ZigRouter does, over Wi-Fi (relay.js).
+function byWifi(d) { return can('relay') && rlNow(d); }
 function lqiPct(v) { return t('u.pct', {n: Math.min(100, Math.round(v / 2.54))}); }
 function lqiText(v) { return v == null ? '—' : t('lq.' + lqiOf(v)) + t('sep') + lqiPct(v); }
 // Of four bars, weak lights one, fair two, good three or all.
@@ -323,7 +326,7 @@ function cell(n) {
 function facts(d) {
   var h = heard(d), q = d.lqi, one = function (bad, title, html) { return '<span' + attrs({'class': bad ? 'bad' : null, title: title}) + '>' + html + '</span>'; };
   if (h == null && q == null && d.battery == null) return '';
-  return '<span class="facts">' + one(lqiOf(q) === 'weak', q == null ? null : 'LQI ' + d.raw, q == null ? '' : lqiBars(q) + '<span class="vh">' + T('sig') + ' ' + esc(lqiText(q)) + '</span>') +
+  return '<span class="facts">' + (byWifi(d) ? one(false, null, ic('wifi', 16) + '<span class="vh">' + T('wp.now') + '</span>') : one(lqiOf(q) === 'weak', q == null ? null : 'LQI ' + d.raw, q == null ? '' : lqiBars(q) + '<span class="vh">' + T('sig') + ' ' + esc(lqiText(q)) + '</span>')) +
     one(d.key || mute(d) || silent(d), null, d.key ? esc(kyWord(d)) : mute(d) ? T('tr.failed') : h == null ? '' : esc(agoOf(h))) +
     (d.battery == null ? '' : one(low(d), d.battery_at ? agoOf(S.now / 1000 - d.battery_at) : null, cell(d.battery) + '<span class="vh">' + T('batt') + ' </span>' + T('u.pct', {n: d.battery}))) + '</span>';
 }
@@ -420,19 +423,18 @@ function radioFirst() {
 }
 // Zigbee is switched off, or helps another network: the bridge's own devices
 // are known, but don't answer.
-function zbOff() { return D.state === 'disabled' || rpOn(); }
-function rpOn() { return D.state === 'repeater'; }
+function zbOff() { return D.state === 'disabled' || rpMode(); }
 function dvOff(d) { return zbOff() && !own(d); }
 function zbOffLead() {
   var n = D.ok ? D.list.filter(dvOff).length : (S.zb || {}).devices || 0;
-  return Tn(rpOn() ? 'rp.rest' : 'zbo.lead', n);
+  return Tn(rpMode() ? 'rp.rest' : 'zbo.lead', n);
 }
 // Whatever needs Zigbee says so in this card, with the step that helps.
 function zbOffCard() {
-  return '<div class="card empty m16"><span class="hero sm">' + ic('d.relay', 32) + '</span><h2>' + T(rpOn() ? 'rp.off' : 'zbo.t') + '</h2><p class="lead">' + zbOffLead() + '</p>' + (rpOn() ? btn(t('rp.back'), 'rpBack') : btn(t('zbo.on'), 'zbSet', {v: 'on'})) + '</div>';
+  return '<div class="card empty m16"><span class="hero sm">' + ic('d.relay', 32) + '</span><h2>' + T(rpMode() ? 'rp.off' : 'zbo.t') + '</h2><p class="lead">' + zbOffLead() + '</p>' + (rpMode() ? '' : btn(t('zbo.on'), 'zbSet', {v: 'on'})) + '</div>';
 }
 // The same, below something that works.
-function zbOffLine() { return hd(t(rpOn() ? 'rp.off' : 'zbo.t')) + card(rpOn() ? link(t('rp.back'), 'rpBack') : link(t('zbo.on'), 'zbSet', 'on'), 't0') + '<p class="note">' + zbOffLead() + '</p>'; }
+function zbOffLine() { return hd(t('zbo.t')) + card(link(t('zbo.on'), 'zbSet', 'on'), 't0') + '<p class="note">' + zbOffLead() + '</p>'; }
 function btOn() { return !!S.bt && S.bt.state === 'on'; }
 function radioNote() { return D.ok && !zbOff() ? radioAlert(D.state) : ''; }
 function radioAlert(state) {
@@ -445,10 +447,14 @@ function alertW(text, busy) {
 }
 V.devices = function () {
   // Without Zigbee only what comes over Bluetooth or Wi-Fi can be added.
-  var old = D.state === 'old_firmware' && !D.list.length, all = D.list;
+  // As a repeater it has Zigbee devices that rest: one row stands for them.
+  var rp = rpMode(), old = D.state === 'old_firmware' && !D.list.length, all = rp ? D.list.filter(own) : D.list, asleep = rp ? rpRestRow(D.list.length - all.length) : '';
   var h = titled(t('tab.devices'), !btOn() && !can('yeelight') && (old || zbOff()) ? '' : t('add'), 'nav', '#add') + (S.info.usage ? usCard() : '');
   if (!D.ok) return h + card(skel(t('loading'), 4), 'm16');
   if (old) return h + radioFirst();
+  if (rp && !all.length) {
+    return h + '<div class="card empty m16"><span class="hero sm">' + ic(btOn() ? 'bt' : 'd.lamp', 32) + '</span><h2>' + T('rp.none') + '</h2><p class="lead">' + T(btOn() ? 'rp.noneBt' : 'rp.noneLead') + '</p>' + btn(t('addDev'), 'nav', {v: '#add'}) + '</div>' + asleep;
+  }
   if (zbOff() && !all.length) {
     return h + (btOn() ? '<div class="card empty m16"><span class="hero sm">' + ic('bt', 32) + '</span><h2>' + T('dvNoBt') + '</h2><p class="lead">' + esc(btHears()) + '</p>' + btn(t('addDev'), 'nav', {v: '#add'}) + '</div>' + zbOffLine() : zbOffCard());
   }
@@ -469,7 +475,8 @@ V.devices = function () {
   }
   list = list.filter(function (d) { return !can('circuits') || !ciHangs(d); });
   if (list.length) h += (bad.length ? hd(t('dvRest')) : '') + card(list.map(function (d) { return devRow(d); }).join(''), bad.length ? 't0' : 'm16');
-  if (zbOff()) h += zbOffLine() + (rest.length ? '<div class="card rest m16">' + rest.map(restRow).join('') + '</div>' : '');
+  if (rp) h += asleep;
+  else if (zbOff()) h += zbOffLine() + (rest.length ? '<div class="card rest m16">' + rest.map(restRow).join('') + '</div>' : '');
   return h + '<p class="note ctr">' + Tn('dvCount', all.length) + '</p>' + (can('around') ? arHome() : '');
 };
 
@@ -601,6 +608,7 @@ function tips() {
 }
 V.add = function () {
   if (D.state === 'old_firmware') return titled(t('addDev')) + radioFirst() + nearby() + lanRow();
+  if (rpMode()) return titled(t('addDev')) + (btOn() ? (S.bt.heard.length ? '' : wait(t('bl.on'))) + nearby() : btNote()) + lanRow() + '<p class="note">' + T('rp.addNote') + '</p>';
   if (zbOff()) {
     return titled(t('addDev')) + (!btOn() ? zbOffCard() + btNote() : (S.bt.heard.length ? '' : wait(t('bl.on'))) + nearby()) + lanRow() + (btOn() ? zbOffLine() : '');
   }
@@ -967,12 +975,13 @@ ENTER.device = function () {
     if (S.unnamed === S.arg) A.names(S.arg); // just added
     S.unnamed = null;
     if (can('device_updates')) upSee();
+    if (can('relay') && !zbOff()) loadRelays().then(R);
     R();
   });
   loadRules().then(R);
   loadGroups().then(R);
 };
-POLL.device = [function () { return S.sheet && S.sheet.listen ? 1000 : 1500; }, function () { return Promise.all([loadDevices(), grPoll(), can('device_updates') && upSee()]); }];
+POLL.device = [function () { return S.sheet && S.sheet.listen ? 1000 : 1500; }, function () { return Promise.all([loadDevices().then(function () { return can('relay') && rlSync(); }), grPoll(), can('device_updates') && upSee(), can('relay') && rlPoll()]); }];
 
 // Its keys as they hang on the wall, small in the list.
 function keyPad(d, ks, small) {
@@ -1079,6 +1088,7 @@ V.device = function () {
   } else if (d.key) h += kyAlert(d);
   else if (bad) h += '<div class="alert" role="status"><span class="bad">' + ic('bang', 22) + '</span><span class="tx"><b>' + esc(bad) + '</b>' + T(d.sleepy ? silent(d) ? 'tr.tipSilent' : 'tr.tipSleepy' : d.lan ? 'yl.tipOff' : 'tr.tip') + '</span></div>' + (d.sleepy || d.lan || d.ble || d.lamp ? '' : card('<button type="button" class="r" data-a="nav" data-v="#map/' + d.ieee + '"><span class="tx t1">' + T('tr.map') + '</span>' + CHEV + '</button>'));
   if (can('circuits')) h += ciAlert(d);
+  if (can('relay')) h += rlBox(d);
   h += k === 'remote' ? remotePad(d, ks) : k === 'lamp' ? lampPad(d, ks) : k === 'curtain' ? curtainPad(d, ks) : ks.length ? keyPad(d, ks) : '';
   if (ks.length && k !== 'remote' && k !== 'lamp') h += '<p class="tell" role="status">' + esc(tellOf(d)) + '</p>';
   if (gangOf(d)) h += btn(t(onKeys(d).length ? 'allOff' : 'allOn'), 'keys', {v: d.ieee, cls: 'b2 sm mt'});
@@ -1092,11 +1102,13 @@ V.device = function () {
   }).join('') + (ks.length && k !== 'remote' ? link(t('dvLink'), 'linkWith', d.ieee) : '') + link(t('dvTrig'), 'trigWith', d.ieee), 't0');
   if (can('tuya')) h += tuRow(d);
   var h2 = heard(d);
-  var sig = lqiText(d.lqi);
+  // What it had over Zigbee says nothing while it is reached another way.
+  var sig = byWifi(d) ? t('wp.path') : lqiText(d.lqi);
   if (d.lan) h += can('yeelight') ? ylPart(d) : '';
   else if (d.lamp != null) h += hd(t('bl.by')) + card(row('Bluetooth', d.lamp ? tn('lm.fol', d.lamp) : ' '), 't0') + '<p class="note">' + T('lm.deaf') + '</p>';
-  else h += hd(t('dvSig')) + card((d.ble ? row(t('bl.by'), 'Bluetooth') + row(t('sig'), sig, sigCls(d.lqi)) : '<button type="button" class="r" data-a="nav" data-v="#map/' + d.ieee + '"><span class="k">' + T('sig') + '</span><span class="v ' + sigCls(d.lqi) + '">' + esc(sig) + '</span>' + CHEV + '</button>') +
+  else h += hd(t('dvSig')) + card((d.ble ? row(t('bl.by'), 'Bluetooth') + row(t('sig'), sig, sigCls(d.lqi)) : '<button type="button" class="r" data-a="nav" data-v="#map/' + d.ieee + '"><span class="k">' + T('sig') + '</span><span class="v ' + (byWifi(d) ? '' : sigCls(d.lqi)) + '">' + esc(sig) + '</span>' + CHEV + '</button>') +
     (d.battery != null ? row(t('batt'), t('u.pct', {n: d.battery}) + (d.battery_at ? t('sep') + agoOf(S.now / 1000 - d.battery_at) : ''), low(d) ? 'bad' : '') : '') + row(t('heardAt'), h2 == null ? '—' : h2 < 90 ? t('justNow') : t('agoT', {t: dur(h2)})), 't0');
+  if (can('relay')) h += rlPart(d);
   if (can('topics')) h += tpRow(d);
   h += '<button type="button" class="disc' + (S.more ? ' open' : '') + '" data-a="more" aria-expanded="' + !!S.more + '">' + T('more') + CHEV + '</button>';
   if (S.more) h += moreOf(d);

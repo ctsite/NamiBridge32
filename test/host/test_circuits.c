@@ -905,6 +905,36 @@ static void who_speaks_has_power(void)
     end();
 }
 
+// Its light is behind a door that Zigbee doesn't pass, and its router says what
+// it says: that is a sign of power like any other.
+static void heard_by_the_router(void)
+{
+    static const uint8_t BY[8] = {9, 8, 7, 6, 5, 4, 3, 2}, ON[] = {0x18, 77, 0x0A, 0x00, 0x00, 0x10, 0x01};
+    home();
+    CHECK(zb_dev_way(a, BY));
+    a->way->lost = true;
+    A->fed_node = 0;
+    A->silent = true;
+    press(0, false);
+    run(12000);
+    CHECK(a->fed->state == CI_DARK && power_of(a, 1) == 0);
+    zb_relay_heard_t h = {.by = BY, .node = a->node, .profile = 0x0104, .cluster = 0x0006, .ep = 1, .len = sizeof(ON), .data = ON};
+    memcpy(h.ieee, a->ieee, 8);
+    // From a router nobody chose it is nothing.
+    const uint8_t other[8] = {1};
+    h.by = other;
+    zb_net_relay_heard(&h);
+    run(3000);
+    CHECK(a->fed->state == CI_DARK && power_of(a, 1) == 0);
+    h.by = BY;
+    zb_net_relay_heard(&h);
+    CHECK(power_of(a, 1) == 1);
+    run(3000);
+    CHECK(a->fed->state != CI_DARK && b->fed->state == CI_DARK);
+    CHECK(zb_dev_way(a, NULL));
+    end();
+}
+
 // What is stored may be from before the bridge was off.
 static void after_a_start(void)
 {
@@ -1404,6 +1434,7 @@ int main(int argc, char **argv)
     groups();
     slow_and_broken();
     who_speaks_has_power();
+    heard_by_the_router();
     after_a_start();
     links();
     because_of_the_key();

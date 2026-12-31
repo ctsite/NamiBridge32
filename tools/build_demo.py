@@ -33,6 +33,8 @@ TESTS = ("Coat rack spot", "Shed lamp")     # lamps that don't answer, for the p
 SOURCE = re.search(r'default "(https://[^"]+/release\.json)"', (ROOT / "components/nb_ota/Kconfig").read_text("utf8"))[1]
 WITHOUT = ("keys",                          # switched off in the releases, too
            "updates",                       # a demo has no device to update
+           "relay",                         # nor a ZigRouter beside one
+           "repeater",                      # and is a Bridge Pro, whose radio can't do that
            "usage")                         # a demo has nothing to report
 
 
@@ -69,7 +71,7 @@ def home(t, version):
     out["map"]["routes"] = [x for x in out["map"]["routes"] if x[0] in there]
     out["settings"] = {i: own_settings(x) for i, x in h.devices.items() if settable(x)}
 
-    b = mock_server.Bridge(mock_server.parse_scenario("mode=normal,admin=declined,board=zbbpro,flash=new,updates=off"), 80)
+    b = mock_server.Bridge(mock_server.parse_scenario("mode=normal,admin=declined,board=zbbpro,flash=new,updates=off,relay=off"), 80)
     b.version = version
     out.update(views(b))
     net = out["bridge"]["network"]

@@ -30,6 +30,10 @@
 # test_usage covers what a report of the usage statistics holds and when it goes
 # out, and what kind of device the bridge takes one for.
 # test_news covers when somebody who waits for news of the devices gets it.
+# test_relay covers how a ZigRouter is asked to send what Zigbee didn't deliver:
+# what is written, signed and read; test_relays the asking, over a network that
+# loses things; test_ways that and the queue together, and test_cases the same
+# where it once went wrong.
 # test_time covers time zones, when their offset changes, and the sun there.
 # test_ble_adv covers what Bluetooth sensors say, and arbitrary bytes;
 # test_lamp what goes to and from the LampSmart Pro lamps, test_yeelight to and
@@ -53,7 +57,7 @@ WEB_DIR := $(ROOT)/components/nb_web/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_carry test_relays_carry test_ways_carry test_cases_carry
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -115,7 +119,7 @@ $(BUILD)/test_zb_bsl: test_zb_bsl.c nb_features.h check.h $(ZB)/src/zb_bsl.c $(Z
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -o $@ test_zb_bsl.c $(ZB)/src/zb_bsl.c $(ZB)/src/zb_util.c -lm
 
-ZB_NET := $(ZB)/src/zb_net.c $(ZB)/src/zb_interview.c $(ZB)/src/zb_tuya.c $(ZB)/src/zb_ts_dev.c $(ZB)/src/zb_ota.c $(ZB)/src/zb_map.c $(ZB)/src/zb_dev.c $(ZB)/src/zb_cmnd.c
+ZB_NET := $(ZB)/src/zb_net.c $(ZB)/src/zb_interview.c $(ZB)/src/zb_tuya.c $(ZB)/src/zb_ts_dev.c $(ZB)/src/zb_ota.c $(ZB)/src/zb_map.c $(ZB)/src/zb_dev.c $(ZB)/src/zb_cmnd.c $(ZB)/src/zb_ties.c $(ZB)/src/zb_twins.c
 $(BUILD)/test_zb_net: test_zb_net.c sim.c sim.h fake_ncp.c fake_ncp.h check.h $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_zb_net.c sim.c fake_ncp.c $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(BUILD)/cJSON.o -lm
@@ -125,11 +129,48 @@ $(BUILD)/test_rules: test_rules.c odd.h check.h $(BUILD)/cJSON.o $(wildcard $(RU
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(RULES)/include -I$(CJSON) -o $@ test_rules.c $(wildcard $(RULES)/src/*.c) $(BUILD)/cJSON.o -lm
 
+TOPICS := $(ZB_ATTR) $(ZB)/src/zb_dev.c $(ZB)/src/zb_util.c
 BLE := $(ROOT)/components/nb_ble
 BR_DIR := $(ROOT)/components/nb_bridge/src
 $(BUILD)/test_news: test_news.c check.h esp_err.h $(WEB_DIR)/nb_web_news.c $(WEB_DIR)/nb_web_news.h $(ROOT)/components/nb_bridge/include/nb_bridge.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(CJSON) -o $@ test_news.c $(WEB_DIR)/nb_web_news.c -lm
+
+$(BUILD)/test_relay: test_relay.c hmac_sha256_host.c odd.h check.h nb_features.h $(BR_DIR)/relay.c $(BR_DIR)/relay.h $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(WEB_DIR) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_relay.c hmac_sha256_host.c $(BR_DIR)/relay.c $(TOPICS) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_carry: test_carry.c check.h nb_features.h hmac_sha256_host.c $(BR_DIR)/carry.c $(BR_DIR)/relay.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(WEB_DIR) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_carry.c hmac_sha256_host.c $(BR_DIR)/carry.c $(BR_DIR)/relay.c $(TOPICS) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_relays: test_relays.c fake_lan.h fake_zr.c fake_zr.h hmac_sha256_host.c nb_fs.h nb_net.h check.h esp_err.h esp_log.h esp_random.h nb_features.h $(wildcard lwip/*.h psa/*.h) $(BR_DIR)/nb_relay.c $(BR_DIR)/relay.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_relays.c fake_zr.c hmac_sha256_host.c $(BR_DIR)/relay.c $(TOPICS) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_relays_carry: test_relays.c fake_lan.h carry_zr.c $(BR_DIR)/carry.c fake_zr.h hmac_sha256_host.c nb_fs.h nb_net.h check.h esp_err.h esp_log.h esp_random.h nb_features.h $(wildcard lwip/*.h psa/*.h) $(BR_DIR)/nb_relay.c $(BR_DIR)/relay.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_relays.c carry_zr.c $(BR_DIR)/carry.c hmac_sha256_host.c $(BR_DIR)/relay.c $(TOPICS) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_twins: test_twins.c check.h nb_features.h $(ZB)/src/zb_twins.c $(ZB)/src/zb_twins.h $(BUILD)/cJSON.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_twins.c $(ZB)/src/zb_twins.c $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_ways: test_ways.c fake_lan.h fake_zr.c fake_zr.h sim.c sim.h fake_ncp.c fake_ncp.h hmac_sha256_host.c nb_fs.h nb_net.h check.h esp_err.h esp_log.h esp_random.h nb_features.h $(wildcard lwip/*.h psa/*.h) $(BR_DIR)/nb_relay.c $(BR_DIR)/relay.c $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_ways.c fake_zr.c sim.c fake_ncp.c hmac_sha256_host.c $(BR_DIR)/relay.c $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_cases: test_cases.c fake_zr.c fake_zr.h sim.c sim.h fake_ncp.c fake_ncp.h hmac_sha256_host.c nb_fs.h nb_net.h check.h esp_err.h esp_log.h esp_random.h nb_features.h $(wildcard lwip/*.h psa/*.h) $(BR_DIR)/nb_relay.c $(BR_DIR)/relay.c $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_cases.c fake_zr.c sim.c fake_ncp.c hmac_sha256_host.c $(BR_DIR)/relay.c $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_ways_carry: test_ways.c fake_lan.h carry_zr.c $(BR_DIR)/carry.c fake_zr.h sim.c sim.h fake_ncp.c fake_ncp.h hmac_sha256_host.c nb_fs.h nb_net.h check.h esp_err.h esp_log.h esp_random.h nb_features.h $(wildcard lwip/*.h psa/*.h) $(BR_DIR)/nb_relay.c $(BR_DIR)/relay.c $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_ways.c carry_zr.c $(BR_DIR)/carry.c sim.c fake_ncp.c hmac_sha256_host.c $(BR_DIR)/relay.c $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(BUILD)/cJSON.o -lm
+
+$(BUILD)/test_cases_carry: test_cases.c carry_zr.c $(BR_DIR)/carry.c fake_zr.h sim.c sim.h fake_ncp.c fake_ncp.h hmac_sha256_host.c nb_fs.h nb_net.h check.h esp_err.h esp_log.h esp_random.h nb_features.h $(wildcard lwip/*.h psa/*.h) $(BR_DIR)/nb_relay.c $(BR_DIR)/relay.c $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(BR_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DONE_ROUTER -I$(BR_DIR) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_cases.c carry_zr.c $(BR_DIR)/carry.c sim.c fake_ncp.c hmac_sha256_host.c $(BR_DIR)/relay.c $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(BUILD)/cJSON.o -lm
 
 $(BUILD)/test_radios: test_radios.c check.h $(BR_DIR)/nb_radios.h
 	@mkdir -p $(dir $@)
@@ -142,7 +183,6 @@ $(BUILD)/test_ring: test_ring.c check.h $(LOG)/src/nb_ring.c $(LOG)/include/nb_r
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(LOG)/include -o $@ test_ring.c $(LOG)/src/nb_ring.c -lm
 
-TOPICS := $(ZB_ATTR) $(ZB)/src/zb_dev.c $(ZB)/src/zb_util.c
 $(BUILD)/test_topics: test_topics.c check.h esp_err.h nb_features.h $(BR_DIR)/nb_topics.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ROOT)/components/nb_bridge/include -I$(ROOT)/components/nb_mqtt/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_topics.c $(TOPICS) $(BUILD)/cJSON.o -lm
@@ -200,6 +240,6 @@ $(BUILD)/test_yeelamps: test_yeelamps.c check.h esp_err.h esp_log.h nb_features.
 # Not a test: the devices for the emulator (test/emulator/).
 .PHONY: fake_home
 fake_home: $(BUILD)/fake_home
-$(BUILD)/fake_home: fake_home.c sim.c sim.h fake_ncp.c fake_ncp.h fake_boot.c fake_boot.h $(ZB)/src/zb_util.c $(ZB)/src/zb_zcl.c
+$(BUILD)/fake_home: fake_home.c sim.c sim.h fake_ncp.c fake_ncp.h fake_boot.c fake_boot.h fake_zr.c fake_zr.h hmac_sha256_host.c $(ZB)/src/zb_util.c $(ZB)/src/zb_zcl.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ fake_home.c sim.c fake_ncp.c fake_boot.c $(ZB)/src/zb_util.c $(ZB)/src/zb_zcl.c -lm
+	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -I$(WEB_DIR) -o $@ fake_home.c sim.c fake_ncp.c fake_boot.c fake_zr.c hmac_sha256_host.c $(ZB)/src/zb_util.c $(ZB)/src/zb_zcl.c -lm

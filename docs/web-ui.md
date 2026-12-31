@@ -332,13 +332,20 @@ Only in a build with `USE_DEVICE_UPDATES`, as the releases for all three boards 
 
 ## Strengthening another network
 
-*Repeater* is not a third radio but a role of Zigbee, so it is on the Zigbee network's page and not among the switches. As a repeater the bridge joins a network that is already there and relays for it. Those devices stay with their own server: nothing here lists, names or triggers them, and the page doesn't pretend otherwise. The bridge's own devices rest, exactly as while Zigbee is off.
+*Repeater* is not a third radio but a role of Zigbee, so it is chosen on the Zigbee network's page and not among the switches. As a repeater the bridge joins a network that is already there and relays for it. Those devices stay with their own coordinator, and the bridge's own Zigbee devices rest. **Use as Repeater** names that exchange before it happens, as the switches do.
 
-- **Use as Repeater** names the exchange before it happens, as the switches do.
-- **Without a network** the page has one step: open the other network for new devices, then *Search*. Ripple and countdown again. When it ends without one, the page says which of the two it was: no network heard, or one that wasn't open.
-- **In a network**: its channel and PAN ID, and how well the bridge hears its way to the server, since that decides where the bridge should stand.
-- *Leave this network* and *Back to its own network* are apart: the first searches anew, the second brings the bridge's own devices back.
-- Bluetooth keeps its own switch and rule. On a network cable both run, and sensors go to MQTT as always.
+In this role the page has other tabs (`rpMode()` in `views.js`; `role` of `GET info`, so that the first screen is right already): *Repeater*, *Devices*, *Triggers*, *Bridge*. What the role can't do isn't shown at all: groups, the map, drivers, Zigbee's switch. An address of one of those leads to the first tab, and so does the repeater's in the other role (`notNow()`). What makes the tab is in `web/src/repeater.js`, which a board whose radio can't do this leaves out.
+
+- **The way is a picture** (`rpWay()`): the coordinator at the left, this one at the right, the line between them as the map draws a signal, thick, thin or dashed, with what it is worth below in words, bars and per cent. A device in between is a small ring, and the first part of the way is dotted then, since how good it is isn't known here. Nothing is a weak signal that wasn't measured yet. The ripple goes on while it relays, and on joining the line grows once from the coordinator to here. With reduced motion there is neither.
+- **One title says how it stands**: *Joined the Network*, *The Signal Is Too Weak*, and without a network what to do. It doesn't claim that devices use it, which it can't know: a device chooses its way itself, and only battery devices behind it are counted.
+- **Without a network**: two numbered steps and *Search*, with the countdown in the picture. Each way it can end has a text of its own: no network, none that is open, not joined, taken off by its coordinator. The last also offers the bridge's own network, since whoever took it off may have wanted that.
+- **Whom it goes through** has the coordinator's name when the way over Wi-Fi told its address, asked once from `GET reach` there, and leads to its page. Otherwise it is *Coordinator* or *Another device*.
+- **Devices it hears**, the weakest first, are shown by their short addresses: names are the coordinator's.
+- **Connection Details** has the numbers for whoever looks for a fault, a test that asks the next device four times and switches nothing, and a copy for a report without what says whose network it is.
+- **Carry messages over Wi-Fi** (`rlCarry()` in `relay.js`) is a card of its own, in the words ZigRouter has for it. It is on from the start, since it does nothing until the coordinator chooses this repeater. Below its name it says how far that is: not chosen, waiting for the coordinator, connected, last used when. The note says where to choose it, until it was used.
+- *Leave This Network* and *Back to Its Own Network* are apart: the first searches anew, the second brings the bridge's own devices back.
+- **The other tabs show what works now.** *Devices* has the Yeelight lamps and Bluetooth devices, and the resting Zigbee devices in one row that opens a list of them. *Triggers* greys those that need one of them and says why once, below. A new trigger offers only what works. *Bridge* has the radio with its firmware in place of the network.
+- Switched off in this role, an older version could do that, it says *Paused*, with *Resume*.
 
 ## The map
 
@@ -356,6 +363,17 @@ It answers one question, *how does its signal reach the bridge?*, and shows what
 It turns slowly while it opens and while the bridge asks, until someone touches it. Dragging turns it, pinching or the wheel zooms, arrow keys and `+`/`-` do the same. With reduced motion nothing turns, grows, glides or pulses; new links are simply there. The same facts are a **list** one tap away, weakest first: the canvas is never the only way to them.
 
 Drawing is plain canvas with its own projection; a 3D library would be larger than the whole page.
+
+## The Wi-Fi path
+
+How a device is reached where Zigbee doesn't get through is in [wifi-backup.md](wifi-backup.md); the page's part is `relay.js`, and it always calls it *Wi-Fi path*, also when the bridge itself is on a cable.
+
+- **It is chosen where one would look for it: on the device's own page**, below its signal, under *When Zigbee doesn't get through*. The row is there only when the network has a ZigRouter, and not for what sleeps. The list has the ZigRouter that hears the device best first, with how well, as far as the last map tells.
+- **Choosing one tries it at once**, in the same sheet, step by step, and says that nothing is switched. What goes wrong says what to do about it, not what it is called.
+- **A device that is reached that way isn't at fault.** The box on its page is grey, and the Wi-Fi mark takes the place of the bars in every list: what Zigbee's signal was says nothing then.
+- **On the map a path is an arc above the mesh**, in a colour of its own (`--m-wifi`, there and in the legend only), and never one of its links: dots run on it while it is in use, without them it is ready, grey and dotted it isn't connected. One that is switched off isn't drawn. Its words stand at the top of it, so that the colour isn't all there is to it, and a sentence below explains it.
+- **The arc says what the message really goes over** (`rlVia()`): *Cable* only when the bridge and the other end are both on one, otherwise *Wi-Fi*, since then its signal counts. While the other end doesn't tell and the bridge is on a cable, it says how the path is instead of guessing. The path itself is called *Wi-Fi path* all the same.
+- **Both ends tell of it**, the ZigRouter's place on the map and the bridge's, which can be picked for that: a line for each end with how it is connected, the one that was picked first. The bridge has its name there, and *Coordinator* below it. A device that is reached over Wi-Fi shows the way it takes now, not the one the last map had.
 
 ## The installer
 

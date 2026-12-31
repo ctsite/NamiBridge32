@@ -54,6 +54,7 @@ cJSON *json_info(const web_ctx_t *ctx)
     }
     if (ctx->session) {
         add_str_or_null(o, "update", ctx->update);
+        cJSON_AddStringToObject(o, "role", nb_bridge_role());
         cJSON *usage = nb_usage_info_json();
         if (usage) {
             cJSON_AddItemToObject(o, "usage", usage);
@@ -97,6 +98,9 @@ cJSON *json_info(const web_ctx_t *ctx)
 #endif
 #ifdef USE_CIRCUITS
         "circuits",
+#endif
+#ifdef USE_WIFI_BACKUP
+        "relay",
 #endif
 #ifdef USE_RESTART_LOG
         "restarts",

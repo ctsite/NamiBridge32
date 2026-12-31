@@ -16,6 +16,7 @@ enum {
     ZDO_ACTIVE_EP = 0x0005,
     ZDO_ANNOUNCE = 0x0013,
     ZDO_BIND = 0x0021,
+    ZDO_UNBIND = 0x0022,
     ZDO_MGMT_LQI = 0x0031,
     ZDO_MGMT_RTG = 0x0032,
     ZDO_MGMT_LEAVE = 0x0034,
@@ -56,6 +57,7 @@ void iv_heard(zb_dev_t *d);                                 // it is awake
 void iv_zdo(zb_dev_t *d, uint16_t cluster, zb_rd_t *r);     // an answer, after the sequence number
 void iv_zcl(zb_dev_t *d, uint8_t ep, uint16_t cluster, const zcl_hdr_t *h, zb_rd_t r);
 void iv_tick(zb_dev_t *list);
+uint16_t iv_bound(int i);                                   // the clusters it binds to us, 0 after the last
 
 #ifdef USE_TUYA_DEVICES
 bool zn_point(zb_dev_t *d, uint8_t dp, uint8_t type, uint32_t v); // sets a data point
@@ -87,6 +89,27 @@ static inline bool ot_told(zb_dev_t *d, const zb_aps_in_t *in, const zcl_hdr_t *
     return false;
 }
 static inline void ot_tick(void) {}
+#endif
+
+// zb_ties.c
+#ifdef USE_WIFI_BACKUP
+void tie_tick(zb_dev_t *list);
+void tie_anew(zb_dev_t *d);                                 // it may have forgotten its bindings
+void tie_reset(void);
+bool tie_told(zb_dev_t *d, uint16_t cluster, uint8_t seq, uint8_t status); // true: that was its answer
+bool zn_carried(uint16_t cluster);                          // another router takes it over Wi-Fi
+bool zn_relay_there(const zb_dev_t *d, const uint8_t by[8]); // it can, for this device
+void zn_read_state(const zb_dev_t *d);                      // what may have changed without a word
+#else
+static inline void tie_anew(zb_dev_t *d)
+{
+    (void)d;
+}
+static inline bool tie_told(zb_dev_t *d, uint16_t cluster, uint8_t seq, uint8_t status)
+{
+    (void)d, (void)cluster, (void)seq, (void)status;
+    return false;
+}
 #endif
 
 // zb_map.c

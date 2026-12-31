@@ -55,6 +55,7 @@ var ICONS = {
   lock: [24, 2, '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'],
   logs: [24, 2, '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'],
   wifi: [24, 2, '<path d="M3.500 9.500a12.500 12.500 0 0 1 17 0M6.800 13.200a7.800 7.800 0 0 1 10.400 0M10 16.700a3 3 0 0 1 4 0M12 19.500h.01"/>'],
+  cable: [24, 2, '<path d="M6.500 3.500h11v9.500h-11zM10 3.500v3M14 3.500v3M9.500 13v3.500h5V13M12 16.500v5"/>'],
   mqtt: [24, 2, '<path d="M4 18a14 14 0 0 1 14-14M4 12a8 8 0 0 1 8-8M4 6a2 2 0 0 1 2-2M20 6a14 14 0 0 1-14 14M20 12a8 8 0 0 1-8 8M20 18a2 2 0 0 1-2 2"/>'],
   fw: [24, 2, '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/>'],
   eye: [22, 1.8, '<path d="M1 11s3.6-6.5 10-6.5S21 11 21 11s-3.6 6.5-10 6.5S1 11 1 11Z"/><circle cx="11" cy="11" r="3"/>'],
@@ -216,7 +217,7 @@ function trail(h) {
   var i = PATH.indexOf(h), page = function (x) { return x.split('/')[0]; };
   trail.back = i >= 0;
   if (i >= 0) PATH.length = i + 1;
-  else if (TABS.some(function (b) { return '#' + b[0] === h; })) PATH = [h];
+  else if (tabsNow().some(function (b) { return '#' + b[0] === h; })) PATH = [h];
   else if (PATH.length && page(PATH[PATH.length - 1]) === page(h)) PATH[PATH.length - 1] = h;
   else PATH.push(h);
 }
@@ -225,6 +226,15 @@ function cameFrom(tab) { return function () { return PATH[PATH.length - 2] || ta
 var BACK = {wifi: 'welcome', pw: 'wifi', error: 'pw', setpw: '#net', add: '#devices', lamp: '#add', trigger: cameFrom('#triggers'), link: cameFrom('#triggers'),
   device: cameFrom('#devices'), group: cameFrom('#groups'), net: '#bridge', info: '#bridge', logs: cameFrom('#bridge'), mqtt: '#bridge', fw: '#bridge', zigbee: cameFrom('#bridge'), move: cameFrom('#zigbee'), drivers: '#bridge'};
 var TABS = [['devices', 'devices'], ['groups', 'group'], ['triggers', 'triggers'], ['bridge', 'bridge']];
+// While it strengthens another network (repeater.js), which is told by
+// /api/info and changes with a restart only: groups are of its own devices.
+var RP_TABS = [['repeater', 'd.relay'], ['devices', 'devices'], ['triggers', 'triggers'], ['bridge', 'bridge']];
+function rpMode() { return S.info.role === 'repeater'; }
+function tabsNow() { return rpMode() ? RP_TABS : TABS; }
+function firstTab() { return '#' + tabsNow()[0][0]; }
+// Pages that only one of the two has.
+var RP_ONLY = {repeater: 1, rpnear: 1, rpinfo: 1, rprest: 1}, RP_NOT = {groups: 1, group: 1, map: 1, drivers: 1};
+function notNow(s) { return !!(rpMode() ? RP_NOT : RP_ONLY)[s]; }
 // Screens without an entry are one task to finish or leave: no tabs there.
 var TAB_OF = {devices: 'devices', device: 'devices', groups: 'groups', triggers: 'triggers', map: 'bridge', bridge: 'bridge', net: 'bridge', info: 'bridge', logs: 'bridge', mqtt: 'bridge',
   fw: 'bridge', zigbee: 'bridge', drivers: 'bridge'};
@@ -270,7 +280,7 @@ function header(s) {
 
 function tabs(cur) {
   var h = '<nav class="tabs" aria-label="' + T('settingsNav') + '">';
-  TABS.forEach(function (b) {
+  tabsNow().forEach(function (b) {
     // A new version shows on every page, at the tab that leads to it.
     var nd = S.upd && b[0] === TAB_OF.fw;
     h += '<button type="button" data-a="nav" data-v="#' + b[0] + '"' + (cur === b[0] ? ' aria-current="page"' : '') + (nd ? ' aria-label="' + T('tabNew', {tab: t('tab.' + b[0])}) + '"' : '') + '>' +

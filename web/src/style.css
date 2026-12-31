@@ -11,7 +11,7 @@
   /* Nami's water, Prussian blue running into foam: behind marks, on the map
      and under the day's sun only. --lit is a lamp or a key that is on, and nothing else. */
   --glow: linear-gradient(165deg, #0F2F57 0%, #2A6498 58%, #A9CDE3 100%);
-  --sea: #17406D; --foam: #DCE9F3; --lit: #FFC247; --litbg: #FFE9BF; --lampInk: #5A3A00; --plate: #FFFFFF; --seg: #FFFFFF; --unlit: rgba(90,58,0,.2);
+  --m-wifi: #7A3FD0; --sea: #17406D; --foam: #DCE9F3; --lit: #FFC247; --litbg: #FFE9BF; --lampInk: #5A3A00; --plate: #FFFFFF; --seg: #FFFFFF; --unlit: rgba(90,58,0,.2);
   /* --beam: the power button of a lamp that is on, with --beamInk on it. --cct: a slider's white, from warm to cool. */
   --beam: linear-gradient(155deg, #FFAE45, #FFD58F); --beamInk: #3D2A10; --cct: linear-gradient(90deg, #FFB35C, #FFF4E0 55%, #CFE2FF);
   color-scheme: light dark;
@@ -23,7 +23,7 @@
     --ok: #30D158; --okbg: rgba(48,209,88,.16); --bad: #FF6961; --badbg: rgba(255,69,58,.18);
     --warn: #FFB340; --warnbg: rgba(255,159,10,.18); --mute: #8E8E93; --scrim: rgba(0,0,0,.6); --pop: #2C2C2E;
     --tint: rgba(90,169,255,.16); --ink: #5AA9FF;
-    --sea: #8DBCE3; --foam: #0F2438; --litbg: #4A3714; --lampInk: #FFD27A; --plate: #2C2C2E; --seg: #636366; --unlit: rgba(255,210,122,.22);
+    --m-wifi: #C09BFF; --sea: #8DBCE3; --foam: #0F2438; --litbg: #4A3714; --lampInk: #FFD27A; --plate: #2C2C2E; --seg: #636366; --unlit: rgba(255,210,122,.22);
   }
 }
 * { box-sizing: border-box; }
@@ -334,6 +334,8 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
   .dz.db:not(.aw)::after { border: 1px dashed var(--mute); }
 }
 .r .v.url { overflow-wrap: break-word; }
+/* a name isn't broken in the middle: what it is called gives way */
+.r .k.sh { flex: 0 1 auto; } .r .v.hn { flex: none; max-width: 64%; margin-left: auto; }
 .pc { margin-top: 20px; background: var(--card); border-radius: 16px; padding: 18px 16px; }
 .pc .hdr { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
 .pc > .t1 { font-size: 17px; font-weight: 600; } .pc > .tips { padding: 4px 0 0; } .pc > .note { margin: 12px 0 0; }
@@ -471,16 +473,21 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 .mbtn button + button { border-top: 1px solid var(--sep); } .mbtn [aria-pressed=true] { background: var(--tint); border-radius: 0 0 14px 14px; }
 .mkey { position: absolute; left: 20px; top: 10px; display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: calc(100% - 88px); font-size: 12px; color: var(--sub); pointer-events: none; }
 .mkey span { display: flex; align-items: center; gap: 5px; } .mkey i { width: 18px; border-top: 4px solid var(--sea); border-radius: 2px; }
+.mkey .air { color: var(--m-wifi); } .mkey .air i { border-top: 2px dashed var(--m-wifi); border-radius: 0; }
 .mkey .fair i { border-top: 3px solid var(--warn); } .mkey .weak i { border-top: 2px dashed var(--bad); border-radius: 0; }
 .sg { display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .mpan .facts { margin-top: 8px; font-size: 13px; }
+.wpg { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--sep); font-size: 14px; line-height: 1.45; } .wpg b { font-size: 13px; color: var(--sub); }
+.wpg > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; } .wpg .el { min-width: 0; }
+.air { display: inline-flex; align-items: center; gap: 6px; flex: none; } .air.used { color: var(--m-wifi); } .air.lost { color: var(--sub); }
+.wpst { list-style: none; margin: 16px 0 0; padding: 0; } .wpst li { display: flex; align-items: center; gap: 12px; min-height: 36px; } .wpst svg { flex: none; }
 .mpan { flex: none; width: calc(100% - 24px); max-width: 536px; margin: 0 auto 12px; padding: 14px 16px; border-radius: 16px; background: var(--card); animation: up .32s cubic-bezier(.2,.8,.2,1); }
 .mpan p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; } .mpan small { color: var(--sub); font-size: 13px; }
 .mpan .b { margin-top: 12px; } .mpan .hdr { margin: -8px -8px 0 0; } .mpan .hdr b { font-size: 17px; }
 .mpan.slim { display: flex; align-items: center; gap: 12px; } .mpan.slim p { flex: 1; margin: 0; }
 .route { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; font-size: 14px; }
 .route li { display: flex; align-items: center; min-width: 0; } .route .me { font-weight: 600; }
-.route i { display: flex; align-items: center; gap: 3px; font-style: normal; font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 7px; color: var(--sea); } .route i.warn { color: var(--warn); } .route i.bad { color: var(--bad); }
+.route i { display: flex; align-items: center; gap: 3px; font-style: normal; font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 7px; color: var(--sea); } .route i.warn { color: var(--warn); } .route i.bad { color: var(--bad); } .route i.wf { color: var(--m-wifi); }
 
 /* Adding devices: what was found, and the way through naming it. */
 /* The page's next step stays in reach while the list grows (the family's .dock). */
@@ -523,7 +530,34 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 .nmp .rk { min-height: 78px; padding: 12px 4px 9px; border-radius: 10px; } .nmp .rk + .rk::before { top: 12px; bottom: 12px; }
 .nmp .rk > i { width: 26px; height: 5px; } .nmp .nm { font-size: 14px; } .nmp .so { font-size: 12px; margin-top: 1px; }
 .nmp .rk.hit { box-shadow: inset 0 0 0 2px var(--accent); } .nmp .rk.still { min-height: 64px; }
+/* ---- As a repeater: the way from the coordinator to this one ---- */
+.way { display: flex; align-items: center; min-height: 92px; margin: 26px 4px 0; }
+.wn { flex: none; position: relative; display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%; background: var(--fill); color: var(--sub); }
+.wn.co { background: var(--sea); color: var(--foam); }
+.wn.slot { background: none; border: 2px dashed var(--sep); }
+.wn.gone { color: var(--mute); }
+.wn.mid { width: 26px; height: 26px; background: var(--card); border: 2px solid var(--sea); }
+.wn.me { width: 80px; height: 80px; color: var(--accent); font-size: 24px; font-variant-numeric: tabular-nums; }
+.wn.me.on { background: #2A6498; background: var(--glow); color: #fff; }
+/* the ripple of .hero grows wider than the screen from here */
+.wn.me.on::before, .wn.me.on::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--sea); opacity: 0; animation: wrip 2.8s ease-out infinite; }
+.wn.me.on::after { animation-delay: 1.4s; }
+@keyframes wrip { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(1.4); opacity: 0; } }
+.wl { flex: 1; min-width: 16px; border-top: 4px solid var(--sea); border-radius: 2px; transform-origin: left center; }
+.wl.u { flex: .7; border-top: 2px dotted var(--mute); border-radius: 0; }
+.way.fair .wl.q { border-top: 3px solid var(--warn); }
+.way.weak .wl.q { border-top: 3px dashed var(--bad); border-radius: 0; }
+.way.none .wl.q { border-top-color: var(--mute); }
+.way.out .wl { border-top: 2px dotted var(--sep); border-radius: 0; }
+.way.cut .wl { border-top: 3px solid var(--sep); }
+.wx { flex: none; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: 0 -1px; border-radius: 50%; background: var(--badbg); color: var(--bad); }
+.wcap { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; margin: 6px 4px 0; font-size: 13px; line-height: 18px; color: var(--sub); }
+.wcap > :last-child { text-align: right; }
+.wcap + h1 { margin-top: 22px; text-align: center; }
+.wcap + h1 + .lead { margin-left: 8px; margin-right: 8px; text-align: center; text-wrap: balance; }
+.lr.idle .t1 { color: var(--sub); }
 @media (prefers-reduced-motion: reduce) {
+  .wn.me.on::before, .wn.me.on::after { animation: none; } .wn.me.on::before { opacity: .3; transform: scale(1.16); }
   .hero.ripple.on::before, .hero.ripple.on::after, .mpan, .listen .dot.on { animation: none; } .hero.ripple.on::before { opacity: .3; transform: scale(1.18); }
   .rk, .rk > i { transition: none; }
   .drp .rg, .bk .rg { animation: none; opacity: .3; transform: scale(1.18); } .drp.zz .rg { opacity: 0; }

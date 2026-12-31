@@ -270,8 +270,14 @@ static void next(zb_dev_t *d)
     ask(d);
 }
 
+uint16_t iv_bound(int i)
+{
+    return i < (int)N_BIND ? BIND[i] : 0;
+}
+
 void iv_begin(zb_dev_t *d, uint32_t delay_ms)
 {
+    tie_anew(d);
     memset(&d->iv, 0, sizeof(d->iv));
     d->ready = false;
     d->iv.stage = IV_NODE;

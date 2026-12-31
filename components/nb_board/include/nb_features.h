@@ -47,6 +47,11 @@
 //   USE_HA_DISCOVERY      Home Assistant finds the devices by itself, over MQTT
 //                         (zb_ha.c, nb_ha.c); off on the Bridge Pro until
 //                         somebody switches it on
+//   USE_WIFI_BACKUP       a ZigRouter beside a device sends it what Zigbee didn't
+//                         deliver, asked over Wi-Fi (nb_relay.c, relay.c)
+//   USE_WIFI_CARRIER      the other end of that: as a repeater it carries for
+//                         another bridge (nb_carry.c, carry.c); with both
+//                         USE_WIFI_BACKUP and USE_ZIGBEE_REPEATER
 //   USE_MQTT_LOG          the messages MQTT brought and took, for the page
 //                         (nb_mqtt_log.c); not on the ZB-GW03, whose memory
 //                         the triggers need more
@@ -121,6 +126,18 @@
 
 #if CONFIG_NB_HA_DISCOVERY
 #define USE_HA_DISCOVERY
+#endif
+
+#if CONFIG_NB_WIFI_BACKUP
+#define USE_WIFI_BACKUP
+#endif
+
+#if defined(USE_WIFI_BACKUP) && defined(USE_ZIGBEE_REPEATER)
+#define USE_WIFI_CARRIER
+#endif
+
+#if CONFIG_NB_WIFI_BACKUP_FIRST
+#define USE_WIFI_BACKUP_FIRST // for trials alone
 #endif
 
 #if CONFIG_NB_TUYA_DEVICES

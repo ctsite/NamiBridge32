@@ -55,6 +55,25 @@ typedef struct sim {
         bool page, refuse, stops, twice; // asks for whole pages first; finds it wrong; falls silent halfway; says twice that it is done
         int notified, aborted, none, blocks, big;
     } fw;
+    // A ZigRouter's cluster of its own: where it is on Wi-Fi, and its key.
+    struct {
+        const char *host;               // NULL: it isn't one
+        uint32_t ip;
+        uint8_t version, refuses;       // 0xFF: older firmware; the status it answers a key with
+        uint8_t key[16], len;
+        int handed;
+    } zr;
+    // A router beside it that carries for the bridge (sim_carry(), sim_beside), and
+    // what it reports there as well.
+    bool closed;                        // nothing passes between it and us over Zigbee
+    uint8_t tied_to[8];                 // the last one
+    struct {
+        uint8_t to[8], ep;
+        uint16_t cluster;
+    } tied[16];
+    int n_tied, unbinds;
+    int ties_max;                       // its table has room for so many, 0: 16
+    uint8_t refuses_ties;               // the status it answers those with
     uint16_t late;                      // answers this many ms later, 0: at once
     // It hangs behind a key of a wall switch, and has power while that is on.
     uint16_t fed_node;                  // 0: always
@@ -77,6 +96,12 @@ extern int n_sim, sent_all, sent_groups;
 extern uint16_t order[64];      // clusters in the order they went out
 extern int n_order;
 extern uint8_t permit_all;
+
+// What a device says to the router beside it, and a message that router sends it.
+extern void (*sim_beside)(sim_t *d, uint16_t profile, uint16_t cluster, uint8_t ep, const uint8_t *data, uint8_t len);
+extern const uint8_t *sim_beside_to; // whose binding that is about; NULL: it answers whoever asked
+void sim_carry(sim_t *d, const zb_aps_out_t *m);
+extern void (*sim_got)(sim_t *d, const zb_aps_out_t *m, bool carried); // each command, whichever way it came
 
 void sim_clear(void);           // no devices, and the radio's messages go to them
 sim_t *add_sim(uint16_t node, bool router, const char *manuf, const char *model);

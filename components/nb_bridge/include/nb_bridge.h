@@ -37,14 +37,19 @@ cJSON *nb_bridge_ask(const char *command, const char *payload);
 // network, the devices stay in their file.
 const char *nb_bridge_zigbee_set(const cJSON *body, bool *restart);
 // As a repeater: {"do":"search"}, {"do":"join","pan"} one of several found,
-// {"do":"leave"}.
+// {"do":"leave"}, {"do":"test"} the way to the first hop, and {"do":"carry","on"}:
+// whether it carries messages for the other network's bridge.
 const char *nb_bridge_repeater(const cJSON *body);
+// "repeater" or "coordinator", also while Zigbee is off.
+const char *nb_bridge_role(void);
 // What changed after revision `since`; everything when that is 0.
 typedef enum {
     NB_LOOKS,       // for a page that is open: Yeelight lamps are asked more often
     NB_WAITED,      // for somebody who waits for news, day and night
     NB_NOT_WAITED,  // who would have waited, but there was no room; the answer says so
 } nb_bridge_asked_t;
+// As a repeater, whom it hears directly. False: it is on no network.
+bool nb_bridge_near(nb_sink_t out, void *ctx);
 void nb_bridge_devices(uint32_t since, nb_bridge_asked_t how, nb_sink_t out, void *ctx);
 // How far the list of devices has got, for those who wait: its revisions of
 // now, below which everything is sent (`full`), of the last thing worth waking
@@ -98,6 +103,11 @@ const char *nb_bridge_lamp(const cJSON *body, char id[17]);
 const char *nb_bridge_yeelight_search(const cJSON *body);
 cJSON *nb_bridge_yeelight_json(void);   // {"searching","found":[{"id","model","host","known"}]}
 const char *nb_bridge_yeelight_keep(const char *id); // makes a found one a device. "no_device", "too_many_lamps", "memory"
+
+// ZigRouters that reach a device over Wi-Fi when Zigbee doesn't (docs/wifi-backup.md).
+cJSON *nb_bridge_relays_json(void);                 // those there are; NULL: not in this build
+const char *nb_bridge_relay_test(const char *ieee); // whether the device's one reaches it; sends no command
+cJSON *nb_bridge_relay_test_json(const char *ieee);
 // An update is about to need memory.
 void nb_bridge_bluetooth_make_room(void);
 

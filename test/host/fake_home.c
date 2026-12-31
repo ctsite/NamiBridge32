@@ -26,6 +26,16 @@
 //   state <node>              power and level of its endpoints
 //   boot [refuse]             the radio is in its bootloader, which the
 //                             emulator can't ask for: it has no reset pin
+//   router <node> <host> <a> <b> <c> <d>      a ZigRouter joins, with that
+//                             name and address on Wi-Fi
+//   zr <node> version|refuses <value>
+//   handed <node>             how often it was given a key, and the last one
+//   restart <node>, wifi <node> 0|1           that ZigRouter
+//   near <node> 0|1           the device is beside it
+//   carried                   its hellos, pings and links so far, and what it
+//                             has sent since the last time
+//   door <node> 0|1           Zigbee doesn't reach the device any more
+//   tied <node>               how many bindings to a ZigRouter the device has
 //   air <i> <PAN ID> <channel> open|closed      another network nearby
 //   way <node> <quality>      a router's first hop to its coordinator
 //   stay <n>                  the radio refuses to leave its network n times
@@ -48,6 +58,7 @@
 #include <unistd.h>
 
 #include "fake_boot.h"
+#include "fake_zr.h"
 #include "sim.h"
 #include "zb_zcl.h"
 
@@ -266,6 +277,126 @@ static void set(sim_t *d, const char *what, long v)
     }
 }
 
+// ---- A ZigRouter beside them -----------------------------------------------------------
+
+static struct {
+    int fd;                     // 0: there is none
+    bool off, near[SIM_MAX];
+    struct {
+        bool used, ok;
+        uint8_t tag;
+        uint32_t at;
+    } out[8];
+    char did[1000];             // <node>:<cluster>:<its frame, without the number>
+} beside;
+
+static int beside_who(const uint8_t ieee[8])
+{
+    for (int i = 0; i < n_sim; i++) {
+        if (!memcmp(sim[i].ieee, ieee, 8)) {
+            return beside.near[i] ? i : -1;
+        }
+    }
+    return -1;
+}
+
+bool zr_near(const uint8_t dev[8]) { return beside_who(dev) >= 0; }
+
+void zr_write(uint32_t ip, uint16_t port, const uint8_t *p, size_t n)
+{
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
+    a.sin_addr.s_addr = htonl(ip);
+    if (sendto(beside.fd, p, n, 0, (struct sockaddr *)&a, sizeof(a)) < 0) {
+        perror("a packet of the ZigRouter's");
+    }
+}
+
+void zr_air(const uint8_t dev[8], uint16_t profile, uint16_t cluster, uint8_t ep, const uint8_t *data, uint8_t len, uint8_t tag)
+{
+    sim_t *d = &sim[beside_who(dev)];
+    size_t k = strlen(beside.did);
+    if (k + 2 * len + 20 < sizeof(beside.did)) {
+        k += (size_t)snprintf(beside.did + k, 20, "%s%04X:%04X:", k ? " " : "", d->node, cluster);
+        for (int i = 0; i < len; i++) {
+            k += i == 1 ? 0 : (size_t)snprintf(beside.did + k, 3, "%02X", data[i]);
+        }
+    }
+    int i = 0;
+    while (i < 7 && beside.out[i].used) {
+        i++;
+    }
+    beside.out[i].used = true;
+    beside.out[i].ok = !d->silent;
+    beside.out[i].tag = tag;
+    beside.out[i].at = zr_clock + 60;
+    sim_carry(d, &(zb_aps_out_t){.to = ZB_TO_NODE, .dst = d->node, .profile = profile, .cluster = cluster, .src_ep = 1, .dst_ep = ep, .data = data, .len = len});
+}
+
+static void beside_heard(sim_t *d, uint16_t profile, uint16_t cluster, uint8_t ep, const uint8_t *data, uint8_t len)
+{
+    if (beside.near[d - sim] && !beside.off) {
+        zr_heard(d->ieee, d->node, profile, cluster, ep, data, len);
+    }
+}
+
+static void beside_tick(void)
+{
+    const sim_t *r = NULL;
+    for (int i = 0; i < n_sim; i++) {
+        r = sim[i].zr.host ? &sim[i] : r;
+    }
+    if (!r || !beside.fd) {
+        return;
+    }
+    memcpy(zr.ieee, r->ieee, 8);
+    memcpy(zr.key, r->zr.key, 16);
+    zr.has_key = r->zr.len == 16;
+    zr.off = !r->zr.version;
+    zr.online = true;
+    zr_clock = ncp.clock;
+    uint8_t b[600];
+    struct sockaddr_in a;
+    socklen_t size = sizeof(a);
+    ssize_t n;
+    while ((n = recvfrom(beside.fd, b, sizeof(b), MSG_DONTWAIT, (struct sockaddr *)&a, &size)) > 0) {
+        if (!beside.off) {
+            zr_packet(b, (size_t)n, ntohl(a.sin_addr.s_addr), ntohs(a.sin_port));
+        }
+    }
+    for (int i = 0; i < 8; i++) {
+        if (beside.out[i].used && (int32_t)(zr_clock - beside.out[i].at) >= 0) {
+            beside.out[i].used = false;
+            zr_sent(beside.out[i].tag, beside.out[i].ok);
+        }
+    }
+    if (!beside.off) {
+        zr_loop();
+    }
+}
+
+// ---- In another network, as a repeater ---------------------------------------------------
+
+static void (*to_devices)(const zb_aps_out_t *m);
+static char wrote[3000];        // what it sent since the last question: <node>:<cluster>:<ep>:<frame>
+
+static void note(const zb_aps_out_t *m)
+{
+    if (ncp.node_type == 2) {
+        size_t k = strlen(wrote);
+        if (k + 2 * m->len + 20 < sizeof(wrote)) {
+            k += (size_t)snprintf(wrote + k, 20, "%s%04X:%04X:%u:", k ? " " : "", m->dst, m->cluster, m->dst_ep);
+            for (int i = 0; i < m->len; i++) {
+                k += (size_t)snprintf(wrote + k, 3, "%02X", m->data[i]);
+            }
+        }
+        if (!m->profile && m->cluster == 0x0002 && m->len == 3) { // who it is
+            const uint8_t a[] = {m->data[0], 0, m->data[1], m->data[2], 0x01, 0x40, 0x8E};
+            ncp_incoming(20, m->dst, 0, 0x8002, 0, 0, 0, 170, a, sizeof(a));
+        }
+    }
+    to_devices(m);
+}
+
 // The key of the network the devices were paired in: no other hears them.
 static uint8_t home_key[16];
 static bool quiet;
@@ -273,9 +404,9 @@ static bool quiet;
 static void command(char *line, char *out, size_t max)
 {
     static uint8_t seq;
-    char *arg[5] = {0};
+    char *arg[8] = {0};
     int n = 0;
-    for (char *p = strtok(line, " \r\n"); p && n < 5; p = strtok(NULL, " \r\n")) {
+    for (char *p = strtok(line, " \r\n"); p && n < 8; p = strtok(NULL, " \r\n")) {
         arg[n++] = p;
     }
     snprintf(out, max, "ok\n");
@@ -353,6 +484,19 @@ static void command(char *line, char *out, size_t max)
         ncp.route_to = 0xD333;
         return;
     }
+    if (!strcmp(arg[0], "say") && n > 4) { // <node> <cluster> <its endpoint> <frame>: somebody there to the bridge
+        uint8_t m[100], len = 0;
+        for (unsigned x; len < sizeof(m) && sscanf(arg[4] + 2 * len, "%2x", &x) == 1; len++) {
+            m[len] = (uint8_t)x;
+        }
+        ncp_incoming(5, (uint16_t)strtoul(arg[1], NULL, 16), 0x0104, (uint16_t)strtoul(arg[2], NULL, 16), (uint8_t)atoi(arg[3]), 1, 0, 170, m, len);
+        return;
+    }
+    if (!strcmp(arg[0], "wrote")) {
+        snprintf(out, max, "%s\n", wrote);
+        *wrote = 0;
+        return;
+    }
     if (!strcmp(arg[0], "stay") && n > 1) {
         ncp.leave_fails = atoi(arg[1]);
         return;
@@ -407,6 +551,64 @@ static void command(char *line, char *out, size_t max)
             used += p[used] == ',';
         }
         sim_join(d);
+        return;
+    }
+    if (!strcmp(arg[0], "router") && n > 6 && !d) {
+        static const uint16_t in[] = {0x0000, 0xFCA0};
+        d = add_sim((uint16_t)strtoul(arg[1], NULL, 16), true, "ZigRouter", "ZBBridge");
+        add_ep(d, 1, in, N(in), NULL, 0);
+        const uint8_t ieee[8] = {(uint8_t)d->node, (uint8_t)(d->node >> 8), 0x5A, 0xA5, 0x00, 0xC0, 0xDE, 0xFA};
+        memcpy(d->ieee, ieee, 8);
+        d->zr.host = strdup(arg[2]);
+        for (int i = 3; i < 7; i++) {
+            d->zr.ip = d->zr.ip << 8 | (uint8_t)atoi(arg[i]);
+        }
+        d->zr.version = 1;
+        beside.fd = socket(AF_INET, SOCK_DGRAM, 0);
+        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(64672)};
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (bind(beside.fd, (struct sockaddr *)&a, sizeof(a)) != 0) {
+            snprintf(out, max, "the port is taken\n");
+        }
+        sim_beside = beside_heard;
+        sim_join(d);
+        return;
+    }
+    if (!strcmp(arg[0], "zr") && d && n > 3) {
+        *(arg[2][0] == 'v' ? &d->zr.version : &d->zr.refuses) = (uint8_t)strtoul(arg[3], NULL, 0);
+        return;
+    }
+    if (!strcmp(arg[0], "handed") && d) {
+        size_t k = (size_t)snprintf(out, max, "%d ", d->zr.handed);
+        for (int i = 0; i < d->zr.len && i < 16; i++) {
+            k += (size_t)snprintf(out + k, max - k, "%02X", d->zr.key[i]);
+        }
+        snprintf(out + k, max - k, "\n");
+        return;
+    }
+    if (!strcmp(arg[0], "restart") && d && d->zr.host) {
+        zr_restart();
+        return;
+    }
+    if (!strcmp(arg[0], "wifi") && d && d->zr.host && n > 2) {
+        beside.off = !atoi(arg[2]);
+        return;
+    }
+    if (!strcmp(arg[0], "door") && d && n > 2) {
+        d->closed = atoi(arg[2]) != 0;
+        return;
+    }
+    if (!strcmp(arg[0], "near") && d && n > 2) {
+        beside.near[d - sim] = atoi(arg[2]) != 0;
+        return;
+    }
+    if (!strcmp(arg[0], "tied") && d) {
+        snprintf(out, max, "%d\n", d->n_tied);
+        return;
+    }
+    if (!strcmp(arg[0], "carried")) {
+        snprintf(out, max, "%d %d %d %s\n", zr.hellos, zr.pings, zr.sessions, beside.did);
+        beside.did[0] = 0;
         return;
     }
     if (!strcmp(arg[0], "points") && d) {
@@ -526,7 +728,7 @@ static bool without_power(uint16_t node)
 {
     for (int i = 0; i < n_sim; i++) {
         if (sim[i].node == node) {
-            return sim[i].silent;
+            return sim[i].silent || sim[i].closed;
         }
     }
     return false;
@@ -544,6 +746,8 @@ int main(int argc, char **argv)
     for (int i = 0; i < (argc > 3 ? atoi(argv[3]) : 1) && n_sim + N(HOME) <= SIM_MAX; i++) {
         build(i);
     }
+    to_devices = ncp.on_send;
+    ncp.on_send = note;
     const zb_port_t *port = ncp_port();
 
     int listener = socket(AF_INET, SOCK_STREAM, 0), on = 1;
@@ -621,6 +825,7 @@ int main(int argc, char **argv)
             close(c);
         }
         sim_tick();
+        beside_tick();
         live(ncp.clock);
     }
 }

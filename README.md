@@ -33,6 +33,7 @@ Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://g
 - **Triggers.** When something happens, do something: switch a device, call a webhook, send a message over MQTT. By a device, the time, sunrise and sunset, or a start.
 - **Links** for two-way switches, which don't set each other off for ever.
 - **Circuits.** Lamps that a wall switch cuts off from power are bound to its key: whoever turns the lamp on turns on the key first ([docs/circuits.md](docs/circuits.md)).
+- **Over Wi-Fi when Zigbee doesn't get through.** A [ZigRouter](https://github.com/ctsite/ZigRouter) beside a device sends it the command, and so does another NamiBridge32 that strengthens the network, over Wi-Fi or a cable ([docs/wifi-backup.md](docs/wifi-backup.md)).
 - **Groups** with names, those that were in the network before included.
 - **A map of the network** in 3D, with how strong each link is.
 - **Bluetooth**, on boards with room for it: sensors of Xiaomi, Qingping, BTHome, ATC and pvvx, and LampSmart Pro lamps.
@@ -104,7 +105,7 @@ Without the project's signing key the image is unsigned. Tasmota takes it as it 
 
 ## Documents
 
-[Web page](docs/web-ui.md), [HTTP API](docs/http-api.md), [MQTT](docs/mqtt.md), [triggers](docs/triggers.md), [circuits](docs/circuits.md), [drivers](docs/drivers.md), [moving in from Tasmota](docs/import.md), [updates](docs/firmware-update.md), [usage statistics](docs/usage-statistics.md), [web installer](docs/installer.md), [boards](docs/hardware.md).
+[Web page](docs/web-ui.md), [HTTP API](docs/http-api.md), [MQTT](docs/mqtt.md), [triggers](docs/triggers.md), [circuits](docs/circuits.md), [over Wi-Fi](docs/wifi-backup.md), [drivers](docs/drivers.md), [moving in from Tasmota](docs/import.md), [updates](docs/firmware-update.md), [usage statistics](docs/usage-statistics.md), [web installer](docs/installer.md), [boards](docs/hardware.md).
 
 ## Licence
 

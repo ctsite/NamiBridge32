@@ -27,7 +27,8 @@
 #define KEY_TC_LINK 2
 
 #define MCAST_SLOTS 16
-#define APS_OPTIONS (0x0040 | 0x0100 | 0x1000) // retry, route and address discovery
+#define APS_RETRY 0x0040
+#define APS_OPTIONS (APS_RETRY | 0x0100 | 0x1000) // and route and address discovery
 
 static const char *TAG = "radio";
 const uint8_t EZ_WELL_KNOWN_KEY[ZB_KEY_LEN] = {'Z','i','g','B','e','e','A','l','l','i','a','n','c','e','0','9'};
@@ -418,7 +419,7 @@ static void dispatch(int max)
 {
     while (max-- && ezsp_next(&s.cb)) {
         zb_rd_t *r = &s.cb.r;
-        if (s.role && s.cb.id != CB_INCOMING) {
+        if (s.role && s.cb.id != CB_INCOMING && s.cb.id != CB_MESSAGE_SENT) {
             s.role->event(s.cb.id, r);
             continue;
         }
@@ -645,7 +646,7 @@ static void put_aps(zb_wr_t *w, const zb_aps_out_t *o)
     zb_w16(w, o->cluster);
     zb_w8(w, o->src_ep);
     zb_w8(w, o->dst_ep);
-    zb_w16(w, o->to == ZB_TO_NODE ? APS_OPTIONS : 0x0100 | 0x1000);
+    zb_w16(w, o->beside ? APS_RETRY : o->to == ZB_TO_NODE ? APS_OPTIONS : 0x0100 | 0x1000);
     zb_w16(w, o->to == ZB_TO_GROUP ? o->dst : 0);
     zb_w8(w, 0);
 }
@@ -740,10 +741,11 @@ static int ez_neighbors(zb_neighbor_t *out, int max)
         out[n].node = zb_u16(r);
         out[n].lqi = zb_u8(r);
         zb_u8(r); // cost in
-        zb_u8(r); // cost out
-        zb_u8(r); // age
+        out[n].out_cost = zb_u8(r);
+        out[n].age = zb_u8(r);
         zb_bytes(r, out[n].ieee, 8);
         out[n].type = 1;
+        out[n].sleepy = false;
         n += !r->bad;
     }
     uint8_t children = ezsp_cmd(CMD_PARENT_CHILD, NULL, &s.r) ? zb_u8(&s.r.r) : 0;
@@ -755,10 +757,10 @@ static int ez_neighbors(zb_neighbor_t *out, int max)
         }
         zb_rd_t *r = &s.r.r;
         zb_bytes(r, out[n].ieee, 8);
-        zb_u8(r); // type
+        out[n].sleepy = zb_u8(r) == 4; // the stack's node type
         out[n].node = zb_u16(r);
         out[n].type = 2;
-        out[n].lqi = 0;
+        out[n].lqi = out[n].age = out[n].out_cost = 0;
         seen++;
         n += !r->bad;
     }

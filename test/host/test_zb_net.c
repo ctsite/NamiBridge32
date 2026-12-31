@@ -8,6 +8,8 @@
 #include "check.h"
 #include "sim.h"
 #include "zb_cmnd.h"
+#include "zb_net_i.h"
+#include "zb_twins.h"
 
 // ---- The host -------------------------------------------------------------------
 
@@ -92,8 +94,149 @@ static void h_groups(void *c, zb_dev_t *d, uint8_t ep, const uint16_t *ids, int 
     memcpy(told.id, ids, (size_t)n * sizeof(ids[0]));
 }
 
+// Another router beside the device, asked over Wi-Fi (nb_relay.c). It takes
+// its time, loses nothing by itself, and does what the test says.
+enum { IT_DELIVERS, IT_LOSES, IT_LOSES_THE_WORD, IT_IS_FAR, IT_CANT, IT_IS_BUSY };
+static struct {
+    bool there;                 // it can be asked, as far as is known
+    int does;                   // IT_…
+    uint32_t takes;             // so long for each, and for what it hands over
+    bool mute;                  // what devices tell it gets lost
+    int asked, refused, sent;   // messages it was given, had no room for, brought to a device
+    char log[700];              // what it was given
+    struct {
+        uint16_t id;            // 0: free
+        uint32_t due;
+        uint16_t node, profile, cluster;
+        uint8_t ep, len, data[ZB_RELAY_MAX];
+    } out[3];
+    struct {
+        bool used;
+        uint32_t due, at;
+        uint8_t ieee[8], ep, len, data[100];
+        uint16_t node, profile, cluster;
+    } in[40];
+    int told;
+    zb_router_told_t router;
+    char host[33];
+} other;
+static const uint8_t BY[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+static bool h_relayed(void *c, const uint8_t by[8])
+{
+    (void)c;
+    CHECK(by && got.locked == 1);
+    return other.there;
+}
+
+static bool h_relay(void *c, const zb_relay_ask_t *a)
+{
+    (void)c;
+    CHECK(got.locked == 1 && a->id && a->len && a->len <= ZB_RELAY_MAX && a->left_ms && a->left_ms <= 120000);
+    int k = -1;
+    for (int i = 0; i < 3; i++) {
+        CHECK(!other.out[i].id || (other.out[i].node != a->dev->node && other.out[i].id != a->id)); // one at a time to each device
+        k = other.out[i].id ? k : i;
+    }
+    if (k < 0) {
+        other.refused++;
+        return false;
+    }
+    other.asked++;
+    other.out[k].id = a->id;
+    other.out[k].due = ncp.clock + other.takes;
+    other.out[k].node = a->dev->node;
+    other.out[k].profile = a->profile;
+    other.out[k].cluster = a->cluster;
+    other.out[k].ep = a->ep;
+    other.out[k].len = a->len;
+    memcpy(other.out[k].data, a->data, a->len);
+    const size_t n = strlen(other.log);
+    const bool cmd = a->profile && (a->data[0] & 3) == 1;
+    snprintf(other.log + n, sizeof(other.log) - n, "%s%s%X:%X", n ? " " : "", cmd ? "" : a->profile ? "?" : "z", a->cluster,
+             a->profile ? a->data[2] : a->len);
+    return true;
+}
+
+// A device says something to it.
+static void beside(sim_t *d, uint16_t profile, uint16_t cluster, uint8_t ep, const uint8_t *data, uint8_t len)
+{
+    for (int i = 0; !other.mute && i < 40; i++) {
+        if (!other.in[i].used) {
+            other.in[i].used = true;
+            other.in[i].at = ncp.clock;
+            other.in[i].due = ncp.clock + other.takes / 2;
+            memcpy(other.in[i].ieee, d->ieee, 8);
+            other.in[i].node = d->node;
+            other.in[i].profile = profile;
+            other.in[i].cluster = cluster;
+            other.in[i].ep = ep;
+            other.in[i].len = len;
+            memcpy(other.in[i].data, data, len);
+            return;
+        }
+    }
+    CHECK(other.mute);
+}
+
+static void hand(const uint8_t *by, const uint8_t *ieee, uint16_t node, uint16_t profile, uint16_t cluster, uint8_t ep, const uint8_t *data,
+                 uint8_t len, uint32_t ago)
+{
+    uint8_t *exact = malloc(len ? len : 1); // so that a byte too far is seen
+    memcpy(exact, data, len);
+    zb_relay_heard_t h = {.by = by, .node = node, .profile = profile, .cluster = cluster, .ep = ep, .len = len, .data = exact, .ago_ms = ago};
+    memcpy(h.ieee, ieee, 8);
+    h_lock(NULL);
+    zb_net_relay_heard(&h);
+    h_unlock(NULL);
+    free(exact);
+}
+
+static void other_router(void)
+{
+    static const zb_relay_came_t CAME[] = {[IT_DELIVERS] = ZB_RELAY_DELIVERED, [IT_LOSES] = ZB_RELAY_LOST, [IT_LOSES_THE_WORD] = ZB_RELAY_LOST,
+                                           [IT_IS_FAR] = ZB_RELAY_NOT_NEAR, [IT_CANT] = ZB_RELAY_UNSENT, [IT_IS_BUSY] = ZB_RELAY_LATER};
+    for (int i = 0; i < 3; i++) {
+        if (!other.out[i].id || (int32_t)(ncp.clock - other.out[i].due) < 0) {
+            continue;
+        }
+        const uint16_t id = other.out[i].id;
+        sim_t *d = NULL;
+        for (int k = 0; k < n_sim; k++) {
+            d = sim[k].node == other.out[i].node ? &sim[k] : d;
+        }
+        const bool gets = (other.does == IT_DELIVERS || other.does == IT_LOSES_THE_WORD) && d && !d->silent;
+        if (gets) {
+            other.sent++;
+            sim_carry(d, &(zb_aps_out_t){.to = ZB_TO_NODE, .dst = d->node, .profile = other.out[i].profile, .cluster = other.out[i].cluster,
+                                         .src_ep = 1, .dst_ep = other.out[i].ep, .data = other.out[i].data, .len = other.out[i].len});
+        }
+        other.out[i].id = 0;
+        h_lock(NULL);
+        zb_net_relayed(id, other.does == IT_DELIVERS && !gets ? ZB_RELAY_NOT_NEAR : CAME[other.does]);
+        h_unlock(NULL);
+    }
+    for (int i = 0; i < 40; i++) {
+        if (other.in[i].used && (int32_t)(ncp.clock - other.in[i].due) >= 0) {
+            other.in[i].used = false;
+            hand(BY, other.in[i].ieee, other.in[i].node, other.in[i].profile, other.in[i].cluster, other.in[i].ep, other.in[i].data,
+                 other.in[i].len, ncp.clock - other.in[i].at);
+        }
+    }
+}
+
+static void h_router(void *c, zb_dev_t *d, const zb_router_told_t *r)
+{
+    (void)c;
+    CHECK(d && got.locked == 1);
+    other.told++;
+    other.router = *r;
+    snprintf(other.host, sizeof(other.host), "%s", r->host ? r->host : "");
+}
+
 static const zb_host_t HOST = {.lock = h_lock, .unlock = h_unlock, .utc = h_utc, .utc_offset = h_zone,
-                               .values = h_values, .message = h_message, .event = h_event, .groups = h_groups};
+                               .values = h_values, .message = h_message, .event = h_event, .groups = h_groups,
+                               .relayed = h_relayed, .relay = h_relay, .router = h_router};
 
 static void run(uint32_t ms)
 {
@@ -101,6 +244,7 @@ static void run(uint32_t ms)
         uint32_t before = ncp.clock;
         zb_net_poll(20);
         CHECK(got.locked == 0);
+        other_router();
         if (ncp.clock == before) {
             ncp.clock++;
         }
@@ -1325,6 +1469,848 @@ static void sliding(void)
     zb_net_stop();
 }
 
+// One more way to a device, by a router beside it. What may not be done twice
+// goes one way only, and what the device says by both is told once.
+static struct {
+    uint16_t node;
+    int sent, asked;            // over Zigbee: commands to it, and all else
+    char log[600];
+    void (*was)(const zb_aps_out_t *m);
+    bool deaf_ends;             // it gets everything, and we aren't told so
+} z_way;
+
+static void on_way(const zb_aps_out_t *m)
+{
+    if (m->to == ZB_TO_NODE && m->dst == z_way.node && m->profile && (m->data[0] & 3) == 1) {
+        z_way.sent++;
+        const size_t n = strlen(z_way.log);
+        snprintf(z_way.log + n, sizeof(z_way.log) - n, "%s%X:%X", n ? " " : "", m->cluster, m->data[2]);
+    } else if (m->to == ZB_TO_NODE && m->dst == z_way.node) {
+        z_way.asked++;
+    }
+    z_way.was(m);
+}
+
+static bool out_of_reach(uint16_t node)
+{
+    return node == z_way.node || (node & 0xFFF0) == 0x6000;
+}
+
+static void way_new(void)
+{
+    z_way.sent = z_way.asked = sent_all = 0;
+    z_way.log[0] = other.log[0] = 0;
+    other.asked = other.refused = other.sent = 0;
+    got.values = got.messages = 0;
+}
+
+static int value_of(zb_dev_t *z, const char *name)
+{
+    const cJSON *v = zb_dev_value(z, 1, name);
+    return v ? v->valueint : -1;
+}
+
+static void close_door(sim_t *d, bool closed)
+{
+    ncp.away = closed ? out_of_reach : NULL;
+    d->closed = closed;
+}
+
+// A lamp with a router beside it, and whether its reports go there as well.
+static zb_dev_t *lamp_beside(sim_t **d, bool ties)
+{
+    static const uint16_t in[] = {0x0000, 0x0004, 0x0006, 0x0008, 0x0300};
+    begin();
+    memset(&other, 0, sizeof(other));
+    memset(&z_way, 0, sizeof(z_way));
+    *d = add_sim(0x4004, true, "_TZ3000_madeup20", "TS0502B");
+    add_ep(*d, 1, in, 5, NULL, 0);
+    sim_beside = beside;
+    zb_dev_t *z = join(*d);
+    CHECK(z && z->ready && !z->tie);
+    if (!z || !zb_dev_way(z, BY)) {
+        return NULL;
+    }
+    z_way.node = (*d)->node;
+    z_way.was = ncp.on_send;
+    ncp.on_send = on_way;
+    other.there = true;
+    other.takes = 100;
+    (*d)->refuses_ties = ties ? 0 : 0x84;
+    run(10000);
+    CHECK(z->tie && z->tie->done && (*d)->n_tied == (ties ? 3 : 0));
+    (*d)->refuses_ties = 0;
+    return z;
+}
+
+#define SEND(name, ...) CHECK(!zb_net_command(&t, name, (uint32_t[3]){__VA_ARGS__}, 1))
+
+static void another_way(void)
+{
+    sim_t *d;
+    zb_dev_t *z = lamp_beside(&d, false);
+    if (!z) {
+        return;
+    }
+    const zb_target_t t = {.dev = z, .ep = 1};
+
+    // Zigbee works: nobody else is asked.
+    way_new();
+    SEND("Power", 1);
+    run(3000);
+    CHECK(z_way.sent == 1 && !other.asked && value_of(z, "Power") == 1 && !z->way->lost && d->commands);
+
+    // It doesn't. Over the other way the lamp is asked first, told then, and
+    // asked again how it is now; nothing goes over Zigbee any more.
+    close_door(d, true);
+    way_new();
+    const uint32_t since = z->heard_ms;
+    clock_utc += 600;
+    SEND("Power", 0);
+    run(10000);
+    CHECK_STR(z_way.log, "6:0");
+    CHECK_STR(other.log, "?6:0 6:0 ?6:0");
+    CHECK(!z_way.asked && !sent_all && !d->ep[0].power && !value_of(z, "Power"));
+    CHECK(!z->failed && z->way->lost && z->way->reached && z->heard_ms == since && z->seen == clock_utc);
+
+    // What follows takes that way from the start, toggles and steps as they are.
+    way_new();
+    d->commands = 0;
+    SEND("Power", 2);
+    run(3000);
+    SEND("Dimmer", 90);
+    run(3000);
+    SEND("DimmerUp", 0);
+    run(3000);
+    CHECK(!z_way.sent && !z_way.asked && d->commands == 3 && d->ep[0].power == 1 && value_of(z, "Dimmer") == 90);
+    CHECK_STR(other.log, "6:2 ?6:0 8:4 ?8:0 8:6 ?8:0");
+    // Questions somebody asks, too.
+    way_new();
+    d->ep[0].ct = 333;
+    SEND("CT", 333);
+    run(100);
+    CHECK(!zb_net_read(&t, (const char *[]){"Dimmer"}, 1));
+    run(4000);
+    CHECK(!z_way.sent && !z_way.asked && value_of(z, "CT") == 333 && strstr(other.log, "?8:0"));
+
+    // It had got the command, and only the word of that was lost: not again.
+    close_door(d, false);
+    say(d, 1, 0x0006, 0, "18010A00001001");
+    run(500);
+    CHECK(!z->way->lost && !z->way->reached);
+    ncp.away = out_of_reach; // what we send passes, and nobody confirms it
+    way_new();
+    d->commands = 0;
+    d->ep[0].power = 1;
+    SEND("Power", 0);
+    run(400);
+    d->ep[0].power = 0;
+    run(8000);
+    CHECK(d->commands == 1 && z_way.sent == 1 && !strstr(other.log, " 6:0 ") && !value_of(z, "Power"));
+
+    // A toggle whose fate nobody knows isn't sent again, whatever else could
+    // carry it. The lamp is asked how it is instead.
+    way_new();
+    z->way->lost = z->way->reached = false;
+    z->way->sure = 0;
+    close_door(d, true);
+    d->commands = 0;
+    d->ep[0].power = 1;
+    SEND("Power", 2);
+    run(8000);
+    CHECK_STR(z_way.log, "6:2");
+    CHECK_STR(other.log, "?6:0");
+    CHECK(!d->commands && value_of(z, "Power") == 1 && !z->failed && z->way->reached);
+    // One that has said how it is gets "off" for a toggle, and that may be
+    // tried again.
+    way_new();
+    z->way->lost = z->way->reached = false;
+    CHECK(z->way->sure == 1);
+    SEND("Power", 2);
+    run(8000);
+    CHECK_STR(z_way.log, "6:0");
+    CHECK_STR(other.log, "?6:0 6:0 ?6:0");
+    CHECK(d->commands == 1 && !d->ep[0].power);
+    // Up and down don't get lost: they are told how far, not how much.
+    way_new();
+    z->way->lost = z->way->reached = false;
+    SEND("Dimmer", 40);
+    SEND("DimmerUp", 0);
+    run(12000);
+    CHECK_STR(z_way.log, "8:4");
+    CHECK(d->ep[0].level == 40 && strstr(other.log, "8:4 8:6"));
+
+    // It gets the question and says nothing: then it is told all the same.
+    way_new();
+    z->way->lost = z->way->reached = false;
+    other.mute = true;
+    d->commands = 0;
+    SEND("Power", 1);
+    run(9000);
+    CHECK(d->ep[0].power == 1 && d->commands == 1 && !strncmp(other.log, "?6:0 6:1", 8));
+    other.mute = false;
+
+    // It has too much to do, for a while.
+    way_new();
+    other.does = IT_IS_BUSY;
+    SEND("Power", 0);
+    run(2000);
+    CHECK(other.asked > 3 && !other.sent && d->ep[0].power == 1);
+    other.does = IT_DELIVERS;
+    run(2000);
+    CHECK(!d->ep[0].power && !z_way.sent && other.sent == 2);
+
+    // Gone from there as well: said once, and what follows costs the air
+    // nothing. Only now and then Zigbee gets another chance, or whoever carried
+    // the other router away would never have it back.
+    way_new();
+    other.does = IT_IS_FAR;
+    const int heard = got.events[ZB_EV_HEARD];
+    SEND("Power", 1);
+    run(8000);
+    CHECK(z->failed && !z->way->reached && got.events[ZB_EV_HEARD] == heard + 1 && !z_way.sent && sent_all == 1);
+    way_new();
+    for (int i = 0; i < 8; i++) {
+        SEND("Power", (uint32_t)(i & 1));
+        run(3000);
+    }
+    CHECK(other.asked == 8 && !z_way.sent && !z_way.asked && !sent_all && got.events[ZB_EV_HEARD] == heard + 1);
+    run(600000);
+    way_new();
+    SEND("Power", 1);
+    run(12000);
+    CHECK(z_way.sent == 1 && other.asked == 1 && z->failed);
+    // Nor when nobody sends it anything.
+    way_new();
+    run(1200000);
+    CHECK(!z_way.sent && !z_way.asked && !other.asked);
+    // The door is open again, and somebody uses it.
+    close_door(d, false);
+    way_new();
+    SEND("Power", 1);
+    run(6000);
+    CHECK(z_way.sent == 1 && !other.asked && !z->failed && !z->way->lost && d->ep[0].power == 1);
+
+    // Sent there and not confirmed: that is as far as it goes, a toggle too.
+    close_door(d, true);
+    z->way->lost = z->way->reached = true;
+    for (int does = IT_LOSES; does <= IT_LOSES_THE_WORD; does++) {
+        other.does = does;
+        way_new();
+        d->commands = 0;
+        z->way->reached = true;
+        SEND("Power", 2);
+        run(12000);
+        CHECK(other.log[0] == '6' && !z_way.sent && z->failed && !z->way->reached && d->commands == (does == IT_LOSES_THE_WORD));
+    }
+
+    // The other one can't be asked after all. What nobody sent yet goes over
+    // Zigbee, a toggle too.
+    other.does = IT_CANT;
+    close_door(d, false);
+    z->way->lost = z->way->reached = true;
+    way_new();
+    const int was = d->ep[0].power;
+    SEND("Power", 2);
+    run(6000);
+    CHECK(z_way.sent == 1 && d->ep[0].power == !was && !z->failed && !z->way->lost);
+    // It is known not to be there: as without one.
+    other.there = false;
+    close_door(d, true);
+    way_new();
+    SEND("Power", 1);
+    run(12000);
+    CHECK_STR(z_way.log, "6:1 6:1");
+    CHECK(!other.asked && z->failed);
+
+    // Not everything is for others to carry: keys, firmware, codes, groups, an
+    // answer that is waited for, and what doesn't fit.
+    other.there = true;
+    other.does = IT_DELIVERS;
+    static const uint16_t NOT[] = {0x0015, 0x0019, 0x0021, 0x0101, 0x0800, 0x1000, 0x0006, 0x0006, 0x0006, 0x0501};
+    uint8_t large[ZB_RELAY_MAX];
+    memset(large, 0, sizeof(large));
+    for (int i = 0; i < 10; i++) {
+        z->way->lost = z->way->reached = true;
+        way_new();
+        h_lock(NULL);
+        CHECK(zn_zcl(i == 7 ? Q_REPLY : Q_USER, z, 1, NOT[i], true, 0x40, large, i == 6 ? ZB_RELAY_MAX - 2 : i == 8 ? ZB_RELAY_MAX - 3 : 1));
+        h_unlock(NULL);
+        run(20000);
+        CHECK(i == 8 ? !z_way.sent && other.asked == 1 : z_way.sent && !strstr(other.log, ":40"));
+    }
+    way_new();
+    CHECK(!zb_net_command(&(zb_target_t){.group = 7}, "Power", (uint32_t[3]){1}, 1));
+    run(20000);
+    CHECK(sent_groups && !strstr(other.log, "6:1")); // asked how it is, at most
+
+    // The radio starts anew while the other has it: that is no reason to send
+    // it once more.
+    z->way->lost = z->way->reached = true;
+    other.takes = 6000;
+    way_new();
+    d->commands = 0;
+    SEND("Power", 2);
+    run(200);
+    ncp_crash();
+    run(20000);
+    CHECK(zb_net_state() == ZB_RADIO_ONLINE && d->commands == 1 && !z_way.sent);
+    // An answer to something else, and one that comes twice.
+    h_lock(NULL);
+    zb_net_relayed(0, ZB_RELAY_LOST);
+    zb_net_relayed(4711, ZB_RELAY_DELIVERED);
+    h_unlock(NULL);
+    CHECK(!z->failed);
+    // Its host never says what came of it.
+    other.takes = 100000;
+    way_new();
+    SEND("Power", 1);
+    run(32000);
+    CHECK(z->failed && !z_way.sent);
+    run(80000);
+
+    // It goes while the other is at it.
+    other.takes = 3000;
+    z->way->lost = z->way->reached = true;
+    SEND("Power", 1);
+    run(200);
+    h_lock(NULL);
+    zb_net_remove(z);
+    h_unlock(NULL);
+    run(9000);
+    CHECK(!zb_net_count());
+    zb_net_stop();
+}
+
+// The way is chosen for each device alone, and a slow one holds up nobody.
+static void side_by_side(void)
+{
+    sim_t *d;
+    zb_dev_t *z = lamp_beside(&d, false);
+    if (!z) {
+        return;
+    }
+    zb_dev_t *y[4];
+    sim_t *o[4];
+    for (int i = 0; i < 4; i++) {
+        o[i] = a_switch((uint16_t)(0x6000 + i));
+        y[i] = join(o[i]);
+        CHECK(y[i] && y[i]->ready && zb_dev_way(y[i], BY));
+        o[i]->refuses_ties = 0x84;
+    }
+    run(20000);
+    for (int i = 0; i < 4; i++) {
+        o[i]->closed = true;
+        o[i]->commands = 0;
+        y[i]->way->lost = y[i]->way->reached = true;
+    }
+    close_door(d, true);
+    z->way->lost = z->way->reached = true;
+    d->commands = 0;
+    other.takes = 700;
+    way_new();
+    for (int i = 0; i < 5; i++) {
+        const zb_target_t t = {.dev = i < 4 ? y[i] : z, .ep = 1};
+        SEND("Power", 2);
+        SEND("Power", 2);
+        SEND("Power", 2);
+    }
+    run(900);
+    CHECK(o[0]->commands + o[1]->commands + o[2]->commands + o[3]->commands + d->commands == 3); // three at a time
+    run(9000);
+    CHECK(o[0]->commands == 3 && o[1]->commands == 3 && o[2]->commands == 3 && o[3]->commands == 3 && d->commands == 3 && other.refused);
+    CHECK(!z_way.sent && !got.events[ZB_EV_LEFT]);
+    zb_net_stop();
+}
+
+// Any sequence, with a door that opens and closes, confirmations that get lost,
+// and another router that does what it likes: nothing that may be done only once
+// is done twice, and in the end the lamp is as it was meant.
+static uint8_t times[60000][2];
+static void counted(sim_t *d, const zb_aps_out_t *m, bool carried)
+{
+    (void)d;
+    if (m->cluster == 0x0008 && m->len == 6 && m->data[2] == 0x06) {
+        times[m->data[4] | m->data[5] << 8][carried]++;
+    }
+}
+
+static int behind[2];
+
+// A command that waits behind a question when the link to the other router goes:
+// the question is lost, which marks the lamp, and the command hasn't been anywhere
+// yet. It may still go out while it is wanted, once, and not a moment later.
+static void behind_a_question(void)
+{
+    sim_t *d;
+    zb_dev_t *z = lamp_beside(&d, true);
+    if (!z) {
+        return;
+    }
+    const zb_target_t t = {.dev = z, .ep = 1};
+    for (int late = 0; late < 2; late++) {
+        for (uint32_t back = late ? 10500 : 3500; back < (late ? 20000 : 9500); back += 250) {
+            close_door(d, true);
+            z->way->lost = z->way->reached = true;
+            z->failed = false;
+            other.there = true;
+            other.does = IT_LOSES;
+            other.takes = 3000;
+            d->ep[0].power = 1;
+            d->commands = 0;
+            way_new();
+            CHECK(!zb_net_read(&t, (const char *[]){"Power"}, 1));
+            run(100);
+            CHECK_STR(other.log, "?6:0");
+            const uint32_t at = ncp.clock;
+            SEND("Power", 0);
+            while (!z->failed && ncp.clock - at < 4000) {
+                run(1);
+            }
+            other.there = false; // the link ends with what is lost on it
+            CHECK(z->failed && !d->commands && other.asked == 1);
+            run(back - (ncp.clock - at));
+            CHECK(!d->commands);
+            other.there = true;
+            other.does = IT_DELIVERS;
+            other.takes = 100;
+            run(15000);
+            CHECK(d->commands <= !late && d->ep[0].power == !d->commands);
+            behind[late] += d->commands;
+        }
+    }
+    printf("  behind a question: %d went out in time, %d too late\n", behind[0], behind[1]);
+    CHECK(behind[0] > 5 && !behind[1]);
+    zb_net_stop();
+}
+
+static void any_way(void)
+{
+    sim_t *d;
+    zb_dev_t *z = lamp_beside(&d, true);
+    if (!z) {
+        return;
+    }
+    const zb_target_t t = {.dev = z, .ep = 1};
+    sim_got = counted;
+    memset(times, 0, sizeof(times));
+    srand(9);
+    int twice = 0, both = 0, wrong = 0, late = 0, done = 0, carried = 0;
+    uint16_t steps = 0;
+    for (int round = 0; round < 1200; round++) {
+        other.takes = (uint32_t)(20 + rand() % 2500);
+        const int n = 1 + rand() % 8;
+        way_new();
+        for (int i = 0; i < n; i++) {
+            const int r = rand() % 6;
+            close_door(d, rand() % 3 != 0);
+            if (rand() % 4 == 0) {
+                ncp.away = d->closed ? NULL : out_of_reach; // it arrives, and nobody confirms it; or the other way round
+            }
+            other.there = rand() % 5 != 0;
+            other.does = rand() % 3 ? IT_DELIVERS : rand() % (IT_IS_BUSY + 1);
+            if (r < 4) { // each a step of its own size
+                const uint16_t k = ++steps;
+                h_lock(NULL);
+                CHECK(zn_zcl(Q_USER, z, 1, 0x0008, true, 0x06, (uint8_t[]){0, (uint8_t)k, (uint8_t)(k >> 8)}, 3));
+                h_unlock(NULL);
+            }
+            run((uint32_t)(rand() % 2500));
+            CHECK(t.dev == z);
+        }
+        run(25000);
+        carried += other.sent;
+        // Somebody reaches it: it ends as it was told last.
+        other.there = true;
+        other.does = IT_DELIVERS;
+        other.takes = 60;
+        const bool door = rand() % 2;
+        close_door(d, door);
+        z->way->lost &= door;
+        run(100);
+        const uint32_t to = (uint32_t)(rand() % 2);
+        SEND("Power", to ^ 1);
+        run((uint32_t)(rand() % 600));
+        const uint32_t at = ncp.clock;
+        SEND("Power", to);
+        while (d->ep[0].power != to && ncp.clock - at < 10000) {
+            run(100);
+        }
+        late += ncp.clock - at > 6000;
+        run(4000);
+        wrong += d->ep[0].power != to || value_of(z, "Power") != (int)to;
+    }
+    for (int i = 1; i <= steps; i++) {
+        twice += times[i][0] > 1 || times[i][1] > 1;
+        both += times[i][0] && times[i][1];
+        done += times[i][0] + times[i][1] == 1;
+    }
+    CHECK(!twice && !both && !wrong && !late && done > steps / 2 && carried > 500);
+    printf("  %d steps: %d done, %d twice, %d both ways, %d carried; %d ended wrong, %d late\n", steps, done, twice, both, carried, wrong, late);
+    zb_net_stop();
+}
+
+// What a device says by both ways.
+static void said_twice(void)
+{
+    sim_t *d;
+    zb_dev_t *z = lamp_beside(&d, true);
+    if (!z) {
+        return;
+    }
+    // Zigbee is first, or the other is: told once, and not late.
+    for (int first = 0; first < 2; first++) {
+        other.takes = first ? 2 : 900;
+        way_new();
+        for (int i = 0; i < 4; i++) {
+            sim_press(d, 0, i & 1);
+            run(40);
+        }
+        CHECK(value_of(z, "Power") == 1);
+        run(5000);
+        CHECK(got.values == 4 && value_of(z, "Power") == 1 && !other.asked);
+    }
+    // Only the other one heard it: a second later it counts, too.
+    way_new();
+    other.takes = 100;
+    d->closed = true;
+    sim_press(d, 0, false);
+    run(900);
+    CHECK(!got.values);
+    run(400);
+    CHECK(got.values == 1 && !value_of(z, "Power"));
+    // Zigbee is known not to reach it: at once.
+    z->way->lost = z->way->reached = true;
+    sim_press(d, 0, true);
+    run(100);
+    CHECK(got.values == 2 && value_of(z, "Power") == 1);
+    // On and off again, quicker than the copies come: none of them is a press.
+    d->closed = false;
+    z->way->lost = false;
+    for (uint32_t takes = 2; takes < 4000; takes += 333) {
+        other.takes = takes;
+        way_new();
+        sim_press(d, 0, false);
+        run(150);
+        sim_press(d, 0, true);
+        run(150);
+        sim_press(d, 0, false);
+        run(150);
+        sim_press(d, 0, true);
+        run(6000);
+        CHECK(got.values == 4 && value_of(z, "Power") == 1);
+    }
+    // What the other one kept while its Wi-Fi was away is no news, once Zigbee
+    // has heard the device since; but it is, when that hasn't.
+    way_new();
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, (uint8_t[]){0x18, 200, 0x0A, 0, 0, 0x10, 0}, 7, 30000);
+    run(2000);
+    CHECK(!got.values && value_of(z, "Power") == 1);
+    run(60000);
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, (uint8_t[]){0x18, 200, 0x0A, 0, 0, 0x10, 0}, 7, 30000);
+    run(2000);
+    CHECK(got.values == 1 && !value_of(z, "Power"));
+    // The same handed over again, after the link was made anew.
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, (uint8_t[]){0x18, 200, 0x0A, 0, 0, 0x10, 0}, 7, 32000);
+    run(2000);
+    CHECK(got.values == 1);
+
+    // Whom nobody chose isn't believed, nor a router about another's device; one
+    // whose address it doesn't know is found by the short one.
+    way_new();
+    static const uint8_t WHO[8] = {9}, NOBODY[8];
+    const uint8_t on[] = {0x18, 220, 0x0A, 0, 0, 0x10, 1};
+    hand(WHO, d->ieee, d->node, 0x0104, 0x0006, 1, on, 7, 0);
+    hand(BY, WHO, d->node, 0x0104, 0x0006, 1, on, 7, 0);
+    hand(BY, d->ieee, d->node, 0x0109, 0x0006, 1, on, 7, 0);
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 0, on, 7, 0);
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, on, 0, 0);
+    run(3000);
+    CHECK(!got.values);
+    hand(BY, NOBODY, d->node, 0x0104, 0x0006, 1, on, 7, 0);
+    run(3000);
+    CHECK(got.values == 1);
+    // Whatever a device says is answered by the router that got it, never by us.
+    way_new();
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, (uint8_t[]){0x08, 221, 0x0A, 0, 0, 0x10, 0}, 7, 0);
+    hand(BY, d->ieee, d->node, 0x0104, 0x000A, 1, (uint8_t[]){0x00, 222, 0x00, 0, 0}, 5, 0);
+    hand(BY, d->ieee, d->node, 0x0104, 0x0500, 1, (uint8_t[]){0x09, 223, 0x01, 0, 0, 0, 0}, 7, 0);
+    run(3000);
+    CHECK(!z_way.sent && !z_way.asked && !other.asked);
+
+    // Many at once: none is kept forever, none is lost.
+    way_new();
+    d->closed = true;
+    for (int i = 0; i < 20; i++) {
+        const uint8_t level[] = {0x18, (uint8_t)(100 + i), 0x0A, 0, 0, 0x20, (uint8_t)i};
+        hand(BY, d->ieee, d->node, 0x0104, 0x0008, 1, level, 7, 0);
+    }
+    run(3000);
+    CHECK(got.values == 20 && zb_dev_value(z, 1, "Dimmer")->valueint == 19); // in their order
+    // Cut off anywhere, and with anything in it.
+    srand(5);
+    for (int i = 0; i < 20000; i++) {
+        uint8_t b[100];
+        const uint8_t n = (uint8_t)(1 + rand() % 100);
+        for (int k = 0; k < n; k++) {
+            b[k] = (uint8_t)rand();
+        }
+        b[0] = (uint8_t)(rand() % 2 ? 0x18 : rand());
+        b[2 % n] = (uint8_t)(rand() % 2 ? 0x0A : rand());
+        static const uint16_t WHICH[] = {0x0006, 0x0008, 0x0300, 0x0500, 0x0004, 0x0019, 0xEF00, 0xFCA0, 0x0000};
+        hand(BY, d->ieee, d->node, rand() % 9 ? 0x0104 : 0, WHICH[rand() % 9], (uint8_t)(rand() % 3), b, n, (uint32_t)rand() % 70000);
+        if (i % 50 == 0) {
+            run(20);
+        }
+    }
+    CHECK(zb_net_count() == 1);
+    // It is thrown out while something it said waits.
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, on, 7, 0);
+    h_lock(NULL);
+    zb_net_remove(z);
+    h_unlock(NULL);
+    run(3000);
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, on, 7, 0);
+    zb_net_stop();
+}
+
+static bool tied(const sim_t *d, uint8_t ep, uint16_t cluster)
+{
+    for (int i = 0; i < d->n_tied; i++) {
+        if (d->tied[i].ep == ep && d->tied[i].cluster == cluster) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The second binding: made when a router is chosen, undone when it isn't any
+// more, and never forgotten in between.
+static void ties(void)
+{
+    static const uint8_t NEXT[8] = {8, 7, 6, 5, 4, 3, 2, 1};
+    sim_t *d;
+    zb_dev_t *z = lamp_beside(&d, true);
+    if (!z) {
+        return;
+    }
+    CHECK(tied(d, 1, 6) && tied(d, 1, 8) && tied(d, 1, 0x0300) && !memcmp(d->tied_to, BY, 8) && !z->tie->refused);
+    cJSON *o = zb_dev_json(z, false);
+    zb_dev_t *back = zb_dev_from_json(o);
+    CHECK(back && back->way && back->tie && back->tie->done && !memcmp(back->tie->by, BY, 8));
+    zb_dev_free(back);
+    // Two of them, and one alone as the first builds wrote it.
+    cJSON *list = cJSON_GetObjectItem(o, "tied"), *one = cJSON_Duplicate(cJSON_GetArrayItem(list, 0), true);
+    CHECK(cJSON_GetArraySize(list) == 1 && one);
+    cJSON_AddItemToArray(list, cJSON_Parse("{\"by\":\"0x0102030405060708\",\"done\":false}"));
+    back = zb_dev_from_json(o);
+    CHECK(back && zb_dev_tied(back, BY) && zb_dev_tied(back, BY)->done && zb_dev_tied(back, NEXT) && !zb_dev_tied(back, NEXT)->done);
+    zb_dev_free(back);
+    cJSON_ReplaceItemInObject(o, "tied", one);
+    back = zb_dev_from_json(o);
+    CHECK(back && back->tie && !back->tie->next && back->tie->done && !memcmp(back->tie->by, BY, 8));
+    zb_dev_free(back);
+    cJSON_Delete(o);
+
+    // Another one: the old ones go first.
+    h_lock(NULL);
+    zb_dev_way(z, NEXT);
+    h_unlock(NULL);
+    for (int i = 0; i < 100 && !d->unbinds; i++) {
+        run(10);
+    }
+    CHECK(d->unbinds == 1 && d->n_tied == 2 && zb_dev_tied(z, BY) && zb_dev_tied(z, NEXT));
+    run(12000);
+    CHECK(d->unbinds == 3 && d->n_tied == 3 && !memcmp(d->tied_to, NEXT, 8) && z->tie->done && !z->tie->next && !memcmp(z->tie->by, NEXT, 8));
+
+    // None any more, while it has no power: it isn't asked for nothing, and it
+    // isn't forgotten.
+    d->silent = true;
+    ncp.off = d->node;
+    const zb_target_t t = {.dev = z, .ep = 1};
+    other.there = false;
+    SEND("Power", 1);
+    run(12000);
+    CHECK(z->failed);
+    h_lock(NULL);
+    zb_dev_way(z, NULL);
+    h_unlock(NULL);
+    way_new();
+    run(1800000);
+    CHECK(!z_way.asked && z->tie && d->n_tied == 3);
+    o = zb_dev_json(z, false);
+    CHECK(cJSON_GetObjectItem(o, "tied") && !cJSON_GetObjectItem(o, "relay"));
+    back = zb_dev_from_json(o);
+    CHECK(back && !back->way && back->tie && !memcmp(back->tie->by, NEXT, 8));
+    zb_dev_free(back);
+    cJSON_Delete(o);
+    d->silent = false;
+    ncp.off = 0;
+    sim_report(d, 0, 6, 0);
+    run(5000);
+    CHECK(!d->n_tied && !z->tie);
+    way_new();
+    run(1200000);
+    CHECK(!z_way.asked);
+
+    // Chosen and left alone: nothing is written into it, also after a start,
+    // until somebody wants that. What was made is undone when it no longer is.
+    h_lock(NULL);
+    zb_dev_way(z, BY);
+    z->way->no_reports = true;
+    h_unlock(NULL);
+    way_new();
+    run(1200000);
+    CHECK(!d->n_tied && !z->tie && !z_way.asked && !d->refuses_ties);
+    o = zb_dev_json(z, false);
+    back = zb_dev_from_json(o);
+    CHECK(back && back->way && back->way->no_reports && !back->tie);
+    zb_dev_free(back);
+    cJSON_Delete(o);
+    z->way->no_reports = false;
+    run(20000);
+    CHECK(d->n_tied == 3 && z->tie && z->tie->done);
+    z->way->no_reports = true;
+    run(20000);
+    CHECK(!d->n_tied && !z->tie && z->way);
+    h_lock(NULL);
+    zb_dev_way(z, NULL);
+    h_unlock(NULL);
+    run(5000);
+    way_new();
+
+    // Chosen again, and it doesn't answer: three times, then it is left alone
+    // for a while.
+    d->deaf = true;
+    h_lock(NULL);
+    zb_dev_way(z, BY);
+    h_unlock(NULL);
+    run(300000);
+    CHECK(z_way.asked == 3 && z->tie && !z->tie->done);
+    d->deaf = false;
+    run(600000);
+    CHECK(z->tie->done && d->n_tied == 3);
+
+    // Paired again, which takes all bindings away.
+    d->n_tied = 0;
+    CHECK(join(d) == z);
+    run(20000);
+    CHECK(z->ready && d->n_tied == 3 && z->tie->done);
+
+    // Behind the door they are made by way of the router itself.
+    close_door(d, true);
+    other.there = true;
+    z->way->lost = z->way->reached = true;
+    d->n_tied = 0;
+    h_lock(NULL);
+    tie_anew(z);
+    h_unlock(NULL);
+    way_new();
+    run(6000);
+    CHECK(d->n_tied == 3 && z->tie->done && !z_way.asked);
+    CHECK_STR(other.log, "z21:16 z21:16 z21:16 ?6:0 ?8:0 ?300:0"); // and how it is, which nobody told meanwhile
+    close_door(d, false);
+
+    // One that sleeps gets none, and refusals end it as well.
+    z->sleepy = true;
+    run(6000);
+    CHECK(!z->tie && !d->n_tied);
+    z->sleepy = false;
+    d->refuses_ties = 0x8C;
+    run(12000);
+    CHECK(z->tie && z->tie->done && z->tie->refused == 3 && !d->n_tied);
+    zb_net_stop();
+    memset(&other, 0, sizeof(other));
+}
+#undef SEND
+
+// A router with a cluster of its own says where it is on Wi-Fi.
+static void routers(void)
+{
+    static const uint16_t in[] = {0x0000, 0xFCA0};
+    begin();
+    memset(&other, 0, sizeof(other));
+    sim_t *d = add_sim(0x5005, true, "ZigRouter", "ZBBridge"), *l = a_switch(0x1A2B);
+    add_ep(d, 1, in, 2, NULL, 0);
+    zb_dev_t *z = join(d), *y = join(l);
+    CHECK(z && y && zb_net_router_is(z) && !zb_net_router_is(y));
+    if (!z) {
+        return;
+    }
+    // By itself: where to ask it isn't told to anybody else, its name is.
+    got.messages = 0;
+    say(d, 1, 0xFCA0, 0, "180B0A0800420B5A6967526F757465722D35090023070200C0");
+    run(1000);
+    CHECK(other.told == 1 && other.router.has_ip && other.router.ip == 0xC0000207 && !other.router.has_version && !other.router.has_key);
+    CHECK_STR(other.host, "ZigRouter-5");
+    CHECK(got.messages == 1);
+    CHECK(strstr(got.last, "ZigRouter-5") && !strstr(got.last, "FCA0/0009") && !strstr(got.last, "FCA0/000A"));
+    // Where it was before it said so doesn't count, told by Wi-Fi afterwards.
+    static const uint8_t WAS[] = {0x18, 0x0C, 0x0A, 0x09, 0x00, 0x23, 0x06, 0x02, 0x00, 0xC0};
+    hand(z->ieee, z->ieee, z->node, 0x0104, 0xFCA0, 1, WAS, sizeof(WAS), 5000);
+    CHECK(other.told == 1 && other.router.ip == 0xC0000207);
+    hand(z->ieee, z->ieee, z->node, 0x0104, 0xFCA0, 1, WAS, sizeof(WAS), 200);
+    CHECK(other.told == 2 && other.router.ip == 0xC0000206);
+    other.told = 1;
+    got.messages = 0;
+    // A lamp may say what it likes.
+    say(l, 1, 0xFCA0, 0, "180B0A090023070200C0");
+    run(200);
+    CHECK(other.told <= 2);
+
+    // Asked: the answer is ours alone. Old firmware doesn't know the last.
+    got.messages = 0;
+    h_lock(NULL);
+    CHECK(zb_net_router_ask(z));
+    h_unlock(NULL);
+    run(500);
+    CHECK(got.messages == 0);
+    d->zr.host = "Attic-1";
+    d->zr.ip = 0xC0000208;
+    for (int v = 0; v < 3; v++) {
+        d->zr.version = v == 2 ? 0xFF : (uint8_t)v;
+        h_lock(NULL);
+        CHECK(zb_net_router_ask(z));
+        h_unlock(NULL);
+        run(500);
+        CHECK(other.router.has_version && other.router.version == (v == 1) && other.router.old == (v == 2));
+        CHECK_STR(other.host, "Attic-1");
+        CHECK(v == 2 ? !other.router.has_ip : other.router.ip == 0xC0000208);
+    }
+    CHECK(got.messages == 0);
+    d->zr.host = NULL;
+
+    // The key: only the answer to it counts, whatever comes before.
+    static const uint8_t KEY[16] = {1, 2, 3};
+    const int told = other.told;
+    h_lock(NULL);
+    CHECK(zb_net_router_key(z, KEY));
+    h_unlock(NULL);
+    run(500);
+    CHECK(d->last_cluster == 0xFCA0 && d->last_len == 19 && d->last[2] == 0x00 && !memcmp(d->last + 3, KEY, 16));
+    char t[20];
+    snprintf(t, sizeof(t), "18%02X0B0000", (uint8_t)(d->last[1] + 1));
+    say(d, 1, 0xFCA0, 0, t);
+    run(200);
+    CHECK(other.told == told);
+    snprintf(t, sizeof(t), "18%02X0B007E", d->last[1]);
+    say(d, 1, 0xFCA0, 0, t);
+    run(200);
+    CHECK(other.told == told + 1 && other.router.has_key && other.router.key == 0x7E);
+    say(d, 1, 0xFCA0, 0, t); // and once
+    run(200);
+    CHECK(other.told == told + 1);
+    // Cut off anywhere.
+    static const char WHOLE[] = "180B0A0800420B5A6967526F757465722D35090023070200C00A002001";
+    for (size_t i = 0; i < sizeof(WHOLE) / 2; i++) {
+        char cut[sizeof(WHOLE)];
+        snprintf(cut, sizeof(cut), "%.*s", (int)(2 * i), WHOLE);
+        say(d, 1, 0xFCA0, 0, cut);
+        run(40);
+    }
+    zb_net_stop();
+}
+
 static void before_lending(void)
 {
     n_lent = zb_net_links(lent, 4);
@@ -2283,9 +3269,81 @@ static void half_told(void)
     CHECK(!zb_net_fill(&kept, &was) && !kept.frame_counter && !memcmp(kept.tc_key, NONE, ZB_KEY_LEN));
 }
 
+// What was pressed long ago is told to nobody any more. What a device says of
+// itself is, however old, and a keypad's codes never come by this way.
+static void late(void)
+{
+    sim_t *d;
+    zb_dev_t *z = lamp_beside(&d, true);
+    CHECK(z && z->way);
+    if (!z || !z->way) {
+        return;
+    }
+    static const struct {
+        uint16_t cluster;
+        uint8_t len, said[12];
+    } PRESS[] = {
+        {0x0006, 3, {0x01, 0, 0x02}},                               // toggle
+        {0x0008, 7, {0x01, 0, 0x02, 0x00, 0x20, 0x05, 0x00}},       // a step
+        {0x0005, 6, {0x01, 0, 0x05, 0x00, 0x00, 0x02}},             // a scene
+        {0x0012, 8, {0x18, 0, 0x0A, 0x55, 0x00, 0x21, 0x02, 0x00}}, // a report that is a double press,
+        {0x0012, 8, {0x18, 0, 0x0A, 0x55, 0x00, 0x21, 0x00, 0x00}}, // and one of a cube that is shaken,
+        {0x000C, 10, {0x18, 0, 0x0A, 0x55, 0x00, 0x39, 0x00, 0x00, 0x34, 0x42}}, // or turned
+    };
+    uint8_t seq = 40;
+    for (int i = 0; i < 6; i++) {
+        if (i >= 3) {
+            strcpy(z->model, i == 3 ? "lumi.remote.b1acn01" : "lumi.sensor_cube"); // whose reports are presses
+        }
+        for (int late = 0; late < 2; late++) {
+            uint8_t b[12];
+            memcpy(b, PRESS[i].said, sizeof(b));
+            b[1] = ++seq;
+            run(20000);         // nothing newer of it was heard
+            z->way->lost = z->way->reached = true;
+            way_new();
+            hand(BY, d->ieee, d->node, 0x0104, PRESS[i].cluster, 1, b, PRESS[i].len, late ? 10500 : 9000);
+            run(1000);          // a report waits a moment for more
+            CHECK(got.values == !late && got.messages == !late);
+        }
+    }
+    run(60000);
+    z->way->lost = z->way->reached = true;
+    way_new();
+    const int was = value_of(z, "Power");
+    hand(BY, d->ieee, d->node, 0x0104, 0x0006, 1, (uint8_t[]){0x18, ++seq, 0x0A, 0, 0, 0x10, was != 1}, 7, 50000);
+    run(100);
+    CHECK(got.values == 1 && value_of(z, "Power") == (was != 1));
+    way_new();
+    hand(BY, d->ieee, d->node, 0x0104, 0x0500, 1, (uint8_t[]){0x09, ++seq, 0x00, 1, 0, 0, 0, 0, 0}, 9, 50000);
+    run(100);
+    CHECK(got.values == 1);
+    way_new();
+    hand(BY, d->ieee, d->node, 0x0104, 0x0501, 1, (uint8_t[]){0x01, ++seq, 0x02}, 3, 0);
+    hand(BY, d->ieee, d->node, 0x0104, 0x0101, 1, (uint8_t[]){0x09, ++seq, 0x20, 0, 0, 1, 1}, 7, 0);
+    run(100);
+    CHECK(!got.values && !got.messages);
+    zb_net_stop();
+}
+
+static void ways(void)
+{
+    late();
+    another_way();
+    side_by_side();
+    behind_a_question();
+    any_way();
+    said_twice();
+    ties();
+}
+
 int main(int argc, char **argv)
 {
     ncp_verbose = argc > 1 && !strcmp(argv[1], "-v");
+    if (argc > 1 && !strcmp(argv[1], "ways")) { // these alone, while working on them
+        ways();
+        return report("test_zb_net");
+    }
     joining();
     opening();
     lending();
@@ -2304,6 +3362,8 @@ int main(int argc, char **argv)
     crowd();
     all_asked();
     sliding();
+    ways();
+    routers();
     settings();
     kinds();
     data_points();

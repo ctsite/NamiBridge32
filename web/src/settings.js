@@ -177,7 +177,7 @@ V.info = function () {
 // it is.
 var HOMELY = /^(rx|ssid|bssid|mac|hostname|client_id|(wifi_)?ip|netmask|gateway|dns)$/;
 A.copyInfo = function () {
-  copyText(JSON.stringify(S.bi, function (k, v) { return HOMELY.test(k) ? undefined : v; }, 2), 'info');
+  copyText(JSON.stringify(rpMode() ? Object.assign({repeater: rpFacts()}, S.bi) : S.bi, function (k, v) { return HOMELY.test(k) ? undefined : v; }, 2), 'info');
 };
 A.restartAsk = function () { ask(t('restartTitle'), t('restartLead'), t('restart'), 'restartGo'); };
 A.restartGo = function () {

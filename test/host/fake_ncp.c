@@ -9,6 +9,7 @@
 
 fake_ncp_t ncp;
 bool ncp_verbose;
+const uint8_t ncp_eui[8] = {0xEF, 0xBE, 0xAD, 0xDE, 0x00, 0x4B, 0x12, 0x00};
 
 #define FRAMES 256
 
@@ -200,7 +201,7 @@ static void sent_event(const zb_aps_out_t *o, uint8_t type, bool lost)
     zb_wfill(&w, 0, 11);
     zb_w16(&w, o->tag);
     zb_w8(&w, 0);
-    callback(lost ? 3000 : ok ? 30 + (o->to == ZB_TO_NODE ? ncp.air_ms : 0) : away && o->dst != ncp.off ? 5000 : 1500, 0x003F, b, w.len);
+    callback(lost ? 3000 : ok ? 30 + (o->to == ZB_TO_NODE ? ncp.air_ms : 0) : away && o->dst != ncp.off ? (ncp.away_ms ? ncp.away_ms : 5000) : 1500, 0x003F, b, w.len);
 }
 
 static void get_aps(zb_rd_t *r, zb_aps_out_t *o)
@@ -209,7 +210,7 @@ static void get_aps(zb_rd_t *r, zb_aps_out_t *o)
     o->cluster = zb_u16(r);
     o->src_ep = zb_u8(r);
     o->dst_ep = zb_u8(r);
-    zb_u16(r); // options
+    ncp.options = zb_u16(r);
     uint16_t group = zb_u16(r);
     zb_u8(r);
     if (o->to == ZB_TO_GROUP) {
@@ -429,14 +430,17 @@ static void command(const uint8_t *p, size_t n)
         zb_w32(&w, 0);
         break;
     case 0x0026: {
-        static const uint8_t eui[8] = {0xEF, 0xBE, 0xAD, 0xDE, 0x00, 0x4B, 0x12, 0x00};
         want = 0;
-        zb_wn(&w, eui, 8);
+        zb_wn(&w, ncp_eui, 8);
         break;
     }
+    case 0x0027:
+        want = 0;
+        zb_w16(&w, ncp.node_type == 1 ? 0x0000 : ncp.node);
+        break;
     case 0x0028:
         want = 0;
-        zb_w32(&w, ncp.joined ? 0 : 0x17);
+        zb_w32(&w, ncp.joined && !ncp.no_word ? 0 : 0x17);
         zb_w8(&w, ncp.node_type);
         zb_wn(&w, ncp.net.ext_pan, 8);
         zb_w16(&w, ncp.net.pan);
@@ -511,7 +515,8 @@ static void command(const uint8_t *p, size_t n)
         zb_w8(&w, 1);
         zb_w8(&w, 1);
         zb_w8(&w, 3);
-        zb_wfill(&w, 0xB2, 8);
+        zb_w16(&w, ncp.neighbors[i % 8]); // each has an address of its own
+        zb_wfill(&w, 0xB2, 6);
         break;
     }
     case 0x007A:
@@ -725,6 +730,7 @@ void ncp_new(void)
     memset(&m, 0, sizeof(m));
     ncp.version = 19;
     ncp.deliver = 1;
+    ncp.node = 0x3A7C;
     ncp.neighbors[0] = 0xB222;
     ncp.neighbor_lqi[0] = 200;
     ncp.child = 0xC111;

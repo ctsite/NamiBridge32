@@ -28,6 +28,7 @@ enum {
     ZT_U8 = 0x20,
     ZT_U16 = 0x21,
     ZT_U32 = 0x23,
+    ZT_S8 = 0x28,
     ZT_S16 = 0x29,
     ZT_S32 = 0x2B,
     ZT_ENUM8 = 0x30,
