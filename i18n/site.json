@@ -48,7 +48,7 @@
     "brands": [
       ["Zigbee, standard or not", "Devices that keep to the standard need nothing extra. The bridge also understands much of what devices of Tuya, Aqara, Xiaomi and Sonoff say in a way of their own."],
       ["Tuya’s TS0601 family", "These devices say everything in numbered data points, and what a number means depends on the maker. The bridge knows them for some 1,400 makers’ codes, by the definitions of zigbee-herdsman-converters. For a device that is missing, upload a driver file."],
-      ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. Sensors that need a key from a Xiaomi account aren’t read. On the Bridge Pro and the SLZB-MR5U; the ZB-GW03 has no Bluetooth."],
+      ["Bluetooth sensors", "Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On the Bridge Pro and the SLZB-MR5U; the ZB-GW03 has no Bluetooth. Sensors that need a key from a Xiaomi account are read by the SLZB-MR5U only."],
       ["Lamps without Zigbee", "Yeelight lamps on Wi-Fi and LampSmart Pro lamps on Bluetooth, in the same list. The ZB-GW03 has no Bluetooth, so it runs the Yeelight ones."]
     ],
 
@@ -93,7 +93,7 @@
     "boards": [
       ["Sonoff Zigbee Bridge Pro", "ZBBridge-P", "Zigbee, Bluetooth, Wi-Fi", "Running Tasmota: over the network. Otherwise: flashed from the browser."],
       ["ZB-GW03 V1.2", "eWeLink Zigbee gateway", "Zigbee, Ethernet, Wi-Fi", "Running Tasmota: over the network. Otherwise: flashed from the browser."],
-      ["SMLIGHT SLZB-MR5U", "", "Zigbee, Bluetooth, Ethernet, Wi-Fi", "Flashed from the browser, by USB-C."]
+      ["SMLIGHT SLZB-MR5U", "", "Zigbee, Thread, Bluetooth, Ethernet, Wi-Fi", "Flashed from the browser, by USB-C."]
     ],
     "boards_note": "To flash a Sonoff or a ZB-GW03 from the browser, its case has to be opened once, to connect a USB serial adapter.",
 
@@ -199,6 +199,7 @@
       "**What stays on it.** Your Wi-Fi password, the sign-in for your MQTT server, the admin password, the keys of your Zigbee network and the names you gave are stored on the bridge. It talks to your MQTT server, and to addresses you entered in a trigger, because you told it to. A backup of the Zigbee network has its keys in it, so keep that file somewhere safe.",
       "**Updates.** The bridge looks on namibridge32.ctsite.cc for a new version: shortly after each start, then once a day, and when you check or install one yourself. The request says nothing about you or your devices. Cloudflare delivers this site and sees the IP address of every request, as with any website. If you entered another update source, the bridge asks that one instead.",
       "**Firmware for your Zigbee devices.** When you tap *{ui:dvAsk}* on a device’s page or check there for an update, your browser reads Zigbee2MQTT’s public list from GitHub, and the file as well if you choose to install it. Nothing about your devices is sent, but GitHub sees your IP address and which file was fetched. Without that tap nothing is asked.",
+      "**Keys from a Xiaomi account, on the SLZB-MR5U.** Only when you start *{ui:ky.row}* or tap *{ui:ky.get}* does the bridge contact Xiaomi’s servers. You sign in on Xiaomi’s own page, so the bridge never sees your password. It reads the devices of that account with their keys, forgets the sign-in when it is done, and keeps only the keys of sensors you add; the others are gone after an hour. Xiaomi sees your IP address and that somebody signed in.",
       "**Time.** It sets its clock from public time servers, pool.ntp.org and time.google.com."
     ],
     "pv_stats_h": "Usage statistics, only if you agree",
@@ -312,7 +313,7 @@
     "brands": [
       ["Zigbee，不管照不照標準", "照標準做的裝置不需要另外設定。塗鴉、Aqara、小米和 Sonoff 的裝置有些訊息用的是自家的格式，橋接器大多看得懂。"],
       ["塗鴉的 TS0601 系列", "這個系列的訊息全是編了號的資料點，同一個編號在不同廠商代表不同的意思。橋接器依照 zigbee-herdsman-converters 的定義，認得大約 1,400 個廠商代碼。還不認得的裝置，可以自己上傳驅動檔。"],
-      ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。要向小米帳號取得金鑰才能讀的感應器不支援。Bridge Pro 和 SLZB-MR5U 有藍牙，ZB-GW03 沒有。"],
+      ["藍牙感應器", "小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。Bridge Pro 和 SLZB-MR5U 有藍牙，ZB-GW03 沒有。要向小米帳號取得金鑰才能讀的感應器，只有 SLZB-MR5U 支援。"],
       ["不是 Zigbee 的燈", "Wi-Fi 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一張清單裡。ZB-GW03 沒有藍牙，只能接 Yeelight。"]
     ],
 
@@ -357,7 +358,7 @@
     "boards": [
       ["Sonoff Zigbee Bridge Pro", "ZBBridge-P", "Zigbee、藍牙、Wi-Fi", "跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。"],
       ["ZB-GW03 V1.2", "eWeLink Zigbee 閘道器", "Zigbee、有線網路、Wi-Fi", "跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。"],
-      ["SMLIGHT SLZB-MR5U", "", "Zigbee、藍牙、有線網路、Wi-Fi", "接上 USB-C，用網頁燒錄。"]
+      ["SMLIGHT SLZB-MR5U", "", "Zigbee、Thread、藍牙、有線網路、Wi-Fi", "接上 USB-C，用網頁燒錄。"]
     ],
     "boards_note": "用網頁燒錄 Sonoff 或 ZB-GW03 時，要拆開外殼一次，接 USB 轉序列埠的線。",
 
@@ -463,6 +464,7 @@
       "**留在橋接器上的資料。**Wi-Fi 密碼、MQTT 伺服器的登入資料、管理密碼、Zigbee 網路的金鑰，以及你取的名稱，都存在橋接器上。橋接器會連到你的 MQTT 伺服器，以及你在觸發裡填的網址，因為那是你設定的。Zigbee 網路的備份檔裡有金鑰，請妥善保管。",
       "**更新。**橋接器會到 namibridge32.ctsite.cc 查有沒有新版：每次啟動後不久一次，之後每天一次，你自己檢查或安裝更新時也會。這個請求不含你或裝置的任何資訊。網站由 Cloudflare 傳送，它會看到每個請求的 IP 位址，和任何網站一樣。如果你填了別的更新來源，橋接器只會問那裡。",
       "**Zigbee 裝置的韌體。**在裝置頁點「{ui:dvAsk}」或檢查更新時，你的瀏覽器會到 GitHub 讀取 Zigbee2MQTT 的公開韌體清單；你決定更新時，也從那裡下載檔案。不會送出裝置的資料，但 GitHub 會看到你的 IP 位址，以及下載了哪個檔案。沒有點就不會連過去。",
+      "**小米帳號裡的金鑰（SLZB-MR5U）。**只有你開啟「{ui:ky.row}」或點「{ui:ky.get}」時，橋接器才會連到小米的伺服器。登入是在小米自己的網頁上，橋接器看不到你的密碼。它會讀取帳號裡的裝置和金鑰，讀完就忘掉這次登入，只留下你加入的感應器的金鑰，其他的一小時後就清除。小米會看到你的 IP 位址，以及有人登入。",
       "**時間。**橋接器向公開的時間伺服器 pool.ntp.org 和 time.google.com 對時。"
     ],
     "pv_stats_h": "使用統計：你同意才送",

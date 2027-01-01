@@ -98,7 +98,7 @@
   <div class="grid">
   <div><h3>Zigbee, standard or not</h3><p>Devices that keep to the standard need nothing extra. The bridge also understands much of what devices of Tuya, Aqara, Xiaomi and Sonoff say in a way of their own.</p></div>
 <div><h3>Tuya’s TS0601 family</h3><p>These devices say everything in numbered data points, and what a number means depends on the maker. The bridge knows them for some 1,400 makers’ codes, by the definitions of <span class="nb">zigbee-herdsman-converters</span>. For a device that is missing, upload a driver file.</p></div>
-<div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. Sensors that need a key from a Xiaomi account aren’t read. On the Bridge Pro and the <span class="nb">SLZB-MR5U</span>; the <span class="nb">ZB-GW03</span> has no Bluetooth.</p></div>
+<div><h3>Bluetooth sensors</h3><p>Thermometers and other sensors from Xiaomi and Qingping, and those that send BTHome, ATC or pvvx. On the Bridge Pro and the <span class="nb">SLZB-MR5U</span>; the <span class="nb">ZB-GW03</span> has no Bluetooth. Sensors that need a key from a Xiaomi account are read by the <span class="nb">SLZB-MR5U</span> only.</p></div>
 <div><h3>Lamps without Zigbee</h3><p>Yeelight lamps on <span class="nb">Wi-Fi</span> and LampSmart Pro lamps on Bluetooth, in the same list. The <span class="nb">ZB-GW03</span> has no Bluetooth, so it runs the Yeelight ones.</p></div>
   </div>
 </section>
@@ -219,7 +219,7 @@
     <tbody>
 <tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="Speaks">Zigbee, Bluetooth, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
 <tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee gateway</span></th><td data-h="Speaks">Zigbee, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Running Tasmota: over the network. Otherwise: flashed from the browser.</td></tr>
-<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="Speaks">Zigbee, Bluetooth, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Flashed from the browser, by <span class="nb">USB-C</span>.</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="Speaks">Zigbee, Thread, Bluetooth, Ethernet, <span class="nb">Wi-Fi</span></td><td data-h="How it gets on">Flashed from the browser, by <span class="nb">USB-C</span>.</td></tr>
     </tbody>
   </table>
   <p class="note">To flash a Sonoff or a <span class="nb">ZB-GW03</span> from the browser, its case has to be opened once, to connect a USB serial adapter.</p>

@@ -98,7 +98,7 @@
   <div class="grid">
   <div><h3>Zigbee，不管照不照標準</h3><p>照標準做的裝置不需要另外設定。塗鴉、Aqara、小米和 Sonoff 的裝置有些訊息用的是自家的格式，橋接器大多看得懂。</p></div>
 <div><h3>塗鴉的 TS0601 系列</h3><p>這個系列的訊息全是編了號的資料點，同一個編號在不同廠商代表不同的意思。橋接器依照 <span class="nb">zigbee-herdsman-converters</span> 的定義，認得大約 1,400 個廠商代碼。還不認得的裝置，可以自己上傳驅動檔。</p></div>
-<div><h3>藍牙感應器</h3><p>小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。要向小米帳號取得金鑰才能讀的感應器不支援。Bridge Pro 和 <span class="nb">SLZB-MR5U</span> 有藍牙，<span class="nb">ZB-GW03</span> 沒有。</p></div>
+<div><h3>藍牙感應器</h3><p>小米和青萍的溫濕度計等感應器，以及使用 BTHome、ATC 或 pvvx 格式的裝置。Bridge Pro 和 <span class="nb">SLZB-MR5U</span> 有藍牙，<span class="nb">ZB-GW03</span> 沒有。要向小米帳號取得金鑰才能讀的感應器，只有 <span class="nb">SLZB-MR5U</span> 支援。</p></div>
 <div><h3>不是 Zigbee 的燈</h3><p><span class="nb">Wi-Fi</span> 的 Yeelight 燈和藍牙的智光 PRO（LampSmart Pro）燈，都在同一張清單裡。<span class="nb">ZB-GW03</span> 沒有藍牙，只能接 Yeelight。</p></div>
   </div>
 </section>
@@ -219,7 +219,7 @@
     <tbody>
 <tr><th scope="row"><b>Sonoff Zigbee Bridge Pro</b><span><span class="nb">ZBBridge-P</span></span></th><td data-h="連線方式">Zigbee、藍牙、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
 <tr><th scope="row"><b><span class="nb">ZB-GW03</span> V1.2</b><span>eWeLink Zigbee 閘道器</span></th><td data-h="連線方式">Zigbee、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">跑 Tasmota 韌體的可以線上更新，其他的用網頁燒錄。</td></tr>
-<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="連線方式">Zigbee、藍牙、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">接上 <span class="nb">USB-C</span>，用網頁燒錄。</td></tr>
+<tr><th scope="row"><b>SMLIGHT <span class="nb">SLZB-MR5U</span></b></th><td data-h="連線方式">Zigbee、Thread、藍牙、有線網路、<span class="nb">Wi-Fi</span></td><td data-h="怎麼裝">接上 <span class="nb">USB-C</span>，用網頁燒錄。</td></tr>
     </tbody>
   </table>
   <p class="note">用網頁燒錄 Sonoff 或 <span class="nb">ZB-GW03</span> 時，要拆開外殼一次，接 USB 轉序列埠的線。</p>
