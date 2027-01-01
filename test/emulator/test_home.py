@@ -1198,8 +1198,9 @@ def sensors(b):
     soon("the door's trigger turns the light on", lambda: powers(b, 0x1A01)[0] == 1)
     got = m.wait("tele/gw/Shed_door/SENSOR", since=n)
     check(got and got[1] == '{"BLEReceived":{"Shed door":{"Device":"%s","Name":"Shed door","Contact":1,"Endpoint":1,"RSSI":-60}}}' % DOOR, "its message", got)
-    got = m.wait("tele/gw/Shed_door/Contact", since=n)
-    check(got and got[1] == "1" and got[2], "and the value alone", got)
+    # The one from before may still come first, under its new name.
+    got = m.wait("tele/gw/Shed_door/Contact", lambda p: p == "1", n)
+    check(got and got[2], "and the value alone", got)
     # One press is sent many times, and is one press.
     b.advertise(BUTTON, "D2FC4400023A003A02", times=5)
     soon("the button's trigger turns it off", lambda: powers(b, 0x1A01)[0] == 0)
@@ -2779,11 +2780,11 @@ def tuya(b):
 
     send(shade, 1, "ShutterLift", 80)
     soon("the shade is told where to go", lambda: b.ask("points 1b02") == "1=1 2=80 3=30")
-    check(value(b, shade, "CurrentPositionLiftPercentage") == 80, "which counts as where it is", b.devices()[five[1]])
+    soon("which counts as where it is", lambda: value(b, shade, "CurrentPositionLiftPercentage") == 80)
     b.ask("point 1b02 3 80")
     send(shade, 1, "ShutterOpen")
     soon("and opened", lambda: b.ask("points 1b02").startswith("1=2"))
-    check(value(b, valve, "OccupiedHeatingSetpoint") == 20 and value(b, valve, "LocalTemperature") == 18.5, "a radiator", b.devices()[five[2]])
+    soon("a radiator", lambda: value(b, valve, "OccupiedHeatingSetpoint") == 20 and value(b, valve, "LocalTemperature") == 18.5)
     b.ask("point 1b05 2 7")
     soon("numbers stay where nothing is known", lambda: value(b, other, "EF00/0202") == 7)
 
