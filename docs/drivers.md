@@ -68,11 +68,11 @@ Some of Tuya's scene remotes, model `TS1002`, have one endpoint for all their ke
 
 | Maker | Keys | |
 |---|---|---|
-| `_TZ3000_jhqcsfp3` | 8 | a press only: it tells of no double press and of no key that is held. Keys 1 to 7 were seen from a real one |
+| `_TZ3000_jhqcsfp3` | 8 | a press only: it tells of no double press and of no key that is held. All eight were seen from a real one |
 
 - **Only makers in that list**, `zb_attr_keys()` in `zb_attr.c`. Others with this model have keys for on, off and dimming as well, which speak from that same endpoint, or another number of scenes; of those the message keeps saying which one it was, as before.
 - **One that was paired before the bridge knew it** has its keys after the update. It needn't be paired again.
-- **A press that comes twice is told once.** When nobody confirmed it the remote sends it again with the same number, 1.4 seconds later with a real one, and maybe after the next press. The bridge remembers the last eight of these presses for ten seconds, from every remote of Tuya's that tells them with `0006!FD`.
+- **A press that comes twice is told once.** When nobody confirmed it the remote sends it again with the same number, 0.7 and 1.4 seconds later with a real one, and maybe after the next press. The bridge remembers the last eight of these presses for ten seconds, from every remote of Tuya's that tells them with `0006!FD`.
 - A number that none of its keys has is told as it came, `"0006!FD":"000009"`, and is no press.
 
 ## Refused files
