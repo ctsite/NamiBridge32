@@ -28,3 +28,5 @@ project(namibridge32)
 # How long esp-mqtt waits for the broker; the header says why.
 idf_component_get_property(mqtt_lib espressif__mqtt COMPONENT_LIB)
 target_compile_options(${mqtt_lib} PRIVATE -include ${CMAKE_SOURCE_DIR}/components/nb_mqtt/esp_mqtt_wait.h)
+idf_component_get_property(httpd_lib esp_http_server COMPONENT_LIB)
+target_compile_options(${httpd_lib} PRIVATE -include ${CMAKE_SOURCE_DIR}/components/nb_web/httpd_ipv4.h)

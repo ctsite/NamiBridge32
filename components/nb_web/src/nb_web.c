@@ -205,15 +205,7 @@ uint32_t web_client_ip(httpd_req_t *req)
     if (ss.ss_family == AF_INET) {
         return ((struct sockaddr_in *)&ss)->sin_addr.s_addr;
     }
-#if CONFIG_LWIP_IPV6
-    if (ss.ss_family == AF_INET6) {
-        // An IPv4 client on the dual-stack socket: ::ffff:a.b.c.d
-        uint32_t v4;
-        memcpy(&v4, &((struct sockaddr_in6 *)&ss)->sin6_addr.s6_addr[12], 4);
-        return v4;
-    }
-#endif
-    return 0;
+    return 0; // never: the server has no other clients (httpd_ipv4.h)
 }
 
 // ---- The page and captive redirects ---------------------------------------------
