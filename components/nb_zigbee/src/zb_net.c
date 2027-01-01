@@ -43,6 +43,8 @@
 #define GONE_MS 10000           // a removed device is told to leave no more often
 
 #define DEBOUNCE_MS 200
+#define PRESSES 8               // of Tuya's remotes, the last ones
+#define PRESS_AGAIN_MS 10000    // one that wasn't confirmed came again after 1.4 s, and the next may be between
 #define OCCUPANCY_MS 90000
 #define JUST_HEARD_MS 30000     // whoever spoke within that is there, whatever it missed
 #define CHECKS Q_MAX
@@ -124,6 +126,13 @@ static struct {
     uint8_t eased_at;
 
     check_t check[CHECKS];
+    struct {
+        uint16_t node;
+        uint8_t ep, seq, key;
+        bool used;
+        uint32_t ms;
+    } press[PRESSES];
+    uint8_t press_at;
     struct {
         uint16_t node;
         uint32_t ms;
@@ -2067,6 +2076,31 @@ static bool is_press(const cJSON *values, const zb_learned_t *l)
            cJSON_HasObjectItem(values, "AqaraRotate");
 }
 
+// Tuya's remotes give each press a number, and send it once more with the same
+// one when nobody confirmed it, which is a second or two later. Told twice it
+// would switch a lamp on and off again.
+static bool pressed_already(const zb_dev_t *d, const zb_aps_in_t *in, const zcl_hdr_t *h)
+{
+    if (in->cluster != 0x0006 || !h->cluster_specific || h->cmd != 0xFD) {
+        return false;
+    }
+    const uint8_t key = in->data[in->len - 1];
+    for (int i = 0; i < PRESSES; i++) {
+        if (s.press[i].used && s.press[i].node == d->node && s.press[i].ep == in->src_ep && s.press[i].seq == h->seq && s.press[i].key == key &&
+            zn_since(s.press[i].ms) < PRESS_AGAIN_MS) {
+            return true;
+        }
+    }
+    s.press[s.press_at].node = d->node;
+    s.press[s.press_at].ep = in->src_ep;
+    s.press[s.press_at].seq = h->seq;
+    s.press[s.press_at].key = key;
+    s.press[s.press_at].used = true;
+    s.press[s.press_at].ms = zn_now();
+    s.press_at = (uint8_t)((s.press_at + 1) % PRESSES);
+    return false;
+}
+
 // relayed: another router got it, ago_ms ago, and hands it over. It has answered, too.
 static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in, bool relayed, uint32_t ago_ms)
 {
@@ -2092,6 +2126,7 @@ static void on_zcl(zb_dev_t *d, const zb_aps_in_t *in, bool relayed, uint32_t ag
         return;
     }
     repeat |= !relayed && way_said(d, in);
+    repeat |= !relayed && pressed_already(d, in, &h);
     if (!repeat && !cast) {
         rd_zcl(d, in->src_ep, in->cluster, &h, r);
     }

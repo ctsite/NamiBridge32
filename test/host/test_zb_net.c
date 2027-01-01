@@ -485,10 +485,14 @@ static void pressing(void)
     CHECK(got.messages == 1 && got.commands == 1 && d->defaults == 2);
     CHECK(strstr(got.last, "\"0006!FD\":\"01\"") && strstr(got.last, "\"Endpoint\":2"));
     CHECK_STR(got.topic, "Remote/2");
-    run(300);
-    say(d, 2, 0x0006, 0, "0121FD01"); // the same number later is another press
+    run(1400);
+    say(d, 2, 0x0006, 0, "0121FD01");
     run(60);
-    CHECK(got.messages == 2);
+    CHECK(got.messages == 1 && got.commands == 1);
+    run(10000);
+    say(d, 2, 0x0006, 0, "0121FD01"); // the same number much later is another press
+    run(60);
+    CHECK(got.messages == 2 && got.commands == 2);
     CHECK(!zb_dev_value(z, 2, "Power"));
 
     // A press for a group: we ask its members how they are.
@@ -2819,6 +2823,23 @@ static void one_endpoint(void)
     say(d, 1, 0x0006, 0, "0160FD000003");
     say(d, 1, 0x0006, 0, "0161FD000003");
     say(d, 1, 0x0006, 0, "0162FD000005");
+    run(400);
+    CHECK(got.commands == 3);
+    // One that wasn't confirmed comes again, after the next one as well.
+    got.commands = 0;
+    say(d, 1, 0x0006, 0, "0164FD000002");
+    run(930);
+    say(d, 1, 0x0006, 0, "0165FD000002");
+    run(1426);
+    say(d, 1, 0x0006, 0, "0165FD000002");
+    say(d, 1, 0x0006, 0, "0164FD000002");
+    run(5000);
+    say(d, 1, 0x0006, 0, "0165FD000002");
+    run(400);
+    CHECK(got.commands == 2);
+    // Its numbers begin anew some time, and with a new battery.
+    run(5000);
+    say(d, 1, 0x0006, 0, "0165FD000002");
     run(400);
     CHECK(got.commands == 3);
     // What no key of it stands for.
