@@ -15,7 +15,9 @@ static const char *TAG = "thread";
 #define HEADER   0x80
 #define CMD_GET  2
 #define CMD_IS   6
-enum { LAST_STATUS = 0, PROTOCOL = 1, VERSION = 2, API_VERSION = 0xB0, MIN_HOST_API_VERSION };
+enum { LAST_STATUS = 0, PROTOCOL = 1, VERSION = 2, CAPS = 5, API_VERSION = 0xB0, MIN_HOST_API_VERSION };
+
+enum { CAP_RADIO = 34, CAP_RAW = 513 };
 
 // What ESP-IDF 6.1.1's OpenThread asks of its radio, and is itself (its
 // lib/spinel/spinel.h; RadioSpinel::CheckRcpApiVersion(),
@@ -160,7 +162,7 @@ static size_t ask(const zb_port_t *p, uint32_t prop, uint8_t tid, uint8_t *value
 bool rcp_ask(const zb_port_t *p, rcp_info_t *out)
 {
     memset(out, 0, sizeof(*out));
-    uint8_t v[sizeof(out->version)];
+    uint8_t v[160];
     for (int speed = 0; speed < (p->next_line ? 2 : 1); speed++) {
         if (speed) {
             p->next_line(p->ctx);
@@ -172,7 +174,7 @@ bool rcp_ask(const zb_port_t *p, rcp_info_t *out)
             }
             out->major = v[0];
             out->minor = v[1];
-            size_t n = ask(p, VERSION, 2, v, sizeof(v) - 1);
+            size_t n = ask(p, VERSION, 2, v, sizeof(out->version) - 1);
             for (size_t k = 0; k < n && v[k]; k++) {
                 out->version[k] = v[k] >= ' ' && v[k] < 0x7F ? (char)v[k] : '?';
             }
@@ -183,6 +185,14 @@ bool rcp_ask(const zb_port_t *p, rcp_info_t *out)
             uint32_t needs = 0;
             n = ask(p, MIN_HOST_API_VERSION, 4, v, sizeof(v));
             out->needs = !n || !packed(v, n, &needs) ? 0 : needs < 256 ? (uint8_t)needs : 255;
+            n = ask(p, CAPS, 5, v, sizeof(v));
+            bool radio = false, raw = false;
+            uint32_t cap;
+            for (size_t k = 0, more; k < n && (more = packed(v + k, n - k, &cap)); k += more) {
+                radio |= cap == CAP_RADIO;
+                raw |= cap == CAP_RAW;
+            }
+            out->other = n && !(radio && raw);
             zb_logf(p, 'I', TAG, "The second radio has %s (Spinel %u.%u, API %u)", out->version, out->major, out->minor, out->api);
             return true;
         }
@@ -193,5 +203,5 @@ bool rcp_ask(const zb_port_t *p, rcp_info_t *out)
 rcp_fit_t rcp_fit(const rcp_info_t *r)
 {
     const int spinel = (r->major << 8 | r->minor) - (HOST_MAJOR << 8 | HOST_MINOR);
-    return spinel > 0 || r->needs > HOST_API ? RCP_TOO_NEW : spinel < 0 || r->api < HOST_API_MIN ? RCP_TOO_OLD : RCP_FITS;
+    return r->other ? RCP_OTHER : spinel > 0 || r->needs > HOST_API ? RCP_TOO_NEW : spinel < 0 || r->api < HOST_API_MIN ? RCP_TOO_OLD : RCP_FITS;
 }

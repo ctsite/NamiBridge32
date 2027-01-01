@@ -191,7 +191,7 @@ static bool look(void)
     const bool there = rcp_ask(p, &r);
     s.rcp = r;
     const rcp_fit_t fit = rcp_fit(&r);
-    s.state = !there ? T_NO_FIRMWARE : fit == RCP_TOO_OLD ? T_OLD_FIRMWARE : fit == RCP_TOO_NEW ? T_NEW_FIRMWARE : T_STARTING;
+    s.state = !there || fit == RCP_OTHER ? T_NO_FIRMWARE : fit == RCP_TOO_OLD ? T_OLD_FIRMWARE : fit == RCP_TOO_NEW ? T_NEW_FIRMWARE : T_STARTING;
     return s.state == T_STARTING;
 }
 

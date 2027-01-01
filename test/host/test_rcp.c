@@ -19,6 +19,7 @@ static struct {
     int flip;               // one byte of every so many answers is wrong
     bool noise, chatty, no_api;
     uint8_t major, minor, api, needs; // needs 0: it doesn't know that question
+    const char *caps;
     const char *version;
 } r;
 
@@ -75,6 +76,8 @@ static void w(void *ctx, const uint8_t *p, size_t n)
         is(tid, 1, (const uint8_t[]){r.major, r.minor}, 2);
     } else if (p[3] == 2) {
         is(tid, 2, r.version, strlen(r.version) + 1);
+    } else if (p[3] == 5) {
+        is(tid, 5, r.caps, strlen(r.caps));
     } else {
         CHECK((p[3] == 0xB0 || p[3] == 0xB1) && p[4] == 0x01);
         const uint8_t v = p[3] == 0xB0 ? r.api : r.needs;
@@ -127,12 +130,18 @@ static void quiet(void *ctx, char level, const char *tag, const char *msg)
 
 static zb_port_t port = {.write = w, .read = rd, .reset = reset, .next_line = next, .now_ms = now, .log = quiet};
 
+// Numbers of seven bits at a time: 34 is a radio, 513 that it hands over what it
+// hears as it is, 33 a whole device.
+#define RADIO "\x05\x22\x40\x41\x80\x04\x81\x04"
+#define DEVICE "\x05\x21\x80\x04\x81\x04"
+
 static void fresh(void)
 {
     memset(&r, 0, sizeof(r));
     r.now = 0xFFFFFF00u; // the clock goes round meanwhile
     r.version = "SL-OPENTHREAD/3.1.2.0; EFR32";
     r.major = 4, r.minor = 3, r.api = 11, r.needs = 4;
+    r.caps = RADIO;
 }
 
 static void sums(void)
@@ -155,7 +164,7 @@ static void answers(void)
     rcp_info_t i;
     fresh();
     CHECK(rcp_ask(&port, &i) && i.major == 4 && i.minor == 3 && i.api == 11 && !strcmp(i.version, r.version));
-    CHECK(r.resets == 1 && r.asked == 4 && i.needs == 4 && rcp_fit(&i) == RCP_FITS);
+    CHECK(r.resets == 1 && r.asked == 5 && i.needs == 4 && rcp_fit(&i) == RCP_FITS);
 
     fresh();
     r.speaks_at = 1;
@@ -200,6 +209,15 @@ static void fits(void)
         CHECK(rcp_fit(&i) == T[k].want);
     }
     rcp_info_t i;
+    static const struct { const char *caps; rcp_fit_t want; } C[] = {
+        {RADIO, RCP_FITS}, {DEVICE, RCP_OTHER}, {"\x22", RCP_OTHER}, {"\x81\x04", RCP_OTHER}, {"\x22\x81\x04\x81", RCP_FITS},
+        {"", RCP_FITS}, // not told: OpenThread will ask
+    };
+    for (size_t k = 0; k < sizeof(C) / sizeof(C[0]); k++) {
+        fresh();
+        r.caps = C[k].caps;
+        CHECK(rcp_ask(&port, &i) && rcp_fit(&i) == C[k].want);
+    }
     fresh();
     r.no_api = true; // one from before there was such a number
     CHECK(rcp_ask(&port, &i) && rcp_fit(&i) == RCP_TOO_OLD);
