@@ -38,6 +38,8 @@ Measured on one board with Wi-Fi, Zigbee, Bluetooth and MQTT running: 104 KB of 
 
 ## What was tried
 
-On one SLZB-MR5U, over Wi-Fi: starting and stopping, a network of its own, credentials out and in again, made-up ones refused, an update that broke off and the one after it, a radio held in reset until Thread gave up, with Zigbee online throughout; and a computer in the home's network that reached the border router's address in the Thread network.
+On one SLZB-MR5U, over Wi-Fi: starting and stopping, a network of its own, credentials out and in again, made-up ones refused, an update that broke off and the one after it, a radio held in reset until Thread gave up, with Zigbee online throughout; and a computer in the home's network that reached the bridge's own address in the Thread network (`address` in `GET thread`), by the route the border router announces.
 
-**Not tried:** a Thread device, Home Assistant, another network's credentials, a second border router in the same network, and the cable.
+Each time Thread goes off and on some 70 bytes of internal memory are gone; why isn't known.
+
+**Not tried:** that a factory reset takes the network away, a Thread device, Home Assistant, another network's credentials, a second border router in the same network, and the cable.
