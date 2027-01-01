@@ -15,7 +15,15 @@ static const char *TAG = "thread";
 #define HEADER   0x80
 #define CMD_GET  2
 #define CMD_IS   6
-enum { LAST_STATUS = 0, PROTOCOL = 1, VERSION = 2, API_VERSION = 0xB0 };
+enum { LAST_STATUS = 0, PROTOCOL = 1, VERSION = 2, API_VERSION = 0xB0, MIN_HOST_API_VERSION };
+
+// What ESP-IDF 6.1.1's OpenThread asks of its radio, and is itself (its
+// lib/spinel/spinel.h; RadioSpinel::CheckRcpApiVersion(),
+// SpinelDriver::CheckSpinelVersion()). To look at again with another ESP-IDF.
+#define HOST_MAJOR   4
+#define HOST_MINOR   3
+#define HOST_API     11
+#define HOST_API_MIN 4
 
 #define TRIES   4
 #define WAIT_MS 300
@@ -171,9 +179,19 @@ bool rcp_ask(const zb_port_t *p, rcp_info_t *out)
             uint32_t api = 0;
             n = ask(p, API_VERSION, 3, v, sizeof(v));
             out->api = n && packed(v, n, &api) && api < 256 ? (uint8_t)api : 0;
+            // Only newer ones know this one.
+            uint32_t needs = 0;
+            n = ask(p, MIN_HOST_API_VERSION, 4, v, sizeof(v));
+            out->needs = !n || !packed(v, n, &needs) ? 0 : needs < 256 ? (uint8_t)needs : 255;
             zb_logf(p, 'I', TAG, "The second radio has %s (Spinel %u.%u, API %u)", out->version, out->major, out->minor, out->api);
             return true;
         }
     }
     return false;
+}
+
+rcp_fit_t rcp_fit(const rcp_info_t *r)
+{
+    const int spinel = (r->major << 8 | r->minor) - (HOST_MAJOR << 8 | HOST_MINOR);
+    return spinel > 0 || r->needs > HOST_API ? RCP_TOO_NEW : spinel < 0 || r->api < HOST_API_MIN ? RCP_TOO_OLD : RCP_FITS;
 }

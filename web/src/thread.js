@@ -6,7 +6,7 @@
 // page's list, and handing those over is the one thing to do here.
 
 function loadTh() { return api('GET', '/api/thread').then(function (r) { if (r.ok) S.th = r.data; }); }
-function thBad(x) { return {no_firmware: 1, old_firmware: 1, failed: 1}[x.state]; }
+function thBad(x) { return {no_firmware: 1, old_firmware: 1, new_firmware: 1, failed: 1}[x.state]; }
 // It runs, but has no network for the first seconds.
 function thBegins(x) { return x.state === 'starting' || x.state === 'running' && !/^(leader|router|child)$/.test(x.role); }
 function thText(x) { return thBegins(x) ? t('th.s.starting') : x.state === 'running' ? t('zb.chan', {n: x.channel}) : te('th.s.', x.state); }
@@ -23,8 +23,8 @@ V.thread = function () {
   if (!x) return h + card(skel(t('loading'), 3), 'm16');
   if (S.thUp) return h + progress(t('zb.fwUp', {f: S.thUp.file}), S.thUp.pct, T('zb.fwKeep'));
   if (S.thErr) h += '<div class="alert" role="alert"><span class="bad">' + ic('bang', 22) + '</span><span class="tx"><b>' + T('zb.fwBad') + '</b>' + esc(S.thErr) + '</span></div>';
-  if (/^(no|old)_firmware$/.test(x.state)) {
-    return h + card('<span class="hero sm">' + ic('thread', 32) + '</span><h2>' + te('th.fwT.', x.state) + '</h2><p class="lead">' + T('th.fwLead') + '</p>' + btn(t('zb.fwPick'), 'thFw') + dropLine() + dropErr('thread') +
+  if (/^(no|old|new)_firmware$/.test(x.state)) {
+    return h + card('<span class="hero sm">' + ic('thread', 32) + '</span><h2>' + te('th.fwT.', x.state) + '</h2><p class="lead">' + T(x.state === 'new_firmware' ? 'th.fwNew' : 'th.fwLead') + '</p>' + btn(t('zb.fwPick'), 'thFw') + dropLine() + dropErr('thread') +
       '<a class="b b3" href="' + radioFiles() + '" target="_blank" rel="noopener noreferrer">' + T('zb.fwGet') + '</a>', 'empty m16 db', 'thread');
   }
   if (x.state === 'off' || x.state === 'failed') {

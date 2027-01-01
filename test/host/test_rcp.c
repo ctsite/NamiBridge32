@@ -18,6 +18,7 @@ static struct {
     int deaf;               // so many questions are lost
     int flip;               // one byte of every so many answers is wrong
     bool noise, chatty, no_api;
+    uint8_t major, minor, api, needs; // needs 0: it doesn't know that question
     const char *version;
 } r;
 
@@ -71,15 +72,18 @@ static void w(void *ctx, const uint8_t *p, size_t n)
     }
     const uint8_t tid = p[1] & 0x0F;
     if (p[3] == 1) {
-        is(tid, 1, "\x04\x03", 2);
+        is(tid, 1, (const uint8_t[]){r.major, r.minor}, 2);
     } else if (p[3] == 2) {
         is(tid, 2, r.version, strlen(r.version) + 1);
     } else {
-        CHECK(p[3] == 0xB0 && p[4] == 0x01);
-        if (r.no_api) {
+        CHECK((p[3] == 0xB0 || p[3] == 0xB1) && p[4] == 0x01);
+        const uint8_t v = p[3] == 0xB0 ? r.api : r.needs;
+        if (r.no_api || !v) {
             is(tid, 0, "\x0D", 1); // it doesn't know that
+        } else if (v > 0x7F) {
+            is(tid, p[3], (const uint8_t[]){v, 1}, 2);
         } else {
-            is(tid, 0xB0, "\x0B", 1);
+            is(tid, p[3], &v, 1);
         }
     }
 }
@@ -128,6 +132,7 @@ static void fresh(void)
     memset(&r, 0, sizeof(r));
     r.now = 0xFFFFFF00u; // the clock goes round meanwhile
     r.version = "SL-OPENTHREAD/3.1.2.0; EFR32";
+    r.major = 4, r.minor = 3, r.api = 11, r.needs = 4;
 }
 
 static void sums(void)
@@ -150,7 +155,7 @@ static void answers(void)
     rcp_info_t i;
     fresh();
     CHECK(rcp_ask(&port, &i) && i.major == 4 && i.minor == 3 && i.api == 11 && !strcmp(i.version, r.version));
-    CHECK(r.resets == 1 && r.asked == 3);
+    CHECK(r.resets == 1 && r.asked == 4 && i.needs == 4 && rcp_fit(&i) == RCP_FITS);
 
     fresh();
     r.speaks_at = 1;
@@ -177,6 +182,27 @@ static void answers(void)
     fresh();
     r.version = longer;
     CHECK(rcp_ask(&port, &i) && strlen(i.version) == sizeof(i.version) - 1 && i.version[3] == '?' && i.version[4] == 'v');
+}
+
+// Each of these would end the whole program if OpenThread found it out.
+static void fits(void)
+{
+    static const struct { uint8_t major, minor, api, needs; rcp_fit_t want; } T[] = {
+        {4, 3, 11, 4, RCP_FITS}, {4, 3, 4, 0, RCP_FITS}, {4, 3, 12, 11, RCP_FITS}, {4, 3, 200, 0, RCP_FITS},
+        {4, 3, 3, 0, RCP_TOO_OLD}, {4, 2, 11, 4, RCP_TOO_OLD}, {3, 9, 11, 4, RCP_TOO_OLD},
+        {4, 3, 12, 12, RCP_TOO_NEW}, {4, 3, 200, 200, RCP_TOO_NEW}, {4, 4, 11, 4, RCP_TOO_NEW}, {5, 0, 3, 0, RCP_TOO_NEW},
+    };
+    for (size_t k = 0; k < sizeof(T) / sizeof(T[0]); k++) {
+        rcp_info_t i;
+        fresh();
+        r.major = T[k].major, r.minor = T[k].minor, r.api = T[k].api, r.needs = T[k].needs;
+        CHECK(rcp_ask(&port, &i) && i.api == T[k].api && i.needs == T[k].needs);
+        CHECK(rcp_fit(&i) == T[k].want);
+    }
+    rcp_info_t i;
+    fresh();
+    r.no_api = true; // one from before there was such a number
+    CHECK(rcp_ask(&port, &i) && rcp_fit(&i) == RCP_TOO_OLD);
 }
 
 static void nobody(void)
@@ -229,6 +255,7 @@ int main(void)
 {
     sums();
     answers();
+    fits();
     nobody();
     anything();
     return report("test_rcp");

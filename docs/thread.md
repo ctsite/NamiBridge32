@@ -25,7 +25,7 @@ It is the feature `thread`, `CONFIG_NB_THREAD`, which needs a second radio (`USE
 
 OpenThread ends the program when it loses its radio and can't bring it back. On a bridge that runs a home's Zigbee that must not go on for long:
 
-- Before Thread starts, the bridge asks the radio what it is (`rcp.c`). No answer is `no_firmware`, a version that is too old `old_firmware`, and nothing is started.
+- Before Thread starts, the bridge asks the radio what it is (`rcp.c`). No answer is `no_firmware`. A version that OpenThread doesn't work with is `old_firmware` or `new_firmware` (`rcp_fit()`: Spinel 4.3 exactly, the radio's API at least 4, and one that is content with API 11 of the host's). Then nothing is started, since OpenThread would end the program.
 - A radio that was only reset is brought back while everything runs.
 - If the bridge crashes while Thread runs, that is counted, over the restart. **After three in a row Thread stays off** (`failed`) until somebody switches it on again. That is less than the six after which a new version of the bridge gives way to the one before it. Ten minutes without a crash, or a start that wasn't one, and the count begins anew.
 - Thread starts 40 seconds after the bridge, so that a crash within Bluetooth's first 30 seconds is still counted as Bluetooth's.

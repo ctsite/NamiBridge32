@@ -13,7 +13,13 @@ typedef struct {
     char version[80]; // "SL-OPENTHREAD/3.1.2.0_GitHub-...; EFR32; Dec  1 2026 ..."
     uint8_t major, minor; // of Spinel
     uint8_t api;      // of the radio's side of OpenThread, 0 when not told
+    uint8_t needs;    // the oldest host's side it works with, 0 when not told
 } rcp_info_t;
+
+// Whether OpenThread, as ESP-IDF has it, works with that. What it doesn't work
+// with ends the whole program as well.
+typedef enum { RCP_FITS, RCP_TOO_OLD, RCP_TOO_NEW } rcp_fit_t;
+rcp_fit_t rcp_fit(const rcp_info_t *radio);
 
 // Resets the radio into its firmware and asks, at each of its speeds. Some
 // seconds when nobody is there.

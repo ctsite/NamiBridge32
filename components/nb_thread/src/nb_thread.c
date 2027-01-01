@@ -48,13 +48,12 @@
 
 static const char *TAG = "thread";
 
-#define API_MIN 4                       // of the radio's firmware: what ESP-IDF's OpenThread asks for
 #define STEADY_MS (10 * 60 * 1000)      // so long without a fault, and the faults before are forgotten
 #define FAULTS_MAX 3
 #define BORDER_AGAIN_MS 30000
 #define AFTER_START_US (40 * 1000000LL) // Bluetooth first: a crash within its 30 seconds counts as its own
 
-typedef enum { T_OFF, T_STARTING, T_NO_FIRMWARE, T_OLD_FIRMWARE, T_FAILED, T_RUNNING, T_UPDATING } state_t;
+typedef enum { T_OFF, T_STARTING, T_NO_FIRMWARE, T_OLD_FIRMWARE, T_NEW_FIRMWARE, T_FAILED, T_RUNNING, T_UPDATING } state_t;
 
 static struct {
     SemaphoreHandle_t radio; // whoever is at the radio has it: OpenThread, a look, an update
@@ -189,7 +188,8 @@ static bool look(void)
     rcp_info_t r;
     const bool there = rcp_ask(p, &r);
     s.rcp = r;
-    s.state = !there ? T_NO_FIRMWARE : r.api < API_MIN ? T_OLD_FIRMWARE : T_STARTING;
+    const rcp_fit_t fit = rcp_fit(&r);
+    s.state = !there ? T_NO_FIRMWARE : fit == RCP_TOO_OLD ? T_OLD_FIRMWARE : fit == RCP_TOO_NEW ? T_NEW_FIRMWARE : T_STARTING;
     return s.state == T_STARTING;
 }
 
@@ -513,7 +513,7 @@ static void leave(void)
 
 cJSON *nb_thread_json(void)
 {
-    static const char *const STATES[] = {"off", "starting", "no_firmware", "old_firmware", "failed", "running", "updating"};
+    static const char *const STATES[] = {"off", "starting", "no_firmware", "old_firmware", "new_firmware", "failed", "running", "updating"};
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "on", s.on);
     cJSON_AddStringToObject(o, "state", STATES[s.state]);

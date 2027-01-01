@@ -624,8 +624,8 @@ class Home:
     # ---- Thread, on a board with a second radio ----
 
     def thread_begin(self, state):
-        """on, off, failed, no_firmware, old_firmware"""
-        fw = None if state == "no_firmware" else "SL-OPENTHREAD/%s_GitHub-0123456; EFR32; Dec  4 2026 13:34:45" % ("2.2.2.0" if state == "old_firmware" else "3.1.2.0")
+        """on, off, failed, no_firmware, old_firmware, new_firmware"""
+        fw = None if state == "no_firmware" else "SL-OPENTHREAD/%s_GitHub-0123456; EFR32; Dec  4 2026 13:34:45" % {"old_firmware": "2.2.2.0", "new_firmware": "4.0.1.0"}.get(state, "3.1.2.0")
         self.th = {"on": state != "off", "state": "running" if state == "on" else state, "firmware": fw, "since": 0,
                    "devices": 3 if state == "on" else 0, "channel": 25, "pan": "0x5A20", "name": "Nami-0A1B",
                    "dataset": self.thread_dataset(1)}
@@ -651,7 +651,7 @@ class Home:
         if what == ("PUT", "thread"):
             if not isinstance(d.get("on"), bool):
                 return "bad_request"
-            if x["state"] in ("no_firmware", "old_firmware"):
+            if x["state"] in ("no_firmware", "old_firmware", "new_firmware"):
                 x["on"] = d["on"]
                 return None
             x.update(on=d["on"], state="running" if d["on"] else "off", since=time.time())

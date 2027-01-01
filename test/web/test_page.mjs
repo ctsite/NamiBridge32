@@ -2526,7 +2526,7 @@ async function threadPages(p, m, lang) {
   await shot('stop');
   await click('[data-a=thOff]');
   await p.until(`document.querySelector('[data-a=thSet]')?.getAttribute('aria-checked') === 'false'`, 'off');
-  for (const s of ['failed', 'no_firmware', 'old_firmware']) {
+  for (const s of ['failed', 'no_firmware', 'new_firmware', 'old_firmware']) {
     await m.poke({thread: s});
     await p.open(m.base + '/?' + s + '&' + lang + '#thread');
     await p.until(`!!document.querySelector('.card.empty ' + ${JSON.stringify(s === 'failed' ? '[data-a=thSet]' : '[data-a=thFw]')})`, lang + ' ' + s);

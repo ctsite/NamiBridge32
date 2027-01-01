@@ -83,7 +83,7 @@ SCENARIOS = {
     "updates": (["on", "off"], "off: a build without USE_DEVICE_UPDATES, no new firmware for Zigbee devices"),
     "board": (["cable", "zbgw03", "zbbpro", "mr5u"], "which board's features and radio it has; cable: a ZB-GW03 with Bluetooth, one of each"),
     "bluetooth": (["yes", "no"], "no: a zbbpro built without it"),
-    "thread": (["on", "off", "failed", "no_firmware", "old_firmware"], "on an mr5u: what its second radio does"),
+    "thread": (["on", "off", "failed", "no_firmware", "old_firmware", "new_firmware"], "on an mr5u: what its second radio does"),
     "home": (["usual", "large"], "19 devices, or 55 with every kind of reading"),
     "circuits": (["none", "set", "many"], "lamps on the keys of wall switches, of every kind; or eight on one key as well"),
     "relay": (["none", "near", "door", "away", "off"],
