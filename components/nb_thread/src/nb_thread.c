@@ -449,7 +449,19 @@ cJSON *nb_thread_json(void)
     cJSON_AddStringToObject(o, "via", s.via && !strcmp(esp_netif_get_desc(s.via), "eth") ? "ethernet" : "wifi");
     otIp6Prefix p;
     add_prefix(o, "on_link", otBorderRoutingGetOnLinkPrefix(ot, &p), &p);
-    add_prefix(o, "omr", otBorderRoutingGetOmrPrefix(ot, &p), &p);
+    if (otBorderRoutingGetOmrPrefix(ot, &p) == OT_ERROR_NONE) {
+        add_prefix(o, "omr", OT_ERROR_NONE, &p);
+        // Its own address there, which the home's network reaches through the
+        // border router as it does a device's.
+        for (const otNetifAddress *a = otIp6GetUnicastAddresses(ot); a; a = a->mNext) {
+            char text[OT_IP6_ADDRESS_STRING_SIZE];
+            if (a->mValid && otIp6PrefixMatch(&a->mAddress, &p.mPrefix) >= p.mLength) {
+                otIp6AddressToString(&a->mAddress, text, sizeof(text));
+                cJSON_AddStringToObject(o, "address", text);
+                break;
+            }
+        }
+    }
     cJSON_AddNumberToObject(o, "others", otBorderRoutingCountPeerBrs(ot, NULL));
     esp_openthread_lock_release();
     return o;
