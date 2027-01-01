@@ -12,7 +12,7 @@ Website: <https://namibridge32.ctsite.cc/>, also in [繁體中文](https://namib
 |---|---|
 | Sonoff Zigbee Bridge Pro (ZBBridge-P) | Zigbee, Bluetooth, Wi-Fi |
 | ZB-GW03 V1.2 (eWeLink Zigbee gateway) | Zigbee, Ethernet, Wi-Fi |
-| SMLIGHT SLZB-MR5U | Zigbee, Bluetooth, Ethernet, Wi-Fi. **Not tried on a board yet** |
+| SMLIGHT SLZB-MR5U | Zigbee, Bluetooth, Ethernet, Wi-Fi. Tried on one board for some hours, without a device or a network cable |
 
 Pins, radio firmware and partition layouts: [docs/hardware.md](docs/hardware.md).
 
@@ -23,7 +23,7 @@ Pins, radio firmware and partition layouts: [docs/hardware.md](docs/hardware.md)
 | Runs in homes | Three Bridge Pros since December 2026, the largest with some 55 Zigbee devices. All three took over a Tasmota bridge's network from its backup |
 | Works on a board | Installing over Tasmota with its Wi-Fi kept, from one slot to two on both boards, updates from a file and from the project's site, the rescue system and back, updating both kinds of Zigbee radio, triggers and webhooks, groups, the map, MQTT, a LampSmart Pro lamp, a Yeelight lamp, requests that wait for news of the devices, reading the model of battery sensors when they wake (most answered the first time, one the sixth, and one woke and missed the question), a ZigRouter set up for a lamp and reading it over Wi-Fi when the page tests that, and a ZB-GW03 that strengthens another NamiBridge32's Zigbee network, with its devices' names and its map, and on a network cable takes a ZigRouter's place for a lamp, in that same test and when the bridge's radio said that Zigbee hadn't delivered a message |
 | Tested in QEMU and on a computer only | Links between switches, lamps behind a wall switch and groups from before on a ZB-GW03, putting the page on a phone's home screen (a simulated iPhone), Home Assistant's discovery (against its documented rules, not a real one), going back to Tasmota from a board that has two slots, a ZigRouter that a device reports to as well, encrypted Xiaomi sensors and Tuya's `TS0601` devices |
-| Never tried | The web installer on a board, a Zigbee device on a ZB-GW03, updating a Zigbee device's own firmware, pulling the network cable while the bridge runs, the SLZB-MR5U |
+| Never tried | The web installer on a board, a Zigbee device on a ZB-GW03, updating a Zigbee device's own firmware, pulling the network cable while the bridge runs, the SLZB-MR5U on a cable or with a device |
 
 Versions like `0.10.0-beta.1` are betas. They are among the [releases](https://github.com/ctsite/NamiBridge32/releases) marked as pre-releases, and bridges are offered them only when *Channel* on their Firmware page is set to Beta.
 

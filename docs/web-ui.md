@@ -213,7 +213,7 @@ They are not paired, only heard, and so are the neighbours'. An address or a sig
 
 ## Keys from a Xiaomi account
 
-Only in a build with `USE_BLUETOOTH_KEYS`, which is off by default. Without it none of this is in the page, and such sensors are only listed by name.
+Only in a build with `USE_BLUETOOTH_KEYS`, which the SLZB-MR5U has and the Bridge Pro by default has not. Without it none of this is in the page, and such sensors are only listed by name.
 
 Sensors that encrypt their readings have their key in the Xiaomi account they were added with (a sign-in by QR code; account and password are never stored). *Get Key* beside such a sensor, *Sensors from Mi Home* on **Add** and the page of a device whose key doesn't fit any more all lead to one page (`web/src/keys.js`).
 

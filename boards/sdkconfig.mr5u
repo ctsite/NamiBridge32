@@ -1,6 +1,5 @@
 # SMLIGHT SLZB-MR5U: ESP32-S3 with 16 MB flash and 2 MB PSRAM, a cable (W5500)
-# and USB. It never ran Tasmota: the bootloader and the table are ours. None of
-# this ran on a board yet (docs/hardware.md).
+# and USB. It never ran Tasmota: the bootloader and the table are ours.
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_NB_BOARD_MR5U=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
@@ -45,6 +44,5 @@ CONFIG_BT_NIMBLE_PRINT_ERR_NAME=n
 CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=4096
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_DEFAULT=y
 
-# There is room for them, and they are off like on the Bridge Pro until somebody
-# asks for them: encrypted Xiaomi sensors.
-CONFIG_NB_BLUETOOTH_KEYS=n
+# Encrypted Xiaomi sensors: there is room for them here.
+CONFIG_NB_BLUETOOTH_KEYS=y
