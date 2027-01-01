@@ -41,8 +41,8 @@ function zbText(z) {
   return z.state === 'online' ? t('zb.chan', {n: z.channel}) : t({disabled: 'zbo.off', old_firmware: 'zb.old'}[z.state] || (RADIO_BAD[z.state] ? 'zb.down' : 'zb.wait'));
 }
 
-ENTER.bridge = function () { loadBridge().then(R); loadZb().then(R); loadDrivers().then(R); loadBt().then(R); loadTz().then(R); };
-POLL.bridge = [5000, function () { return Promise.all([loadBridge(), loadZb(), loadBt()]); }];
+ENTER.bridge = function () { loadBridge().then(R); loadZb().then(R); if (can('thread')) loadTh().then(R); loadDrivers().then(R); loadBt().then(R); loadTz().then(R); };
+POLL.bridge = [5000, function () { return Promise.all([loadBridge(), loadZb(), loadBt(), can('thread') && loadTh()]); }];
 V.bridge = function () {
   var b = S.bi || {}, w = b.network || {}, m = b.mqtt || {}, go2 = function (icon, k, v, h, cls, more) {
     return '<button type="button" class="r" data-a="nav" data-v="' + h + '"><span class="mg">' + ic(icon, 22) + '</span><span class="tx' + (more ? '"><span class="t1">' : ' t1">') + esc(k) + (more ? '</span><span class="t2 ok">' + esc(more) + '</span>' : '') + '</span><span class="v fx' + (cls ? ' ' + cls : '') + '">' + esc(v || '') + '</span>' + CHEV + '</button>';
@@ -61,11 +61,11 @@ function radioRow(icon, name, sub, cls, to, s) {
 }
 function radiosCard() {
   var z = S.zb, b = S.bt;
-  if (!z || !b) return card(skel(t('loading'), 2), 'm16');
+  if (!z || !b || can('thread') && !S.th) return card(skel(t('loading'), can('thread') ? 3 : 2), 'm16');
   var both = b.state !== 'none', run = btRuns(b), ar = can('around') && btOn(), odd = {restart: 'bl.later', failed: 'bl.not', memory: 'bl.not'}[b.state];
   // As a repeater it has a tab for what it does: here is the radio alone, and
   // no switch, since the way back is to its own network.
-  return card(radioRow('d.relay', rpMode() ? t('rp.radio') : 'Zigbee', rpMode() && !RADIO_BAD[z.state] ? z.firmware || '—' : zbText(z), z.state === 'old_firmware' ? 'warn' : RADIO_BAD[z.state] ? 'bad' : '', '#zigbee', rpMode() ? '' : sw(z.on, 'zbSet', z.on ? 'off' : 'on', 'Zigbee')) +
+  return card(radioRow('d.relay', rpMode() ? t('rp.radio') : 'Zigbee', rpMode() && !RADIO_BAD[z.state] ? z.firmware || '—' : zbText(z), z.state === 'old_firmware' ? 'warn' : RADIO_BAD[z.state] ? 'bad' : '', '#zigbee', rpMode() ? '' : sw(z.on, 'zbSet', z.on ? 'off' : 'on', 'Zigbee')) + (can('thread') ? thRow() : '') +
     (both ? radioRow('bt', t('bl.name'), ar ? arNear() : t(!run ? 'zbo.off' : odd || 'bl.on'), odd && run ? 'warn' : '', ar && '#around', sw(run, 'btSet', null, t('bl.name'), null, S.busy.bt)) : ''), 'm16') +
     (!both ? '' : odd && run ? btNote() : b.one_radio ? '<p class="note">' + T('zbo.one') + '</p>' : run ? '<p class="note">' + esc(btHears()) + '</p>' : '');
 }
@@ -191,27 +191,30 @@ function radioAsk(f) {
 function radioFwRow() {
   return '<button type="button" class="r lnk" data-a="zbFw"><span class="tx">' + T('zb.fw') + dropLine() + '</span></button>';
 }
-A.zbFwGo = function () {
-  var f = S.sheet.file, from = S.scr, x = new XMLHttpRequest();
+A.zbFwGo = function () { radioSend('/api/zigbee/firmware', '#zigbee', 'zbUp', 'zbErr', loadZb); };
+// Its progress is on that radio's own page. says: what some refusals mean there.
+function radioSend(url, page, upIn, errIn, load, says) {
+  var f = S.sheet.file, from = S.scr, x = new XMLHttpRequest(), own = page.slice(1);
   S.sheet = null;
-  S.zbUp = {file: f.name, pct: 0};
-  if (location.hash !== '#zigbee') location.hash = '#zigbee'; // its progress is there
-  x.open('POST', '/api/zigbee/firmware');
+  S[upIn] = {file: f.name, pct: 0};
+  if (location.hash !== page) location.hash = page;
+  x.open('POST', url);
   x.setRequestHeader('X-Nami', '1');
   x.setRequestHeader('Content-Type', 'application/octet-stream');
-  x.upload.onprogress = function (e) { if (e.lengthComputable && S.zbUp) { S.zbUp.pct = Math.min(99, Math.floor(e.loaded * 100 / e.total)); R(); } };
+  x.upload.onprogress = function (e) { if (e.lengthComputable && S[upIn]) { S[upIn].pct = Math.min(99, Math.floor(e.loaded * 100 / e.total)); R(); } };
   x.onloadend = function () {
-    var d = null;
+    var d = null, why;
     try { d = JSON.parse(x.responseText); } catch (e) { d = null; }
-    S.zbUp = null;
+    S[upIn] = null;
+    why = d && d.error || 'network';
     if (x.status === 401) needLogin();
     else if (x.status >= 200 && x.status < 300) { toast(t('zb.fwDone')); if (from === 'repeater' && S.scr === 'zigbee') up('#repeater'); }
-    else { S.zbErr = te('e.', d && d.error || 'network'); if (S.scr !== 'zigbee') toast(t('zb.fwBad')); }
-    loadZb().then(R);
+    else { S[errIn] = says && says[why] ? t(says[why]) : te('e.', why); if (S.scr !== own) toast(t('zb.fwBad')); }
+    load().then(R);
     R();
   };
   x.send(f);
-};
+}
 A.zbSave = function () {
   api('GET', '/api/zigbee/network').then(function (r) {
     if (!r.ok) return fail(r);
@@ -238,7 +241,8 @@ function choose1(accept, use) {
 // is the same as after choosing it, and choosing stays the way without a mouse.
 var TAKES = {
   fw: {ends: function () { return ['.bin']; }, use: function (f) { fwUpload(f); }},
-  radio: {ends: function () { return can('znp') ? ['.hex'] : ['.ota', '.gbl']; }, use: radioAsk}
+  radio: {ends: function () { return can('znp') ? ['.hex'] : ['.ota', '.gbl']; }, use: radioAsk},
+  thread: {ends: function () { return ['.gbl']; }, use: function (f) { thFwAsk(f); }}
 };
 // S.drag: the place the file is over, '-' elsewhere on the page.
 function dropCls(k) { return ' dz' + (S.drag ? S.drag === k ? ' aw ov' : ' aw' : ''); }

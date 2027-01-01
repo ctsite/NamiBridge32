@@ -2459,6 +2459,95 @@ const wifiPath = async (p, m, lang) => {
   await sleep(500);
   ok(!await p.run(`!!document.querySelector('[data-a=rlPick]')`), 'nor offered to it');
 };
+// Thread on the second radio: every state, the credentials out and in, and
+// what is asked before devices lose their way.
+async function threadPages(p, m, lang) {
+  const zh = lang === 'zh-Hant', click = (s) => p.run(`document.querySelector(${JSON.stringify(s)}).click()`);
+  const type = (id, v) => p.run(`(()=>{const e=document.getElementById('${id}');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+  const shot = async (n) => { if (SHOTS) { await sleep(350); await p.shot(join(SHOTS, 'thread-' + n + '-' + lang + '.png')); } };
+  const fits = async (n) => ok(await p.run(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('main .r .v,.sheet .b,main .b')].every(e => e.scrollWidth <= e.clientWidth + 1)`), lang + ' ' + n + ' fits');
+  const says = (re, what) => p.until(`${re}.test(document.body.innerText)`, lang + ': ' + what);
+  await m.api('PUT', '/api/lang', {lang});
+  await p.open(m.base + '/?' + lang + '#bridge');
+  await p.until(`document.querySelectorAll('[role=switch]').length === 3`, lang + ': three radios');
+  await says(zh ? '/頻道 25/' : '/Channel 25/', 'and what Thread does');
+  await fits('bridge'); await shot('bridge');
+  await p.run(`location.hash='#thread'`);
+  await p.until(`!!document.querySelector('[data-a=thCred]')`, lang + ': the page');
+  await says('/Nami-0A1B/', 'the name of its network');
+  await says('/OpenThread 3.1.2.0/', 'the radio, in short');
+  await fits('thread'); await shot('on');
+  // Out
+  await click('[data-a=thCred]');
+  await p.until(`/^[0-9a-f]{100,}$/.test(document.querySelector('.sheet textarea')?.value)`, lang + ': the credentials');
+  const had = await p.run(`document.querySelector('.sheet textarea').value`);
+  ok(await p.run(`document.querySelector('.sheet textarea').readOnly`), 'to read only');
+  await fits('credentials'); await shot('credentials');
+  await p.run(`document.execCommand=()=>{window.copied=document.activeElement.value;return true}`);
+  await click('[data-a=thCopy]');
+  await p.until(`!document.querySelector('.sheet')`, 'copied, and gone from the page');
+  ok(await p.run('window.copied') === had, 'whole');
+  ok(!(await p.run('document.body.innerHTML')).includes(had), 'nothing of them is left');
+  // In
+  await click('[data-a=thUse]');
+  await p.until(`document.activeElement?.id === 'th-ds'`, 'the field is ready');
+  await says(zh ? '/3 個裝置會斷線/' : '/The 3 devices/', 'what that costs');
+  await type('th-ds', 'abc');
+  await click('.sheet [type=submit]');
+  await p.until(`!!document.querySelector('.sheet .fe')`, 'half of them is refused, in the sheet');
+  await fits('another'); await shot('another');
+  await type('th-ds', had.toUpperCase().replace(/(.{40})/g, '$1 '));
+  await click('.sheet [type=submit]');
+  await p.until(`!document.querySelector('.sheet') && /MyHome/.test(document.body.innerText)`, 'taken with its spaces');
+  await p.until(`!document.querySelector('.alert')`, 'and up');
+  // A new one, and off, which nobody is asked about without devices
+  await click('[data-a=thNew]');
+  await p.until(`!!document.querySelector('.sheet [data-a=thNewGo]')`, 'a new one asks first');
+  await shot('new');
+  await click('[data-a=thNewGo]');
+  await p.until(`!document.querySelector('.sheet') && !document.querySelector('.alert')`, 'made');
+  await p.run(`location.hash='#bridge'`);
+  await p.until(`!!document.querySelector('[data-a=thSet]')`);
+  await click('[data-a=thSet]');
+  await p.until(`document.querySelector('[data-a=thSet]')?.getAttribute('aria-checked') === 'false'`, 'off without a question');
+  await p.run(`location.hash='#thread'`);
+  await p.until(`!!document.querySelector('.card.empty [data-a=thSet]')`, 'off says what on does');
+  await shot('off');
+  await click('.card.empty [data-a=thSet]');
+  await p.until(`!!document.querySelector('.alert.w')`, 'it begins');
+  await shot('begins');
+  await p.until(`!!document.querySelector('[data-a=thCred]') && !document.querySelector('.alert')`, 'and is on');
+  await m.poke({thread: 'on'});
+  await p.run(`location.hash='#bridge'`);
+  await p.until(`document.querySelector('[data-a=thSet]')?.getAttribute('aria-checked') === 'true'`);
+  await sleep(5200);
+  await click('[data-a=thSet]');
+  await p.until(`!!document.querySelector('.sheet [data-a=thOff]')`, 'with devices it asks');
+  await shot('stop');
+  await click('[data-a=thOff]');
+  await p.until(`document.querySelector('[data-a=thSet]')?.getAttribute('aria-checked') === 'false'`, 'off');
+  for (const s of ['failed', 'no_firmware', 'old_firmware']) {
+    await m.poke({thread: s});
+    await p.open(m.base + '/?' + s + '&' + lang + '#thread');
+    await p.until(`!!document.querySelector('.card.empty ' + ${JSON.stringify(s === 'failed' ? '[data-a=thSet]' : '[data-a=thFw]')})`, lang + ' ' + s);
+    await fits(s); await shot(s);
+  }
+  // Its firmware: a file for the other radio, then the right one.
+  const drop = (name, text) => p.run(`(()=>{const d=new DataTransfer();d.items.add(new File([${JSON.stringify(text)}.repeat(9)],${JSON.stringify(name)}));document.querySelector('[data-drop=thread]').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}))})()`);
+  await drop('x.hex', 'no');
+  await p.until(`!!document.querySelector('.fe')`, 'not any file');
+  await drop('x_zigbee_ncp.gbl', 'for zigbee, and long enough');
+  await p.until(`/x_zigbee_ncp/.test(document.querySelector('.sheet')?.innerText)`, 'asks');
+  await shot('firmware');
+  await click('[data-a=thFwGo]');
+  await p.until(`document.querySelector('.alert') && ${zh ? '/Thread 無線模組的韌體/' : '/firmware for the Thread radio/'}.test(document.querySelector('.alert').innerText)`, 'the other radio’s is refused, and it says so');
+  await drop('x_openthread_rcp.gbl', 'for thread, and long enough');
+  await p.until(`!!document.querySelector('.sheet [data-a=thFwGo]')`);
+  await click('[data-a=thFwGo]');
+  await p.until(`!!document.querySelector('.pc')`, 'its progress');
+  await p.until(`!!document.querySelector('[data-a=thCred]')`, 'and it runs');
+}
+
 const FLOWS = {
   pathEn: (p, m) => wifiPath(p, m, 'en'),
   pathZh: (p, m) => wifiPath(p, m, 'zh-Hant'),
@@ -4215,8 +4304,8 @@ const FLOWS = {
     await p.run(`location.hash='#map/${GARAGE}'`);
     await p.until(`document.body.innerText.includes('4 steps to the bridge')`);
     await p.run('window.drawn=[]');
-    await sleep(600);
-    ok((await p.run(`['20%','53%','70%','85%','Garage switch','Study switch','Landing repeater','NamiBridge32 7F3A'].every(s=>window.drawn.includes(s))`)), 'the strength and the name of every step', await p.run('[...new Set(window.drawn)]'));
+    // It turns, and a name that lies over another is left out for a moment.
+    await p.until(`['20%','53%','70%','85%','Garage switch','Study switch','Landing repeater','NamiBridge32 7F3A'].every(s=>window.drawn.includes(s))`, 'the strength and the name of every step');
     ok(/Signal\s+Good\s+Fair\s+Weak/.test(await p.run(`document.querySelector('.mkey').innerText`)), 'and what the colours mean');
   },
   async bridge(p, m) {
@@ -4544,6 +4633,8 @@ const FLOWS = {
     ok(await p.run(`[...document.querySelectorAll('.card.empty a')].some(a => a.href === 'https://github.com/Nerivec/silabs-firmware-builder/releases')`), 'and where it is');
     if (SHOTS) await p.shot(join(SHOTS, 'mr5u-old-radio.png'));
   },
+  threadZh(p, m) { return threadPages(p, m, 'zh-Hant'); },
+  threadEn(p, m) { return threadPages(p, m, 'en'); },
   async oldRadio(p, m) {
     await m.poke({radio: 'old_firmware'});
     for (const [lang, title, pick] of [['en', 'Update the Zigbee radio first', 'Choose the File'], ['zh-Hant', '請先更新 Zigbee 無線模組', '選擇檔案']]) {
@@ -4753,7 +4844,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^repeater/.test(name) ? 'mode=normal,admin=declined,board=zbgw03' : /^path/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,relay=near' : /^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(wake|moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'driversOwn' || name === 'macs' || name === 'wakeZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'wakeZh' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
+    const m = await mock(/^repeater/.test(name) ? 'mode=normal,admin=declined,board=zbgw03' : /^path/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,relay=near' : /^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(wake|moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' || /^thread/.test(name) ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'threadZh' || name === 'driversOwn' || name === 'macs' || name === 'wakeZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'threadZh' || name === 'wakeZh' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

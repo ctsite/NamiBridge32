@@ -259,6 +259,20 @@ Over Wi-Fi only one of the two can run. With a network cable, both do.
 - The triggers stay as they are and can be edited. One line above them says that those with Zigbee devices rest.
 - **Add** listens for Bluetooth sensors only, and says which kinds it knows while it hears none.
 
+## Thread
+
+Only where there is a second radio for it ([thread.md](thread.md)). It is the third row among the radios on the Bridge tab, under Zigbee, with its channel and a switch.
+
+Its page is short, since the bridge only carries: whose devices they are and who adds them is said once, under **Copy Network Credentials…**, which is the one thing most people come for.
+
+- **The credentials are read when somebody taps**, stand in a sheet with what they allow, and are gone from the page when it closes.
+- What makes devices lose their network says how many, and asks: another network, a new one, and switching off. Without devices, switching off doesn't ask.
+- No firmware, or too old: the page is that one step, as with the first radio, and takes a file that is dragged onto it.
+- After three crashes it says that Thread was turned off and that Zigbee isn't affected, with *Try Again*.
+- A network that isn't up yet is said to be starting, for the first quarter of a minute.
+
+`threadEn` and `threadZh` in `test_page.mjs` go through all of it.
+
 ## Bluetooth lamps
 
 Lamps of the LampSmart Pro family (智光PRO) only listen. They take a new sender in the first seconds after power comes on, and all they ever say is a blink. So the person is the lamp's voice, and each screen asks for one thing they can see or do:

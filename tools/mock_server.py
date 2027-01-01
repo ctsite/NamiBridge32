@@ -83,6 +83,7 @@ SCENARIOS = {
     "updates": (["on", "off"], "off: a build without USE_DEVICE_UPDATES, no new firmware for Zigbee devices"),
     "board": (["cable", "zbgw03", "zbbpro", "mr5u"], "which board's features and radio it has; cable: a ZB-GW03 with Bluetooth, one of each"),
     "bluetooth": (["yes", "no"], "no: a zbbpro built without it"),
+    "thread": (["on", "off", "failed", "no_firmware", "old_firmware"], "on an mr5u: what its second radio does"),
     "home": (["usual", "large"], "19 devices, or 55 with every kind of reading"),
     "circuits": (["none", "set", "many"], "lamps on the keys of wall switches, of every kind; or eight on one key as well"),
     "relay": (["none", "near", "door", "away", "off"],
@@ -285,7 +286,7 @@ class Bridge:
             **({"usage": usage} if usage else {}), **({"finishing": True} if self.installing() else {}),
             "product": "NamiBridge32", "version": self.version, "bridge_id": BRIDGE_ID, "hostname": self.hostname,
             "mode": self.mode, "admin": self.admin, "session": session, "via": via, "lang": self.lang,
-            "features": ["devices_wait"] * (self.sc["waits"] != "no") + [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp", "ha"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha"],
+            "features": ["devices_wait"] * (self.sc["waits"] != "no") + [x for x in {"zbbpro": FULL + ["move", "tasmota", "znp", "ha"], "mr5u": FULL + ["ethernet", "repeater", "mg24", "ezsp", "ha", "thread"],
                                      "zbgw03": [x for x in FULL if x not in ("bluetooth", "lamps", "around", "mqtt_log")] + ["ethernet", "repeater", "tasmota", "ezsp", "ha"],
                                      "cable": ["ethernet", "bluetooth", "lamps", "repeater", "tasmota", "ezsp"]}[self.sc["board"]]
                          + ["keys"] * (self.sc["keys"] == "on" and self.sc["board"] in WHOLE) + ["device_updates"] * (self.sc["updates"] == "on") + ["relay"] * (self.sc["relay"] != "off" and self.sc["board"] != "cable")
@@ -613,7 +614,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.mock(method, path, url.query)
         if method != "GET" and self.headers.get("X-Nami") != "1":
             return self.err(403, "csrf")
-        if re.match(r"/api/(zigbee|devices|map|rules|groups|drivers|bluetooth|yeelight|restarts|relays)\b", path):
+        if re.match(r"/api/(zigbee|devices|map|rules|groups|drivers|bluetooth|yeelight|restarts|relays|thread)\b", path):
             with self.b.lock:
                 if not self.allowed("session"):
                     return
@@ -1325,13 +1326,14 @@ def main():
     server = Server((args.bind, args.port), bridge, args.verbose)
     server.home = Home(args.home, args.still, sc["board"], sc["home"] == "large", sc["keys"] == "on", sc["groups"])
     server.home.with_updates = sc["updates"] == "on"
+    server.home.thread_begin(sc["thread"]) if sc["board"] == "mr5u" else None
     server.home.with_bluetooth = sc["board"] != "zbgw03" and sc["bluetooth"] == "yes"
     server.home.circuits(sc["circuits"])
     server.home.zigrouters(sc["relay"])
     server.home.lamps_answer = sc["lamp"] != "blocked"
     if sc["lamp"] in ("on", "gone"):
         server.home.lamp_on_lan("00021A2B3C4D5E6F", "Desk lamp", "desklamp", "192.168.1.31", failed=sc["lamp"] == "gone")
-    PAGE[:] = ([] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "mqttlog"] if sc["board"] == "zbgw03" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"]) + (["--without", "usage"] if sc["usage"] == "none" else [])
+    PAGE[:] = ([] if sc["board"] == "mr5u" else ["--without", "thread"]) + ([] if sc["board"] == "zbbpro" else ["--without", "move"] if sc["board"] == "mr5u" else ["--without", "move", "--without", "around", "--without", "mqttlog"] if sc["board"] == "zbgw03" else ["--without", "move", "--without", "around", "--without", "topics", "--without", "restarts", "--without", "mqttlog", "--without", "circuits"]) + ([] if sc["keys"] == "on" else ["--without", "keys"]) + ([] if sc["bluetooth"] == "yes" or sc["board"] not in WHOLE else ["--without", "around"]) + ([] if sc["updates"] == "on" else ["--without", "updates"]) + (["--without", "usage"] if sc["usage"] == "none" else [])
     if sc["relay"] == "off" or sc["board"] == "cable":
         PAGE.extend(["--without", "relay"])
     server.rebuild_if_changed()

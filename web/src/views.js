@@ -46,6 +46,7 @@ var ICONS = {
   'd.alarm': [24, 2, '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15L6 17ZM10.500 21h3"/>'],
   'd.light': [24, 2, '<circle cx="12" cy="12" r="3.800"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/>'],
   'd.relay': [24, 2, '<path d="M12 14v6.500M8.600 10.200a4.800 4.800 0 0 1 6.800 0M5.600 7.200a9 9 0 0 1 12.800 0"/><circle cx="12" cy="13" r="1"/>'],
+  thread: [24, 2, '<circle cx="6" cy="6.500" r="2.300"/><circle cx="18" cy="6.500" r="2.300"/><circle cx="12" cy="18" r="2.300"/><path d="M8.300 6.500h7.400M7.100 8.500l3.800 7.400M16.900 8.500l-3.800 7.400"/>'],
   'd.scale': [24, 2, '<rect x="3.500" y="4" width="17" height="16" rx="4"/><path d="M8 10.500a5.600 5.600 0 0 1 8 0l-2 1.800h-4ZM12 12.300l1.200-2.600"/>'],
   'd.brush': [24, 2, '<path d="M9.500 21.500V9.500M9.500 9.500h4.500M9.500 3.500v6M14 3.500v6M9.500 3.500H14M11.700 3.500v6"/>'],
   'd.other': [24, 2, '<rect x="5" y="5" width="14" height="14" rx="4"/><circle cx="12" cy="12" r="2"/>'],
@@ -142,7 +143,7 @@ function navRow(k, v, hash, cls) {
 }
 // A tappable row that opens something. icon: html. An action that asks first
 // ends with an ellipsis.
-var ASKS = {dvRm: 1, grRm: 1, trRm: 1, pwRmAsk: 1, restartAsk: 1, erAsk: 1, zbNew: 1, zbSet: 1, rpAsk: 1, rpLeave: 1, rpBack: 1};
+var ASKS = {dvRm: 1, grRm: 1, trRm: 1, pwRmAsk: 1, restartAsk: 1, erAsk: 1, zbNew: 1, zbSet: 1, rpAsk: 1, rpLeave: 1, rpBack: 1, thNew: 1, thUse: 1};
 function link(label, act, v, cls, icon) {
   if (ASKS[act]) label += '…';
   return '<button' + attrs({type: 'button', 'class': 'r lnk' + (cls ? ' ' + cls : ''), 'data-a': act, 'data-v': v}) + '>' +

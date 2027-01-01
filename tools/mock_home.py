@@ -150,6 +150,7 @@ class Home:
     def __init__(self, url, still, board="zbgw03", large=False, keys=False, groups="named"):
         self.radio, self.board = "online", board
         self.zb_on, self.tight = True, False
+        self.th = None      # Thread, see thread_begin()
         self.after = None           # the old bridge that somebody has to have unplugged first
         self.rp = None      # as a repeater: what the radio does
         self.url, self.still = url, still
@@ -491,6 +492,8 @@ class Home:
 
     def poke(self, d):
         with self.lock:
+            if "thread" in d:   # {"thread": "off"}: see thread_begin()
+                return self.thread_begin(d["thread"])
             if "tight" in d:    # a ZB-GW03 on Wi-Fi: Zigbee or Bluetooth
                 self.tight = d["tight"]
                 return self.bt.update(state=self.bt_state())
@@ -617,6 +620,64 @@ class Home:
             self.touch(x)
 
     # ---- requests ---------------------------------------------------------------------
+
+    # ---- Thread, on a board with a second radio ----
+
+    def thread_begin(self, state):
+        """on, off, failed, no_firmware, old_firmware"""
+        fw = None if state == "no_firmware" else "SL-OPENTHREAD/%s_GitHub-0123456; EFR32; Dec  4 2026 13:34:45" % ("2.2.2.0" if state == "old_firmware" else "3.1.2.0")
+        self.th = {"on": state != "off", "state": "running" if state == "on" else state, "firmware": fw, "since": 0,
+                   "devices": 3 if state == "on" else 0, "channel": 25, "pan": "0x5A20", "name": "Nami-0A1B",
+                   "dataset": self.thread_dataset(1)}
+
+    @staticmethod
+    def thread_dataset(n):
+        """As long as a real one, with nothing of anybody's network in it."""
+        return "0e080000000000010000" + "000300001935060004001fffe00208" + "%016x" % n + "0708fd00000000000001" + "0510" + "%032x" % n + "03094e616d692d30413142" + "01025a20" + "0410" + "%032x" % (n + 1) + "0c0402a0f7f8"
+
+    def thread_answer(self, what, d, body):
+        x = self.th
+        if what == ("GET", "thread"):
+            o = {"on": x["on"], "state": x["state"]}
+            if x["state"] == "failed":
+                o["error"] = "crashes"
+            if x["firmware"]:
+                o["firmware"] = x["firmware"]
+            if x["state"] == "running":
+                joined = time.time() - x["since"] > 3
+                o.update(role="leader" if joined else "detached", name=x["name"], channel=x["channel"], pan=x["pan"], routers=1,
+                         children=x["devices"] if joined else 0, devices=x["devices"] if joined else 0, via="wifi", others=0)
+            return o
+        if what == ("PUT", "thread"):
+            if not isinstance(d.get("on"), bool):
+                return "bad_request"
+            if x["state"] in ("no_firmware", "old_firmware"):
+                x["on"] = d["on"]
+                return None
+            x.update(on=d["on"], state="running" if d["on"] else "off", since=time.time())
+            return None
+        if what == ("POST", "thread/firmware"):
+            if b"zigbee" in body[:200] or len(body) < 100:
+                return "not_radio_firmware"
+            time.sleep(1)
+            self.thread_begin("on")
+            x = self.th
+            x["devices"], x["since"] = 0, time.time()
+            return None
+        if x["state"] != "running":
+            return "thread_offline"
+        if what == ("GET", "thread/network"):
+            return {"dataset": x["dataset"]}
+        if what == ("PUT", "thread/network"):
+            s = d.get("dataset", "")
+            if len(s) < 100 or len(s) % 2 or not re.fullmatch("[0-9a-fA-F]+", s):
+                return "bad_dataset"
+            x.update(dataset=s, since=time.time(), name="MyHome", channel=15, devices=0)
+            return None
+        if what == ("POST", "thread/new-network"):
+            x.update(dataset=self.thread_dataset(int(time.time())), since=time.time(), devices=0)
+            return None
+        return "bad_request"
 
     def request(self, method, path, query, body):
         if self.url:
@@ -1244,6 +1305,8 @@ class Home:
             return None
         if path == "zigbee/move":
             return self.moving(method, d)
+        if path.startswith("thread"):
+            return self.thread_answer(what, d, body) if self.th else ("bad_request" if method != "GET" else (404, {"error": "not_found"}))
         if what == ("POST", "zigbee/firmware"):
             return None if body[:4] == b"\xeb\x17\xa6\x03" or self.board == "zbbpro" and body[:1] == b":" else "not_radio_firmware"
         if what == ("GET", "zigbee/network"):
