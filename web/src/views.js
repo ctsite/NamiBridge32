@@ -203,7 +203,7 @@ function pwField(id, label, ac, ph) {
   return '<div class="pw"><label for="' + id + '">' + esc(label) + '</label>' +
     inp(id, {type: shown ? 'text' : 'password', ac: ac, ph: ph || t('pwPh'), max: 64}) + eyeBtn(id, shown) + '</div>';
 }
-function errLine(msg) { return msg ? '<p class="fe" role="alert">' + esc(msg) + '</p>' : ''; }
+function errLine(msg, id) { return msg ? '<p' + attrs({'class': 'fe', id: id, role: 'alert'}) + '>' + esc(msg) + '</p>' : ''; }
 
 // ---- Page frame ----------------------------------------------------------
 

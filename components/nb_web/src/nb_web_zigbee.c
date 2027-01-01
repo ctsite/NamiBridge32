@@ -307,8 +307,13 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
         return web_error(ctx->req, *what ? 404 : 405, *what ? "not_found" : "bad_method");
     }
     cJSON *b = body_json(ctx, 2048);
-    const char *why = !b ? "bad_request" : command ? nb_bridge_device_command(ieee, b) : nb_bridge_device_edit(ieee, b);
+    cJSON *wrong = cJSON_CreateArray();
+    const char *why = !b ? "bad_request" : command ? nb_bridge_device_command(ieee, b) : nb_bridge_device_edit(ieee, b, wrong);
     cJSON_Delete(b);
+    if (why && cJSON_GetArraySize(wrong)) {
+        return answer_at(ctx, why, "names", wrong);
+    }
+    cJSON_Delete(wrong);
     return answer(ctx, why);
 }
 

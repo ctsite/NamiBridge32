@@ -396,6 +396,22 @@ class Home:
             return True
         return False
 
+    def names(self, x, d):
+        """Each name that can't be, and who has it, as names_check() in nb_bridge.c tells them."""
+        new = {k: v for k, v in {0: d.get("name"), **{int(k): v for k, v in d.get("eps", {}).items()}}.items() if v is not None}
+        long = [{"ep": k} for k, v in new.items() if len(v.encode()) > 64]
+        if long:
+            return 400, {"error": "name", "names": long}
+        was = lambda o: {0: o["name"] or "", **{e["id"]: e.get("name") or "" for e in o["eps"]}}
+        tells = lambda o: o["type"] == "end" and any(6 in e["out"] and 6 not in e["in"] for e in o["eps"])
+        mine, wrong = {**was(x), **new}, []
+        fresh = {k for k, v in new.items() if v and v.lower() != was(x).get(k, "").lower()}
+        for k in sorted(fresh):
+            it = [(o["ieee"], i) for o in self.devices.values() if o is not x for i, n in was(o).items() if n.lower() == mine[k].lower() and not (k and i and tells(x) and tells(o))]
+            it += [(x["ieee"], i) for i, n in mine.items() if i != k and (i not in fresh or i < k) and n.lower() == mine[k].lower()]
+            wrong += [{"ep": k, "dev": dev, "at": at} for dev, at in it[:1]]
+        return (400, {"error": "name_taken", "names": wrong}) if wrong else None
+
     def set_fed(self, x, d):
         if d.get("fed"):
             k = self.devices.get(d["fed"].get("dev"))
@@ -493,6 +509,14 @@ class Home:
                 return
             if "map" in d:      # nobody has drawn one yet
                 self.scan.update(running=False, at=0)
+                return
+            if "called" in d:   # names as another bridge's settings bring them, in use or not: {"<ieee>": {"0": "…", "1": "…"}}
+                for ieee, names in d["called"].items():
+                    x = self.devices[ieee]
+                    x["name"] = names.get("0", x["name"])
+                    for e in x["eps"]:
+                        e["name"] = names.get(str(e["id"]), e.get("name"))
+                    self.touch(x)
                 return
             if "scale" in d:
                 self.scale = d["scale"]
@@ -606,6 +630,8 @@ class Home:
             why = self.answer(method, path, query, d, body)
             if not waited and isinstance(why, dict):
                 why["waited"] = False
+        if isinstance(why, tuple):
+            return why
         return (400 if why not in ("no_device", "no_rule", "no_driver") else 404, {"error": why}) if isinstance(why, str) else (200, {} if why is None else why)
 
     def wait(self, query):
@@ -1305,11 +1331,9 @@ class Home:
             self.rev += 1
             self.full = self.rev
         elif method == "PATCH":
-            names = [d.get("name", "")] + list(d.get("eps", {}).values())
-            if any(len(n.encode()) > 32 for n in names):
-                return "name"
-            if d.get("name") and any(o is not x and o["name"] == d["name"] for o in self.devices.values()):
-                return "name_taken"
+            why = self.names(x, d)
+            if why:
+                return why
             if "mqtt" in d:
                 alone = (d["mqtt"] or {}).get("alone", {})
                 if any(v is not False and re.search(r"[+#/\s]|^SENSOR$|^$", v.get("name", k)) for k, v in alone.items()):

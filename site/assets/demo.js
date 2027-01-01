@@ -422,7 +422,8 @@
       const x = dev.get(id);
       if (!x) return fails('no_device');
       if (long(d.name) || Object.values(d.eps || {}).some(long)) return fails('name');
-      if (d.name && [...dev.values()].some(o => o !== x && o.name === d.name)) return fails('name_taken');
+      const other = d.name && [...dev.values()].find(o => o !== x && o.name === d.name);
+      if (other) return {error: 'name_taken', names: [{ep: 0, dev: other.ieee, at: 0}]};
       if (d.fed) {
         const k = dev.get(d.fed.dev);
         if (!d.fed.plain && (!k || k === x || k.fed || !end(k, d.fed.ep))) return fails('fed');

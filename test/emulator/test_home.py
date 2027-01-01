@@ -2835,6 +2835,20 @@ def tuya(b):
                       (pad, {"eps": {"1": "ceiling LAMP"}}), (pad, {"eps": {"1": "0x1A04"}}), (pad, {"eps": {"1": "desk REMOTE"}})):
         refused(b, "PATCH", "devices/" + ieee(dev), body, "name_taken")
     check(not called(pad, 6) and not called(pad, 1) and not called(0x1A01, 1), "what was refused has changed nothing")
+    # It says which of them, and who has each.
+    def wrong(dev, body):
+        try:
+            b.api("PATCH", "devices/" + ieee(dev), body)
+            return None
+        except ApiError as e:
+            return e.status, e.body["error"], [(x["ep"], x.get("dev", "")[-4:], x.get("at")) for x in e.body["names"]]
+    check(wrong(pad, {"name": "Desk remote", "eps": {"1": "", "2": "ceiling lamp", "3": "Lunch", "5": "Reading", "6": "reading", "7": "lunch", "8": "Desk remote"}}) ==
+          (400, "name_taken", [(2, "1A04", 0), (6, "1B06", 5), (7, "1B06", 3), (8, "1B06", 0)]), "each that is in use, with who has it", wrong(pad, {"eps": {"6": "reading"}}))
+    check(wrong(0x1A01, {"eps": {"1": "x" * 65, "2": "Reading"}}) == (400, "name", [(1, "", None)]), "one that is too long comes first")
+    b.api("PATCH", "devices/" + ieee(pad), {"eps": {"5": "Lunch", "6": "Reading"}})
+    b.api("PATCH", "devices/" + ieee(pad), {"eps": {"5": "Reading", "6": "Lunch"}})
+    check((called(pad, 5), called(pad, 6)) == ("Reading", "Lunch"), "two keys can change theirs")
+    b.api("PATCH", "devices/" + ieee(pad), {"eps": {"6": ""}})
     was, n = powers(b, 0x1A06)[0], len(m.messages)
     b.ask("press 2b01 2 single")
     check(m.wait("tele/gw/reading/SENSOR", lambda p: '"Device":"0x2B01"' in p and '"Endpoint":2,' in p, n), "the other one is told by that name", m.messages[n:])

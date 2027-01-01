@@ -69,7 +69,8 @@ const char *nb_bridge_map_scan(void);
 
 const char *nb_bridge_permit(int seconds);
 // {"name","eps":{"2":"…"},"mqtt":{…}}, whichever are to change (docs/http-api.md).
-const char *nb_bridge_device_edit(const char *ieee, const cJSON *body);
+// wrong is an array, to which each name is added that is refused: {"ep","dev","at"}.
+const char *nb_bridge_device_edit(const char *ieee, const cJSON *body, cJSON *wrong);
 const char *nb_bridge_device_remove(const char *ieee);
 const char *nb_bridge_device_interview(const char *ieee);
 // What can be set on it (zb_net.h), USE_TUYA_SETTINGS. The JSON is NULL without such a device.

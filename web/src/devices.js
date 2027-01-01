@@ -161,8 +161,11 @@ function devName(d) { return d.name || t('kind.' + kindOf(d)) + ' ' + hex4(d.nod
 function both(d, ep) { return ep === 3 && /^lumi\.(remote\.(b286|b28ac|acn004)|sensor_86sw2)/.test(d.model); }
 // The name of one key: its own, or its place on the device.
 function keyName(d, ep) {
-  var e = epOf(d, ep), ks = keysOf(d);
-  if (e && e.name) return e.name;
+  var e = epOf(d, ep);
+  return e && e.name || keyPlace(d, ep);
+}
+function keyPlace(d, ep) {
+  var ks = keysOf(d);
   if (both(d, +ep)) return t('keyBoth');
   if (ks.length < 2) return '';
   for (var i = 0; i < ks.length; i++) if (ks[i].id === +ep) return t('keyN', {n: i + 1});
@@ -925,7 +928,7 @@ SHEETS.names = function (sh) {
       (one ? sw(val(d, ks[0].id, 'Power') === 1, 'key', d.ieee + '/' + ks[0].id, t('kind.' + k)) : '') + '</div></div>' + (one ? '<p class="note">' + T('nmTry') + '</p>' : '');
   }
   h += '<form data-f="nmSave" class="col">';
-  if (!sh.step) h += '<label class="lbl" for="nm">' + T('nmName') + '</label>' + inp('nm', {cls: 'in', max: 32, bad: !!sh.err, ph: t(('nmPh.' + k) in BASE ? 'nmPh.' + k : 'nmPh.other')}) + errLine(sh.err);
+  if (!sh.step) h += '<label class="lbl" for="nm">' + T('nmName') + '</label>' + nmField(sh, 'nm', {ph: t(('nmPh.' + k) in BASE ? 'nmPh.' + k : 'nmPh.other')}, sh.err);
   if (many && (sh.step || !sh.anew)) {
     // The plate as it hangs on the device's page: a rocker answers when its key is
     // pressed on the wall, shows the name as it is typed, and switches.
@@ -936,13 +939,26 @@ SHEETS.names = function (sh) {
     }).join('') + '</div>';
     ks.forEach(function (e, i) {
       var is = hit && hit.ep === e.id;
-      h += '<label class="lbl' + (is ? ' hit' : '') + '" for="nk' + e.id + '">' + T('keyN', {n: i + 1}) + (is ? '<b>' + T('nmHit') + '</b>' : '') + '</label>' + inp('nk' + e.id, {cls: 'in' + (is ? ' hit' : ''), max: 32});
+      h += '<label class="lbl' + (is ? ' hit' : '') + '" for="nk' + e.id + '">' + T('keyN', {n: i + 1}) + (is ? '<b>' + T('nmHit') + '</b>' : '') + '</label>' + nmField(sh, 'nk' + e.id, {cls: is ? ' hit' : ''});
     });
     if (sh.step) h += errLine(sh.err);
   }
   // On the second step the name is stored already: there is nothing to go back for, only this to leave out.
   return h + '<div class="row2">' + btn(t(sh.step ? 'later' : 'cancel'), 'close', {cls: 'b2'}) + btn(t(S.busy.nm ? 'saving' : 'save'), null, {type: 'submit', off: S.busy.nm}) + '</div></form>';
 };
+// A name that was refused says so at its own field, until it is another one.
+function nmField(sh, id, o, err) {
+  var b = (sh.bad || {})[id];
+  err = b && b.v === (S.v[id] || '').trim() ? b.why : err;
+  return inp(id, {cls: 'in' + (o.cls || ''), max: 32, bad: !!err, ph: o.ph, desc: err ? id + '-e' : null}) + errLine(err, id + '-e');
+}
+// Who has the name: another key of this device, or which one of which device.
+function nmWhy(sh, r, x) {
+  if (r.error === 'name') return t('nmLong');
+  var o = D.by[x.dev], own = x.dev === sh.dev, key = o && x.at ? keyPlace(o, x.at) : '';
+  return !o ? t('e.name_taken') : own ? key ? t('nmTwice', {key: key}) : t('nmSelf') : key ? t('nmKey', {key: key, dev: devName(o)}) :
+    x.at ? t('nmOf', {dev: devName(o)}) : t('nmDev', {kind: t('kind.' + kindOf(o))});
+}
 A.nmSave = function () {
   var sh = S.sheet, more = sh.anew && sh.keys.length > 1 && !sh.step, body = {name: (S.v.nm || '').trim(), eps: {}};
   // The second step's button stands where this one stood: a second tap isn't its answer.
@@ -951,9 +967,16 @@ A.nmSave = function () {
   S.busy.nm = true;
   api('PATCH', '/api/devices/' + sh.dev, body).then(function (r) {
     S.busy.nm = false;
+    sh.err = sh.bad = null;
     if (!r.ok) {
-      sh.err = errText(r);
-      if (!sh.step) S.focusId = 'nm';
+      var ids = (r.data && r.data.names || []).map(function (x) {
+        var id = x.ep ? 'nk' + x.ep : 'nm';
+        sh.bad = sh.bad || {};
+        sh.bad[id] = {v: x.ep ? body.eps[x.ep] : body.name, why: nmWhy(sh, r, x)};
+        return id;
+      });
+      if (!ids.length) sh.err = errText(r);
+      if (ids.length || !sh.step) S.focusId = ids[0] || 'nm';
     } else if (more && S.sheet === sh) {
       sh.step = 1;
       sh.moved = sh.from = Date.now();

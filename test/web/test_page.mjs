@@ -772,6 +772,70 @@ const pad = async (p, m, lang) => {
   ok(all.filter((x, i) => i !== 4).every(x => sheet.includes(x)) && sheet.includes(w('閱讀', 'Reading')), lang + ': all eight are offered', sheet);
   await pic('trigger');
 };
+// Names that are in use: each field says so itself, and who has it.
+const namesTaken = async (p, m, lang) => {
+  const {act} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b;
+  const pic = async n => {
+    for (const [tag, width, dark] of [['', 390, false], ['-dark', 390, true], ['-320', 320, false]]) {
+      await p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true});
+      await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]});
+      await sleep(300);
+      ok(await p.run(`document.documentElement.scrollWidth<=innerWidth`), `${lang} ${n} fits in ${width}`);
+      if (SHOTS) await p.shot(join(SHOTS, `names-${lang}-${n}${tag}.png`));
+    }
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'light'}]});
+  };
+  const list = async () => (await m.get('devices')).devices, save = () => p.run(`document.querySelector('.sheet button[type=submit]').click()`);
+  // What is wrong, by field, and whether all of it can be seen above the buttons.
+  const wrong = () => p.run(`[...document.querySelectorAll('.sheet .fe')].map(e=>e.previousElementSibling.id+': '+e.innerText)`);
+  const seen = () => p.run(`(f=>{const e=f.nextElementSibling.getBoundingClientRect(),b=document.querySelector('.sheet .row2').getBoundingClientRect();return f.getAttribute('aria-invalid')==='true'&&f.getAttribute('aria-describedby')===f.nextElementSibling.id&&e.bottom<=b.top&&f.getBoundingClientRect().top>0})(document.activeElement)`);
+  const open = async () => { await act('names'); await p.until(`document.querySelectorAll('.sheet input[id^=nk]').length===8`, 'the sheet has all names'); await sleep(450); };
+  const gone = () => p.until(`!document.querySelector('.sheet')`, 'stored');
+  await m.api('PUT', '/api/lang', {lang});
+  await m.poke({found: [['pad', 0x3D09]]});
+  await m.poke({known: 0x3D09});
+  const id = (await list()).find(d => d.ieee.endsWith('3D09')).ieee, keys = async () => (await list()).find(d => d.ieee === id).eps.map(e => e.name || '');
+  const lamp = (await list()).find(d => d.name && d.type === 'router' && d.eps.length === 1 && d.eps[0].in.includes(8)), wall = (await list()).find(d => d.type === 'router' && d.eps.filter(e => e.name && e.in.includes(6)).length > 1);
+  const remote = (await list()).find(d => d.model === 'TS0044');
+  await m.api('PATCH', '/api/devices/' + id, {name: 'Desk remote', eps: {5: 'Reading', 6: 'Dining'}});
+  await p.open(m.base + '/?names' + lang + '#device/' + id);
+  await open();
+  await p.type('nk3', 'reading');
+  await p.type('nk7', lamp.name);
+  await save();
+  await p.until(`document.querySelectorAll('.sheet .fe').length===2`, 'both that are in use');
+  await sleep(500);
+  const two = await wrong();
+  ok(two[0] === 'nk3: ' + w('第 5 鍵也叫這個名稱，請換一個。', 'Key 5 has this name as well. Choose another one.') && two[1] === 'nk7: ' + w('另一個裝置（燈）已經叫這個名稱，請換一個。', 'Another device (Lamp) already has this name. Choose another one.'), lang + ': each at its own field, with who has it', two);
+  ok(await p.run(`document.activeElement.id`) === 'nk3' && await seen(), lang + ': the first of them is ready to be changed, and what is wrong can be read');
+  ok(await p.run(`document.querySelectorAll('.sheet .badb').length`) === 2, 'no other field is marked');
+  await pic('two');
+  await p.type('nk3', 'Evening');
+  await p.until(`document.querySelectorAll('.sheet .fe').length===1`, 'once it is another name it is no longer wrong');
+  const at = wall.eps.findIndex(e => e.name) , key = wall.eps[at];
+  await p.type('nk7', key.name);
+  await save();
+  await p.until(`document.activeElement.id==='nk7'&&document.querySelector('.sheet .fe')?.innerText.includes(${JSON.stringify(wall.name)})`, 'the next one');
+  await sleep(500);
+  ok((await wrong()).join() === 'nk7: ' + w(`「${wall.name}」的第 ${at + 1} 鍵已經叫這個名稱，請換一個。`, `Key ${at + 1} of ${wall.name} already has this name. Choose another one.`) && await seen(), lang + ': which key of which device', await wrong());
+  await pic('key');
+  ok((await keys()).join() === ',,,,Reading,Dining,,', 'nothing was stored meanwhile');
+  await p.type('nk7', '');
+  await p.type('nm', lamp.name);
+  await save();
+  await p.until(`document.activeElement.id==='nm'&&document.querySelectorAll('.sheet .fe').length===1`, 'the name of the device itself');
+  await p.type('nm', 'Desk remote');
+  // Two keys change theirs, and one is called like a key of another remote.
+  await p.type('nk5', 'Dining');
+  await p.type('nk6', 'Reading');
+  const theirs = remote.eps.find(e => e.name)?.name || 'Movie';
+  await m.api('PATCH', '/api/devices/' + remote.ieee, {eps: {[remote.eps[0].id]: theirs}});
+  await p.type('nk8', theirs);
+  await save();
+  await gone();
+  ok((await keys()).join() === `,,Evening,,Dining,Reading,,${theirs}`, lang + ': all of it is stored', await keys());
+};
 // One that was here before is paired again, as a sensor may want after its
 // battery was changed: it comes back as itself, and nothing is asked of anybody.
 const guideBack = async (p, m, lang) => {
@@ -2198,11 +2262,11 @@ const mqttCopies = async (p, m, lang) => {
   const hall = devs.find(d => d.ieee === HALL);
   await open('topics/' + HALL);
   await shot('keys');
-  await m.api('PATCH', '/api/devices/' + HALL, {eps: {1: devs.find(d => d.ieee === LAMP).name.toUpperCase()}});
+  await m.poke({called: {[HALL]: {1: devs.find(d => d.ieee === LAMP).name.toUpperCase()}}});
   await p.until(`[...document.querySelectorAll('.tpc')].some(e=>e.innerText.includes('"Endpoint":1'))`, 'by its number then', 8000);
   ok((await all()).some(([x, , text]) => x === JSON.stringify({Device: hall.name, Endpoint: 1, Send: {Power: 1}}) && text.includes(zh ? '：0 關' : ': 0 off')), 'and it says which key', await all());
   await shot('twice');
-  await m.api('PATCH', '/api/devices/' + HALL, {name: devs.find(d => d.ieee === LAMP).name.toLowerCase()});
+  await m.poke({called: {[HALL]: {0: devs.find(d => d.ieee === LAMP).name.toLowerCase()}}});
   await p.until(`[...document.querySelectorAll('.tpc')].some(e=>e.innerText.includes('"Device":"0x${HALL}","Endpoint":1'))`, 'by its address when the device\'s name is there twice, too', 8000);
   await m.api('PATCH', '/api/devices/' + HALL, {name: hall.name, eps: {1: hall.eps[0].name || ''}});
   await open('topics/' + LAMP);
@@ -3025,6 +3089,8 @@ const FLOWS = {
   },
   guideEn: (p, m) => guide(p, m, 'en'),
   guideZh: (p, m) => guide(p, m, 'zh-Hant'),
+  namesEn: (p, m) => namesTaken(p, m, 'en'),
+  namesZh: (p, m) => namesTaken(p, m, 'zh-Hant'),
   padEn: (p, m) => pad(p, m, 'en'),
   padZh: (p, m) => pad(p, m, 'zh-Hant'),
   guideBackEn: (p, m) => guideBack(p, m, 'en'),

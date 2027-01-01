@@ -298,47 +298,45 @@ static bool keep_names(void *ctx, const char *line)
     return true;
 }
 
-// Whether o has that name in the way of endpoint ep of d, 0 for d itself. Keys of
-// two remotes may share one, since they may well switch the same lamps.
-static bool in_the_way(const zb_dev_t *o, const char *name, const zb_dev_t *d, int ep)
+// The endpoint of o whose name is in the way of one for endpoint ep of d, 0 for
+// o itself, -1 without any. Keys of two remotes may share one, since they may
+// well switch the same lamps.
+static int in_the_way(const zb_dev_t *o, const char *name, const zb_dev_t *d, int ep)
 {
+    const bool key = ep && zb_dev_only_tells(d, (uint8_t)ep);
     for (int i = -1; i < o->n_ep; i++) {
         const char *n = i < 0 ? o->name : o->ep[i].name;
         const int e = i < 0 ? 0 : o->ep[i].id;
-        if (n && !strcasecmp(n, name) && (o != d || e != ep) &&
-            !(o != d && ep && e && zb_dev_only_tells(d, (uint8_t)ep) && zb_dev_only_tells(o, (uint8_t)e))) {
-            return true;
+        if (n && !strcasecmp(n, name) && !(key && e && zb_dev_only_tells(o, (uint8_t)e))) {
+            return e;
         }
     }
-    return false;
+    return -1;
 }
 
-// Whether that is somebody's address instead of a name.
-static bool addressed(const zb_dev_t *o, uint8_t e, const char *name)
+// Somebody other than d already has it: commands by name need them apart. *who
+// and *at say which one, as far as that is known.
+static bool taken(const char *name, const zb_dev_t *d, int ep, const zb_dev_t **who, int *at)
 {
-    const char *n = o ? o->name : NULL;
-    for (int i = 0; o && e && i < o->n_ep; i++) {
-        n = o->ep[i].id == e ? o->ep[i].name : n;
-    }
-    return o && (!n || strcasecmp(n, name));
-}
-
-// Another device or endpoint already has it: commands by name need them apart.
-static bool taken(const char *name, const zb_dev_t *d, int ep)
-{
+    *who = NULL;
+    *at = 0;
     if (!name || !*name) {
         return false;
     }
     for (const zb_dev_t *o = zb_net_devices(); o; o = o->next) {
-        if (in_the_way(o, name, d, ep)) {
+        if (o != d && (*at = in_the_way(o, name, d, ep)) >= 0) {
+            *who = o;
             return true;
         }
     }
     for (int i = 0; i < sensors_count(); i++) {
-        if (in_the_way(sensors_at(i), name, d, ep)) {
+        const zb_dev_t *o = sensors_at(i);
+        if (o != d && (*at = in_the_way(o, name, d, ep)) >= 0) {
+            *who = o;
             return true;
         }
     }
+    *at = 0;
     const cJSON *n;
     cJSON_ArrayForEach(n, s.off_names)
     {
@@ -346,17 +344,22 @@ static bool taken(const char *name, const zb_dev_t *d, int ep)
             return true;
         }
     }
+    // What is an address means the one that has it, unless it is called so.
     uint8_t e = 0;
     const zb_dev_t *o = zb_net_find(name, &e);
-    if (!o) {
-        o = sensors_find(name, &e);
+    o = o ? o : sensors_find(name, &e);
+    if (o && o != d && !e && (!o->name || strcasecmp(o->name, name))) {
+        *who = o;
+        return true;
     }
-    return addressed(o, e, name) && (o != d || e != ep);
+    return false;
 }
 
 bool bridge_free_name(const char *name)
 {
-    return name && *name && zb_name_valid(name) && !taken(name, NULL, 0);
+    const zb_dev_t *who;
+    int at;
+    return name && *name && zb_name_valid(name) && !taken(name, NULL, 0, &who, &at);
 }
 
 // ---- The network's keys -------------------------------------------------------
@@ -2040,29 +2043,84 @@ const char *nb_bridge_permit(int seconds)
     return why;
 }
 
-const char *nb_bridge_device_edit(const char *ieee, const cJSON *body)
+// What a change says of the name of an endpoint, 0 for the device; NULL: nothing.
+static const cJSON *wanted(int ep, const cJSON *name, const cJSON *eps)
+{
+    const cJSON *e;
+    cJSON_ArrayForEach(e, eps)
+    {
+        if (ep && atoi(e->string ? e->string : "") == ep) {
+            return e;
+        }
+    }
+    return ep ? NULL : name;
+}
+
+static void complain(cJSON *wrong, int ep, const zb_dev_t *who, int at)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "ep", ep);
+    if (who) {
+        char ieee[20];
+        zb_ieee_text(ieee, who->ieee);
+        cJSON_AddStringToObject(o, "dev", ieee);
+        cJSON_AddNumberToObject(o, "at", at);
+    }
+    cJSON_AddItemToArray(wrong, o);
+}
+
+// Each name that can't be goes into wrong, and who has it. Those of the device
+// itself count as they will be afterwards, so that two keys can change theirs;
+// one that stays as it is is never in the way of the others being stored.
+static const char *names_check(const zb_dev_t *d, const cJSON *name, const cJSON *eps, cJSON *wrong)
+{
+    const cJSON *e;
+    if (name && (!cJSON_IsString(name) || !zb_name_valid(name->valuestring))) {
+        complain(wrong, 0, NULL, 0);
+    }
+    cJSON_ArrayForEach(e, eps)
+    {
+        const int id = atoi(e->string ? e->string : "");
+        if (!cJSON_IsString(e) || !zb_name_valid(e->valuestring) || id < 1 || id > 255 || !zb_dev_ep((zb_dev_t *)d, (uint8_t)id)) {
+            complain(wrong, id, NULL, 0);
+        }
+    }
+    if (cJSON_GetArraySize(wrong)) {
+        return "name";
+    }
+    bool fresh[ZB_EP_MAX + 1];
+    const char *after[ZB_EP_MAX + 1];
+    for (int i = 0; i <= d->n_ep; i++) {
+        const char *was = i ? d->ep[i - 1].name : d->name;
+        e = wanted(i ? d->ep[i - 1].id : 0, name, eps);
+        after[i] = e ? e->valuestring : was ? was : "";
+        fresh[i] = e && *e->valuestring && strcasecmp(e->valuestring, was ? was : "");
+    }
+    for (int i = 0; i <= d->n_ep; i++) {
+        const int ep = i ? d->ep[i - 1].id : 0;
+        const zb_dev_t *who = NULL;
+        int at = 0;
+        bool no = fresh[i] && taken(after[i], d, ep, &who, &at);
+        for (int k = 0; k <= d->n_ep && fresh[i] && !no; k++) {
+            no = k != i && (!fresh[k] || k < i) && !strcasecmp(after[i], after[k]);
+            who = no ? d : NULL;
+            at = no && k ? d->ep[k - 1].id : 0;
+        }
+        if (no) {
+            complain(wrong, ep, who, at);
+        }
+    }
+    return cJSON_GetArraySize(wrong) ? "name_taken" : NULL;
+}
+
+const char *nb_bridge_device_edit(const char *ieee, const cJSON *body, cJSON *wrong)
 {
     const char *why = NULL;
     lock();
     zb_dev_t *d = device(ieee);
     const cJSON *name = get(body, "name"), *eps = get(body, "eps"), *mqtt = get(body, "mqtt"), *e;
     const cJSON *fed = get(body, "fed"), *others = get(body, "others"), *relay = get(body, "relay");
-    if (!d) {
-        why = missing();
-    } else if (name && (!cJSON_IsString(name) || !zb_name_valid(name->valuestring))) {
-        why = "name";
-    } else if (name && taken(name->valuestring, d, 0)) {
-        why = "name_taken";
-    }
-    cJSON_ArrayForEach(e, eps)
-    {
-        int id = atoi(e->string ? e->string : "");
-        if (!why && (!cJSON_IsString(e) || !zb_name_valid(e->valuestring) || !zb_dev_ep(d, (uint8_t)id))) {
-            why = "name";
-        } else if (!why && taken(e->valuestring, d, id)) {
-            why = "name_taken";
-        }
-    }
+    why = d ? names_check(d, name, eps, wrong) : missing();
     if (!why && mqtt) {
         why = topics_check(mqtt);
     }
