@@ -100,8 +100,10 @@ static void add_psram(void)
     if (esp_psram_init() != ESP_OK) {
 #endif
         ESP_LOGE(TAG, "No PSRAM found; going on without it");
+#if !CONFIG_SPIRAM_MEMTEST // it writes over what has a fixed place there, so only before anything has
     } else if (!esp_psram_extram_test()) {
         ESP_LOGE(TAG, "The PSRAM fails its test; going on without it");
+#endif
     } else if (esp_psram_extram_add_to_heap_allocator() == ESP_OK) {
         heap_caps_malloc_extmem_enable(PSRAM_FROM);
         esp_psram_extram_reserve_dma_pool(PSRAM_SPARE);

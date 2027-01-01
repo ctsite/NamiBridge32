@@ -9,7 +9,8 @@ idf_component_register(
     SRCS "src/nb_thread.c" "src/rcp.c"
     INCLUDE_DIRS "include"
     REQUIRES nb_board esp_common
-    PRIV_REQUIRES nb_bridge nb_zigbee nb_net nb_settings heap log freertos esp_timer ${ot})
+    PRIV_REQUIRES nb_bridge nb_zigbee nb_net nb_settings heap log freertos esp_timer ${ot}
+    LDFRAGMENTS linker.lf)
 if(CONFIG_OPENTHREAD_BORDER_ROUTER)
     # OpenThread's memory comes from the PSRAM (nb_thread.c).
     target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_openthread_get_alloc_caps")

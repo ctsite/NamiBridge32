@@ -1,0 +1,9 @@
+# OpenThread is one object of 26 KB with a fixed place. Messages and all else it
+# takes while it runs go to the PSRAM by nb_thread.c.
+[mapping:nb_thread_openthread]
+archive: libopenthread.a
+entries:
+    if SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        instance (extram_bss)
+    else:
+        * (default)

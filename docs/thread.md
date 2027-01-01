@@ -34,7 +34,7 @@ An update of the radio that breaks off leaves it in its bootloader. The page the
 
 ## What it takes
 
-Measured on one board with Wi-Fi, Zigbee and Bluetooth running: 75 KB of internal memory free with Thread and 90 KB without, 44 KB at the lowest, in a connection over TLS. OpenThread's own buffers are in the PSRAM. The image is 2.2 MB below its slot.
+Measured on one board with Wi-Fi, Zigbee, Bluetooth and MQTT running: 104 KB of internal memory free with Thread, 58 KB at the lowest with six pages opened at once. Until OpenThread's own 26 KB and the fixed part of Wi-Fi, lwIP and Bluetooth went to the PSRAM it was 62 and 19 KB. **So this board's build doesn't start without its PSRAM**, which ESP-IDF tests before anything lies in it. The same test later, in `app_main`, writes over that memory, and the bridge stands still at its start. The image is 2.2 MB below its slot.
 
 ## What was tried
 

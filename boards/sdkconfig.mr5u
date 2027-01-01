@@ -16,13 +16,15 @@ CONFIG_ETH_USE_SPI_ETHERNET=y
 # The PSRAM is in the chip. The start gives it its addresses, before anything of
 # the flash is mapped: they share one table here, and later the flash would be
 # mapped over it. As on the Bridge Pro it joins the heap in app_main (hence
-# MEMMAP), and only when it passes a test.
+# MEMMAP). What never moves is there from the start: OpenThread's 26 KB
+# (nb_thread) and what ESP-IDF puts there of Wi-Fi, lwIP and Bluetooth. So it is
+# tested before that, and this board doesn't start without it.
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_QUAD=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_BOOT_INIT=y
-CONFIG_SPIRAM_MEMTEST=n
-CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_MEMTEST=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_USE_MEMMAP=y
 CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y
 
