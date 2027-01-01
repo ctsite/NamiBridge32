@@ -50,7 +50,7 @@ static const char *TAG = "thread";
 
 #define STEADY_MS (10 * 60 * 1000)      // so long without a fault, and the faults before are forgotten
 #define FAULTS_MAX 3
-#define BORDER_AGAIN_MS 30000
+#define BORDER_AGAIN_MS 30000           // doubled each time, up to 16 minutes: Thread is down for a moment at each try
 #define AFTER_START_US (40 * 1000000LL) // Bluetooth first: a crash within its 30 seconds counts as its own
 
 typedef enum { T_OFF, T_STARTING, T_NO_FIRMWARE, T_OLD_FIRMWARE, T_NEW_FIRMWARE, T_FAILED, T_RUNNING, T_UPDATING } state_t;
@@ -63,7 +63,9 @@ static struct {
     bool begun;             // OpenThread's event descriptors are there
     bool border;            // the border router is up, on this interface:
     esp_netif_t *via;
-    uint32_t border_ms;     // when it last failed to start, or 0
+    unsigned border_fails;  // how often in a row it didn't start
+    uint32_t border_ms;     // when it was last tried
+    esp_netif_t *tried;     // and where
     SemaphoreHandle_t quiet; // its queue is empty
     SemaphoreHandle_t there; // whoever reads from OpenThread has it, and its end waits for that
     uint32_t since_ms;
@@ -235,15 +237,23 @@ static bool begin(void)
 // that is still in there when the border router ends crashes the bridge: its
 // interface is gone by then. So nothing more goes in, and what is there is done
 // first. Who is refused throws the message away, but for UDP's, which would
-// lose its memory and does no harm: that is let in.
+// lose its memory and does no harm: that is let in. And the border router's own
+// word that the interface has changed, which comes with nothing and often
+// outside of any packet, may not be refused, or it ends the program. It isn't
+// passed on: the border router ends, and a new one looks for itself.
 static volatile bool s_hush;
 static TaskHandle_t s_network;
 
 esp_err_t __real_esp_openthread_task_queue_post(void (*task)(void *), void *arg);
 esp_err_t IRAM_ATTR __wrap_esp_openthread_task_queue_post(void (*task)(void *), void *arg)
 {
-    if (s_hush && xPortCanYield() && xTaskGetCurrentTaskHandle() == s_network && ip_current_header_proto() != IP_PROTO_UDP) {
-        return ESP_ERR_INVALID_STATE;
+    if (s_hush && xPortCanYield() && xTaskGetCurrentTaskHandle() == s_network) {
+        if (!arg) {
+            return ESP_OK;
+        }
+        if (!(ip4_current_header() || ip6_current_header()) || ip_current_header_proto() != IP_PROTO_UDP) {
+            return ESP_ERR_INVALID_STATE;
+        }
     }
     return __real_esp_openthread_task_queue_post(task, arg);
 }
@@ -262,14 +272,20 @@ static esp_err_t hush(void *arg)
     return __real_esp_openthread_task_queue_post(all_done, arg);
 }
 
+// Without OpenThread's lock: its own task has to come to the end of the queue.
+static void quiet(void)
+{
+    xSemaphoreTake(s.quiet, 0);
+    if (esp_netif_tcpip_exec(hush, s.quiet) != ESP_OK || xSemaphoreTake(s.quiet, pdMS_TO_TICKS(5000)) != pdTRUE) {
+        ESP_LOGW(TAG, "OpenThread's queue didn't empty");
+    }
+}
+
 // Between which networks it routes is settled when the border router starts.
 static void border(esp_netif_t *via)
 {
     if (s.border) {
-        xSemaphoreTake(s.quiet, 0);
-        if (esp_netif_tcpip_exec(hush, s.quiet) != ESP_OK || xSemaphoreTake(s.quiet, pdMS_TO_TICKS(5000)) != pdTRUE) {
-            ESP_LOGW(TAG, "OpenThread's queue didn't empty");
-        }
+        quiet();
     }
     esp_openthread_lock_acquire(portMAX_DELAY);
     otInstance *ot = esp_openthread_get_instance();
@@ -286,7 +302,11 @@ static void border(esp_netif_t *via)
         ESP_LOG_LEVEL(err == ESP_OK ? ESP_LOG_INFO : ESP_LOG_ERROR, TAG, "Border router on %s: %s", esp_netif_get_desc(via),
                       esp_err_to_name(err));
         if (err != ESP_OK) { // whatever of it began, and another try later
+            esp_openthread_lock_release();
+            quiet();
+            esp_openthread_lock_acquire(portMAX_DELAY);
             esp_openthread_border_router_deinit();
+            s_hush = false;
         }
         if (!otDatasetIsCommissioned(ot)) {
             dataset_new(ot);
@@ -294,8 +314,16 @@ static void border(esp_netif_t *via)
         enable(ot, true);
     }
     s.via = s.border ? via : NULL;
-    s.border_ms = via && !s.border ? now_ms() : 0;
+    s.border_fails = via && !s.border ? s.border_fails + 1 : 0;
+    s.border_ms = now_ms();
+    s.tried = via;
     esp_openthread_lock_release();
+}
+
+static bool border_due(const esp_netif_t *via)
+{
+    const unsigned more = s.border_fails > 5 ? 5 : s.border_fails ? s.border_fails - 1 : 0;
+    return via != s.via && (!s.border_fails || via != s.tried || now_ms() - s.border_ms >= (uint32_t)BORDER_AGAIN_MS << more);
 }
 
 static const char *replace(const otOperationalDatasetTlvs *t)
@@ -393,7 +421,7 @@ static void thread_task(void *arg)
                 nb_bridge_radio2_reset(true);
                 s_kept.running = 0;
                 xSemaphoreGive(s.radio);
-            } else if (via != s.via && (!s.border_ms || now_ms() - s.border_ms >= BORDER_AGAIN_MS)) {
+            } else if (border_due(via)) {
                 border(via);
             } else if (s_kept.faults && now_ms() - s.since_ms > STEADY_MS) {
                 s_kept.faults = 0;

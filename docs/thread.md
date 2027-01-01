@@ -18,7 +18,7 @@ It is the feature `thread`, `CONFIG_NB_THREAD`, which needs a second radio (`USE
 
 - A network of its own gets random keys, and the channel of 25, 15 and 20 that is at least five away from Zigbee's. The two radios are a few centimetres apart. Who else is on that channel isn't looked at.
 - It is kept in `nvs`, where OpenThread puts it, and a factory reset takes it away.
-- The border router uses the cable when there is one, and Wi-Fi otherwise, and changes when that does.
+- The border router uses the cable when there is one, and Wi-Fi otherwise, and changes when that does. One that doesn't start is tried again after half a minute, then ever more rarely, up to every 16 minutes, since Thread is down for a moment at each try.
 - IPv6 is in this board's build for it. **The bridge's own page stays on IPv4** (`components/nb_web/httpd_ipv4.h`): many routers let IPv6 through from outside, and the page may have no password.
 
 ## When the radio fails
