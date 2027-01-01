@@ -19,6 +19,9 @@ typedef struct {
     // What a test sets up.
     uint8_t version;        // EZSP protocol, 19
     bool silent;            // nothing answers
+    int lines;              // speeds its firmware may have, 0: one; and which it has,
+    int line, host_line;    // and which one the host tries
+    int unheard;            // bytes the host sent at another one
     int lose_percent;       // frames lost, both ways
     int garble_percent;     // frames with a flipped bit
     bool refuse_sends;      // out of message buffers

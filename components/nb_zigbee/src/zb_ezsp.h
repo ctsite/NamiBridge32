@@ -31,6 +31,7 @@ void ezsp_stop(void);
 void ezsp_poll(uint32_t wait_ms);
 ezsp_link_t ezsp_link(void);
 bool ezsp_ready(void);      // up, with the version handshake done
+bool ezsp_heard(void);      // it announced itself since ezsp_connect()
 
 // Sends a command and waits for its reply. False when the NCP doesn't answer
 // or doesn't know the command; a dead link becomes EZSP_FAILED.

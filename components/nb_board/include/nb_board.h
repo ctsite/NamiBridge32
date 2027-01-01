@@ -48,8 +48,8 @@
 #define NB_RADIO_RX 18
 #define NB_RADIO_RESET 21      // low resets
 #define NB_RADIO_BOOT 16       // low during a reset enters the bootloader
-// RTS 14 and CTS 15 are wired as well, and left alone: SMLIGHT's own firmware
-// for this radio is told to do without them.
+#define NB_RADIO_RTS 14        // builds of its firmware for 460800 baud need both
+#define NB_RADIO_CTS 15
 
 // Radio 2 has nothing to do. It stays in reset, or it might send beside radio 1.
 #define NB_RADIO2_RESET 13     // low resets

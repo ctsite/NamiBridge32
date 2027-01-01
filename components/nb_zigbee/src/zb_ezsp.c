@@ -33,6 +33,7 @@ static struct {
     uint32_t waiting_since; // for an RSTACK
     uint8_t reset_tries;
     bool ready;             // the version handshake is done
+    bool heard;
     bool resync;            // an RSTACK came while it ran
 
     uint8_t rx[256];
@@ -213,7 +214,7 @@ static void take_frame(uint8_t *f, size_t n)
             return;
         }
         s.link = EZSP_UP;
-        s.resync = true;
+        s.heard = s.resync = true;
         s.rx_num = s.tx_num = 0;
         s.tx_waiting = s.tx_nak = s.rejecting = false;
         return;
@@ -402,7 +403,9 @@ void ezsp_poll(uint32_t wait_ms)
         return;
     }
     if (s.link == EZSP_RESETTING && now() - s.waiting_since > RSTACK_TIMEOUT) {
-        if (s.reset_tries >= 3) {
+        // At the wrong speed asking again is of no use, and with RTS and CTS
+        // it may not even get out.
+        if (s.reset_tries >= 3 || s.port->next_line) {
             s.link = EZSP_FAILED;
             return;
         }
@@ -432,6 +435,11 @@ ezsp_link_t ezsp_link(void)
 bool ezsp_ready(void)
 {
     return s.link == EZSP_UP && s.ready;
+}
+
+bool ezsp_heard(void)
+{
+    return s.heard;
 }
 
 bool ezsp_cmd(uint16_t id, const zb_wr_t *args, ezsp_frame_t *reply)

@@ -18,10 +18,52 @@
 // radio there, or nothing.
 #define HAS_UART (NB_RADIO_TX >= 0 || CONFIG_NB_BOARD_EMULATOR)
 
+#ifdef NB_RADIO_RTS
+// The firmware for this radio comes in two kinds: newer builds are fast and
+// need RTS and CTS, what the board is sold with is neither.
+static const struct {
+    int baud;
+    bool flow;
+} LINES[] = {{460800, true}, {115200, false}};
+#define N_LINES (sizeof(LINES) / sizeof(LINES[0]))
+static size_t s_line;
+
+static void line_set(int baud, bool flow)
+{
+    uart_set_hw_flow_ctrl(PORT, flow ? UART_HW_FLOWCTRL_CTS_RTS : UART_HW_FLOWCTRL_DISABLE, 100);
+    if (!flow) {
+        uart_set_rts(PORT, 1); // "go on", for whoever looks at it
+    }
+    uart_set_baudrate(PORT, (uint32_t)baud);
+}
+
+static void port_next_line(void *ctx)
+{
+    (void)ctx;
+    const int was = LINES[s_line].baud;
+    s_line = (s_line + 1) % N_LINES;
+    ESP_LOGI("radio", "Nothing heard at %d baud, trying %d", was, LINES[s_line].baud);
+}
+#endif
+
 static void port_write(void *ctx, const uint8_t *p, size_t n)
 {
     (void)ctx;
-#if HAS_UART
+#ifdef NB_RADIO_RTS
+    // A radio that says "stop" and then nothing more must not hold up this task:
+    // uart_write_bytes() would wait for it forever.
+    while (n) {
+        const int k = uart_tx_chars(PORT, (const char *)p, (uint32_t)n);
+        if (k > 0) {
+            p += k;
+            n -= (size_t)k;
+        }
+        if (n && uart_wait_tx_done(PORT, pdMS_TO_TICKS(300)) != ESP_OK) {
+            ESP_LOGW("radio", "The radio takes nothing");
+            return; // no answer comes, and that leads to a reset
+        }
+    }
+#elif HAS_UART
     uart_write_bytes(PORT, p, n);
 #else
     (void)p;
@@ -59,6 +101,10 @@ static void port_reset(void *ctx, bool bootloader)
 #if NB_RADIO_RESET >= 0
     gpio_set_level(NB_RADIO_BOOT, bootloader ? 0 : 1);
     gpio_set_level(NB_RADIO_RESET, 0);
+#ifdef NB_RADIO_RTS
+    // Its bootloader has a speed of its own.
+    line_set(bootloader ? 115200 : LINES[s_line].baud, !bootloader && LINES[s_line].flow);
+#endif
     vTaskDelay(pdMS_TO_TICKS(20));
     uart_flush_input(PORT);
     gpio_set_level(NB_RADIO_RESET, 1);
@@ -113,7 +159,11 @@ void radio_sleep(void)
 const zb_port_t *radio_port(void)
 {
     static const zb_port_t P = {.write = port_write, .read = port_read, .reset = port_reset, .now_ms = port_now,
-                                .random = port_random, .log = port_log};
+                                .random = port_random, .log = port_log,
+#ifdef NB_RADIO_RTS
+                                .next_line = port_next_line,
+#endif
+    };
 #if HAS_UART
     static bool ready;
     if (!ready) {
@@ -142,7 +192,9 @@ const zb_port_t *radio_port(void)
         };
         ESP_ERROR_CHECK(uart_driver_install(PORT, 4096, 0, 0, NULL, 0));
         ESP_ERROR_CHECK(uart_param_config(PORT, &uart));
-#if NB_RADIO_TX >= 0
+#ifdef NB_RADIO_RTS
+        ESP_ERROR_CHECK(uart_set_pin(PORT, NB_RADIO_TX, NB_RADIO_RX, NB_RADIO_RTS, NB_RADIO_CTS));
+#elif NB_RADIO_TX >= 0
         ESP_ERROR_CHECK(uart_set_pin(PORT, NB_RADIO_TX, NB_RADIO_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 #endif
     }

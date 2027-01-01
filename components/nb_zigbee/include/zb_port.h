@@ -18,6 +18,9 @@ typedef struct {
     size_t (*read)(void *ctx, uint8_t *p, size_t max, uint32_t ms);
     // Resets the radio with its pin, into its firmware or its bootloader.
     void (*reset)(void *ctx, bool bootloader);
+    // For a radio whose firmware comes in builds of different speeds: the next
+    // reset into its firmware is for the next of them. NULL: there is only one.
+    void (*next_line)(void *ctx);
     uint32_t (*now_ms)(void *ctx); // wraps after 49 days: compare differences
     void (*random)(void *ctx, uint8_t *p, size_t n); // good enough for keys
     void (*log)(void *ctx, char level, const char *tag, const char *msg); // level: E, W, I, D

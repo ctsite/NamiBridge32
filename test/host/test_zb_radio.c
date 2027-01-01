@@ -266,6 +266,58 @@ static void trouble(void)
     CHECK(R->state() == ZB_RADIO_OFF);
 }
 
+// A radio whose firmware comes in two speeds.
+static void speeds(void)
+{
+    ncp_new();
+    ncp.lines = 2;
+    start();
+    CHECK(until(ZB_RADIO_NO_NETWORK, 5000));
+    CHECK(ncp.hw_resets == 1 && ncp.host_line == 0);
+
+    // The other one: found after one try, and nothing was said at the wrong one.
+    ncp_new();
+    ncp.lines = 2;
+    ncp.line = 1;
+    start();
+    uint32_t from = ncp.clock;
+    CHECK(until(ZB_RADIO_NO_NETWORK, 10000));
+    CHECK(ncp.host_line == 1 && ncp.hw_resets == 2 && !ncp.unheard);
+    CHECK(ncp.clock - from < 5000);
+
+    // It stays with it through a crash of the radio.
+    ncp_crash();
+    run(5000);
+    CHECK(until(ZB_RADIO_NO_NETWORK, 10000));
+    CHECK(ncp.host_line == 1 && !ncp.unheard);
+
+    // Firmware of the other speed went in: an update ends with a start.
+    ncp.line = 0;
+    start();
+    CHECK(until(ZB_RADIO_NO_NETWORK, 10000));
+    CHECK(ncp.host_line == 0);
+
+    // Too old at the second speed is still too old, and not silent.
+    ncp_new();
+    ncp.lines = 2;
+    ncp.line = 1;
+    ncp.version = 13;
+    start();
+    CHECK(until(ZB_RADIO_OLD_FIRMWARE, 10000));
+    CHECK(!strcmp(zb_radio_ezsp.version(), "EZSP 13"));
+
+    // Nobody there: both are tried, twice, and again a minute later.
+    ncp_new();
+    ncp.lines = 2;
+    ncp.line = 1;
+    ncp.silent = true;
+    start();
+    CHECK(until(ZB_RADIO_NO_ANSWER, 20000));
+    CHECK(ncp.hw_resets == 4);
+    ncp.silent = false;
+    CHECK(until(ZB_RADIO_NO_NETWORK, 80000));
+}
+
 int main(int argc, char **argv)
 {
     ncp_verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -273,5 +325,6 @@ int main(int argc, char **argv)
     any_key();
     messages();
     trouble();
+    speeds();
     return report("test_zb_radio");
 }

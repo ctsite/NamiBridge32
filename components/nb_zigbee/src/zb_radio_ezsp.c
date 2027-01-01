@@ -497,6 +497,9 @@ static void ez_poll(uint32_t wait_ms)
         uint8_t nobody[16]; // wait all the same: the caller's loop has no other pause
         s.port->read(s.port->ctx, nobody, sizeof(nobody), wait_ms);
         if (s.state == ZB_RADIO_NO_ANSWER && (int32_t)(now() - s.retry_at) >= 0) {
+            if (s.port->next_line) {
+                s.failures = 2; // room for both speeds
+            }
             hard_start();
         }
         return;
@@ -510,6 +513,9 @@ static void ez_poll(uint32_t wait_ms)
         return;
     }
     if (link == EZSP_FAILED) {
+        if (!ezsp_heard() && s.port->next_line) {
+            s.port->next_line(s.port->ctx);
+        }
         ezsp_stop();
         // A crash or a glitch is over with one reset; a radio that keeps
         // failing is tried once a minute.

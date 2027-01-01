@@ -628,6 +628,10 @@ static void port_write(void *ctx, const uint8_t *p, size_t n)
     if (ncp.silent) {
         return;
     }
+    if (ncp.host_line != ncp.line) {
+        ncp.unheard += (int)n;
+        return;
+    }
     while (n--) {
         uint8_t b = *p++;
         if (b == 0x11 || b == 0x13) {
@@ -678,7 +682,8 @@ static size_t port_read(void *ctx, uint8_t *p, size_t max, uint32_t ms)
     }
     size_t n = 0;
     while (n < max && m.out_used) {
-        p[n++] = m.out[m.out_head];
+        // At another speed whatever comes is something else.
+        p[n++] = ncp.host_line == ncp.line ? m.out[m.out_head] : (uint8_t)roll();
         m.out_head = (m.out_head + 1) % sizeof(m.out);
         m.out_used--;
     }
@@ -693,6 +698,12 @@ static void port_reset(void *ctx, bool bootloader)
     m.out_used = 0;
     m.rx_len = 0;
     boot(250);
+}
+
+static void port_next_line(void *ctx)
+{
+    (void)ctx;
+    ncp.host_line = (ncp.host_line + 1) % ncp.lines;
 }
 
 static uint32_t port_now(void *ctx)
@@ -721,7 +732,10 @@ const zb_port_t *ncp_port(void)
 {
     static const zb_port_t port = {.write = port_write, .read = port_read, .reset = port_reset, .now_ms = port_now,
                                    .random = port_random, .log = port_log};
-    return &port;
+    static zb_port_t more;
+    more = port;
+    more.next_line = port_next_line;
+    return ncp.lines ? &more : &port;
 }
 
 void ncp_new(void)
