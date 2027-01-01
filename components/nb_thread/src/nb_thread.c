@@ -599,7 +599,6 @@ static int digit(char c)
 const char *nb_thread_network_set(const char *hex)
 {
     otOperationalDatasetTlvs t = {0};
-    otOperationalDataset d;
     const size_t n = strlen(hex);
     if (!n || n % 2 || n / 2 > sizeof(t.mTlvs)) {
         return "bad_dataset";
@@ -612,15 +611,10 @@ const char *nb_thread_network_set(const char *hex)
         t.mTlvs[i / 2] = (uint8_t)(a << 4 | b);
     }
     t.mLength = (uint8_t)(n / 2);
-    // All that makes a network: an active dataset, whole.
-    if (otDatasetParseTlvs(&t, &d) != OT_ERROR_NONE || !d.mComponents.mIsNetworkKeyPresent || !d.mComponents.mIsChannelPresent ||
-        !d.mComponents.mIsPanIdPresent || !d.mComponents.mIsExtendedPanIdPresent || !d.mComponents.mIsNetworkNamePresent ||
-        !d.mComponents.mIsMeshLocalPrefixPresent || !d.mComponents.mIsActiveTimestampPresent) {
-        return "bad_dataset";
-    }
-    const char *why = ask(J_SET, &t);
+    // All that makes a network, an active dataset: of what is missing OpenThread
+    // would keep the former network's.
+    const char *why = otDatasetIsValid(&t, true) ? ask(J_SET, &t) : "bad_dataset";
     memset(&t, 0, sizeof(t));
-    memset(&d, 0, sizeof(d));
     return why;
 }
 
