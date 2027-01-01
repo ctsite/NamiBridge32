@@ -34,11 +34,11 @@ An update of the radio that breaks off leaves it in its bootloader. The page the
 
 ## What it takes
 
-Measured on one board with Wi-Fi, Zigbee, Bluetooth and MQTT running: 104 KB of internal memory free with Thread, 58 KB at the lowest with six pages opened at once. Until OpenThread's own 26 KB and the fixed part of Wi-Fi, lwIP and Bluetooth went to the PSRAM it was 62 and 19 KB. **So this board's build doesn't start without its PSRAM**, which ESP-IDF tests before anything lies in it. The same test later, in `app_main`, writes over that memory, and the bridge stands still at its start. The image is 2.2 MB below its slot.
+Measured on one board with Wi-Fi, Zigbee, Bluetooth and MQTT running: 135 KB of internal memory free with Thread, 81 KB at the lowest with six pages opened at once. Until the fixed part of OpenThread, Wi-Fi, lwIP and Bluetooth, and that of the bridge's own devices and triggers, went to the PSRAM it was 62 and 19 KB. **So this board's build doesn't start without its PSRAM**, which ESP-IDF tests before anything lies in it. The same test later, in `app_main`, writes over that memory, and the bridge stands still at its start. The image is 2.2 MB below its slot.
 
 ## What was tried
 
-On one SLZB-MR5U, over Wi-Fi: starting and stopping, a network of its own, credentials out and in again, made-up ones refused, an update that broke off and the one after it, a radio held in reset until Thread gave up, with Zigbee online throughout; and a computer in the home's network that reached the bridge's own address in the Thread network (`address` in `GET thread`), by the route the border router announces.
+On one SLZB-MR5U, over Wi-Fi: starting and stopping, a network of its own, credentials out and in again, made-up ones refused, an update that broke off and the one after it, a radio held in reset until Thread gave up, with Zigbee online throughout; and a computer in the home's network that reached the bridge's own address in the Thread network (`address` in `GET thread`), by the route the border router announces. Three hours with Zigbee, Thread, Bluetooth and MQTT on, a look a minute: always an answer, no restart, neither radio ever away, and as much memory free at the end as at the beginning. The bridge's page took some 2 seconds at first and often 5 to 20 in the second half. It went with the access point the board was on and not with its version or how long it had run, so most likely that was the Wi-Fi there.
 
 Each time Thread goes off and on some 70 bytes of internal memory are gone; why isn't known.
 
