@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Ethernet, on boards that have it. It runs beside Wi-Fi and is the
-// preferred route while it has an address: its route priority is above the
-// station's, so lwIP moves the default route (and the DNS servers that
-// belong to it) when the cable is plugged in or pulled out. That is for what
-// is beyond the home's network; __wrap_ip4_route_src_hook() is for what is in it.
+// preferred route while it has an address: net_active() names it then, and the
+// default route and the DNS servers go with that (way_out() in nb_net.c). That
+// is for what is beyond the home's network; __wrap_ip4_route_src_hook() is for
+// what is in it.
 
 #include <string.h>
 

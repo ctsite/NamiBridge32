@@ -793,8 +793,21 @@ static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data
 
 // ---- Either interface ----------------------------------------------------------
 
+// The way out of the home's network, and the name servers, go with the interface
+// that has an address. ESP-IDF's own choice goes by which one is up, and a cable
+// is that without an address as well: with its IPv6 one alone, or when its lease
+// has run out. Then nothing beyond the home was reached, though Wi-Fi was there.
+static void way_out(void)
+{
+    esp_netif_t *n = net_active();
+    if (n) {
+        esp_netif_set_default_netif(n);
+    }
+}
+
 void net_up(void)
 {
+    way_out();
     esp_timer_stop(g_net.offline_timer);
     net_mdns_up();
     net_sntp_up();
@@ -814,6 +827,7 @@ void net_up(void)
 // would bring the hotspot back, so a timer watches it.
 void net_lost(void)
 {
+    way_out();
     if (!nb_net_connected()) {
         // LOST_IP comes some two minutes after the network went: the time that
         // has passed since then counts.
