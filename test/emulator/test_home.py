@@ -4030,8 +4030,18 @@ def reads(b):
     check(b.api("GET", "bridge")["longest_ms"] < 3000, "the bridge went on meanwhile")
 
 
+def maker(b):
+    """The radio came with a network and told only half of it at first (came_with())."""
+    had = b.api("GET", "zigbee/network")
+    b.stop_qemu()
+    b.start()
+    b.online()
+    now = b.api("GET", "zigbee/network")
+    check((now["key"], now["ext_pan"], now["pan"]) == (had["key"], had["ext_pan"], had["pan"]), "the same network after a restart", had["pan"], now["pan"])
+
+
 PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
-         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156), "relay": (relay, 8160), "carry": (carry, 8164), "reads": (reads, 8168)}
+         "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156), "relay": (relay, 8160), "carry": (carry, 8164), "reads": (reads, 8168), "maker": (maker, 8172)}
 
 
 S3 = BUILD.name.endswith("s3")
@@ -4042,8 +4052,13 @@ def came_with(b):
     if not b.tested:
         return
     own = lambda: (lambda z: z["state"] == "online" and z.get("pan") != "0x5A17")(b.api("GET", "zigbee"))
+    if b.half:                     # the radio hasn't told whether it was a test or somebody's home
+        time.sleep(5)
+        check(not own() and "everybody knows" not in b.console(), "what it doesn't know it doesn't decide", b.api("GET", "zigbee"))
+        b.ask("half")
+        time.sleep(0 if S3 else 3)
     if S3 and b.tested < 0x3000:   # a maker's test, on a board that never ran Tasmota
-        soon("a network of its own instead of the maker's", own, 40)
+        soon("a network of its own instead of the maker's", own, 100 if b.half else 40)
         n = b.api("GET", "zigbee/network")
         check(n["key"].upper() != "01030507090B0D0F00020406080A0C0D" and n["ext_pan"].upper() != "DD" * 8, "with a key of its own", n)
         check(b.console().count("came with a network whose key everybody knows") == 1, "and it says so, once")
@@ -4057,7 +4072,8 @@ def run(name):
     start = time.monotonic()
     with tempfile.TemporaryDirectory() as work:
         b = Bench(work, port=port, radio=port + 1, control=port + 2)
-        b.tested = {"radio": 8192, "roles": 50000}.get(name, 0)
+        b.tested = {"radio": 8192, "roles": 50000, "maker": 8192}.get(name, 0)
+        b.half = name == "maker"
         try:
             b.start()
             b.set_up()

@@ -817,6 +817,7 @@ int main(int argc, char **argv)
         memcpy(ncp.net.key, KEY, sizeof(KEY));
         memset(ncp.net.ext_pan, 0xDD, 8);
         memset(ncp.net.tc_key, 0x21, 16);
+        ncp.half = getenv("FAKE_HOME_HALF"); // and it tells only half of it at first
     }
     ncp.away = without_power;
     for (int i = 0; i < (argc > 3 ? atoi(argv[3]) : 1) && n_sim + N(HOME) <= SIM_MAX; i++) {

@@ -70,6 +70,7 @@ class Bench:
         self.fresh = fresh
         self.copies = copies
         self.tested = 0         # frames sent in the network its radio came with, whose key is public
+        self.half = False       # and the radio doesn't tell how many, until told "half"
 
     # -- programs
     def start(self):
@@ -94,7 +95,8 @@ class Bench:
 
     def start_home(self):
         self.home = subprocess.Popen([str(FAKE_HOME), str(self.radio), str(self.control), str(self.copies)],
-                                     env={**os.environ, **({"FAKE_HOME_TESTED": str(self.tested)} if self.tested else {})})
+                                     env={**os.environ, **({"FAKE_HOME_TESTED": str(self.tested)} if self.tested else {}),
+                                          **({"FAKE_HOME_HALF": "1"} if self.half else {})})
 
     def stop_home(self):
         self.home.terminate()

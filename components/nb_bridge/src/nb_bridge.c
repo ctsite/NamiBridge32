@@ -451,21 +451,24 @@ static void network_fill(zb_network_t *n, const cJSON *doc)
 // with that one. Any other it goes on with, as its devices need no pairing then:
 // one that has sent more than a test does (the radio counts in steps of 4096),
 // and on a board that ran Tasmota, whose own default is such a key, each.
+// A radio that hasn't told how many yet is asked again within a minute, and its
+// network isn't kept before: one in the settings is never looked at again.
 #define TESTED_FRAMES 0x3000
-static bool from_the_maker(const zb_network_t *n)
+typedef enum { NOT_MAKERS, MAKERS, MAYBE_MAKERS } maker_t;
+static maker_t from_the_maker(const zb_network_t *n)
 {
 #ifdef USE_TASMOTA
     (void)n;
-    return false;
+    return NOT_MAKERS;
 #else
     zb_network_t was;
-    if (s.kept.pan || zb_net_devices() || !n->frame_counter || n->frame_counter > TESTED_FRAMES || !zb_net_key_public(n->key)) {
-        return false;
+    if (s.kept.pan || zb_net_devices() || n->frame_counter > TESTED_FRAMES || !zb_net_key_public(n->key)) {
+        return NOT_MAKERS;
     }
     cJSON *doc = nb_settings_load("zigbee");
     const bool had = doc && bridge_network_get(doc, &was);
     cJSON_Delete(doc);
-    return !had;
+    return had ? NOT_MAKERS : n->frame_counter ? MAKERS : MAYBE_MAKERS;
 #endif
 }
 
@@ -476,7 +479,11 @@ static void keep_network(void)
     if (s.erased || s.leave || s.fresh || !zb_net_network(&n)) {
         return;
     }
-    if (from_the_maker(&n)) {
+    const maker_t maker = from_the_maker(&n);
+    if (maker == MAYBE_MAKERS) {
+        return;
+    }
+    if (maker == MAKERS) {
         ESP_LOGW(TAG, "The radio came with a network whose key everybody knows: making one of our own");
         s.fresh = true; // leave_tick() and form_tick() do the rest
         s.form_wait = false;
