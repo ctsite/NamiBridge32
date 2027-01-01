@@ -4303,9 +4303,15 @@ const FLOWS = {
     // A chosen device: every step on its way, whatever is drawn faintly behind.
     await p.run(`location.hash='#map/${GARAGE}'`);
     await p.until(`document.body.innerText.includes('4 steps to the bridge')`);
+    // It no longer turns once one is chosen, and a name or a number that lies over
+    // another is left out from there: whoever turns it once sees them all.
+    const steps = ['20%', '53%', '70%', '85%', 'Garage switch', 'Study switch', 'Landing repeater', 'NamiBridge32 7F3A'];
     await p.run('window.drawn=[]');
-    // It turns, and a name that lies over another is left out for a moment.
-    await p.until(`['20%','53%','70%','85%','Garage switch','Study switch','Landing repeater','NamiBridge32 7F3A'].every(s=>window.drawn.includes(s))`, 'the strength and the name of every step');
+    for (let i = 0; i < 42; i++) {
+      await p.run(`document.querySelector('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`);
+    }
+    const unseen = await p.run(`${JSON.stringify(steps)}.filter(s=>!window.drawn.includes(s))`);
+    ok(!unseen.length, 'the strength and the name of every step', unseen);
     ok(/Signal\s+Good\s+Fair\s+Weak/.test(await p.run(`document.querySelector('.mkey').innerText`)), 'and what the colours mean');
   },
   async bridge(p, m) {
