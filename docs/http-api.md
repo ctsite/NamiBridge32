@@ -146,7 +146,7 @@ Only with the feature `thread` ([thread.md](thread.md)).
 
 | Request | |
 |---|---|
-| `GET thread` | `on`, `state` (`off`, `starting`, `running`, `updating`, `no_firmware`, `old_firmware`, `failed` with `error`: `crashes` or `memory`), `firmware` of its radio once it has answered. While it runs also `role` (`detached`, `child`, `router`, `leader`; the first means no network yet), `name`, `channel`, `pan`, `devices` that have registered with this border router, `routers`, `children`, `via` (`wifi`, `ethernet`), `others` (border routers in the same network), the prefixes `omr` and `on_link`, and `address`, the bridge's own within `omr`. Who can reach that from the home's network can reach Thread's devices |
+| `GET thread` | `on`, `state` (`off`, `starting`, `running`, `updating`, `no_firmware`, `old_firmware`, `failed` with `error`: `crashes` or `memory`), `firmware` of its radio once it has answered. While it runs also `role` (`detached`, `child`, `router`, `leader`; the first means no network yet), `name`, `channel`, `pan`, `devices` that have registered with this border router, `routers`, `children`, `via` (`wifi`, `ethernet`; missing while the border router isn't up, which is tried every half minute), `others` (border routers in the same network), the prefixes `omr` and `on_link`, and `address`, the bridge's own within `omr`. Who can reach that from the home's network can reach Thread's devices |
 | `PUT thread` | `{"on"}`. It needs no restart. On also ends `failed` |
 | `GET thread/network` | `{"dataset"}`, the active dataset in hex: the network **with its keys** |
 | `PUT thread/network` | `{"dataset"}` leaves the network and joins that one. `bad_dataset` unless it has everything a network needs |

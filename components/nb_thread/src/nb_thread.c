@@ -11,6 +11,7 @@
 #include <stdatomic.h>
 #include <string.h>
 
+#include "driver/uart.h"
 #include "esp_attr.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -23,10 +24,12 @@
 #include "esp_openthread_spinel.h"
 #include "esp_openthread_types.h"
 #include "esp_timer.h"
+#include "esp_vfs.h"
 #include "esp_vfs_eventfd.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/ip.h"
 #include "nb_bridge.h"
 #include "nb_net.h"
 #include "nb_settings.h"
@@ -48,6 +51,7 @@ static const char *TAG = "thread";
 #define API_MIN 4                       // of the radio's firmware: what ESP-IDF's OpenThread asks for
 #define STEADY_MS (10 * 60 * 1000)      // so long without a fault, and the faults before are forgotten
 #define FAULTS_MAX 3
+#define BORDER_AGAIN_MS 30000
 #define AFTER_START_US (40 * 1000000LL) // Bluetooth first: a crash within its 30 seconds counts as its own
 
 typedef enum { T_OFF, T_STARTING, T_NO_FIRMWARE, T_OLD_FIRMWARE, T_FAILED, T_RUNNING, T_UPDATING } state_t;
@@ -60,6 +64,9 @@ static struct {
     bool begun;             // OpenThread's event descriptors are there
     bool border;            // the border router is up, on this interface:
     esp_netif_t *via;
+    uint32_t border_ms;     // when it last failed to start, or 0
+    SemaphoreHandle_t quiet; // its queue is empty
+    SemaphoreHandle_t there; // whoever reads from OpenThread has it, and its end waits for that
     uint32_t since_ms;
     rcp_info_t rcp;
     zb_xmodem_t x;
@@ -91,6 +98,31 @@ static uint32_t now_ms(void)
 uint32_t __wrap_esp_openthread_get_alloc_caps(void)
 {
     return MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+}
+
+// ESP-IDF opens the radio's line anew when it is lost, and knows nothing of the
+// two wires that say "wait".
+static struct {
+    int uart, rts, cts;
+} s_line = {.uart = -1};
+
+esp_err_t __real__uart_set_pin6(uart_port_t uart, int tx, int rx, int rts, int cts, int dtr, int dsr);
+esp_err_t __wrap__uart_set_pin6(uart_port_t uart, int tx, int rx, int rts, int cts, int dtr, int dsr)
+{
+    if (uart == s_line.uart && rts == UART_PIN_NO_CHANGE && cts == UART_PIN_NO_CHANGE) {
+        rts = s_line.rts;
+        cts = s_line.cts;
+    }
+    return __real__uart_set_pin6(uart, tx, rx, rts, cts, dtr, dsr);
+}
+
+// The radio's interrupt comes while the flash is written, too, and then nothing
+// may run from there. ESP-IDF's own way to a task that waits for a socket as
+// well, as while a device's question for a name is under way, leads through the
+// flash. Both kinds are plain semaphores.
+void IRAM_ATTR __wrap_esp_vfs_select_triggered_isr(esp_vfs_select_sem_t sem, BaseType_t *woken)
+{
+    xSemaphoreGiveFromISR((SemaphoreHandle_t)sem.sem, woken);
 }
 
 // ---- The network --------------------------------------------------------------
@@ -171,7 +203,8 @@ static bool begin(void)
     bool flow;
     const int baud = nb_bridge_radio2_baud(&flow);
     int tx, rx;
-    const int uart = nb_bridge_radio2_hand_over(&tx, &rx);
+    const int uart = nb_bridge_radio2_hand_over(&tx, &rx, &s_line.rts, &s_line.cts);
+    s_line.uart = uart;
     c = (esp_openthread_config_t){
         .netif_config = ESP_NETIF_DEFAULT_OPENTHREAD(),
         .platform_config = {
@@ -198,27 +231,70 @@ static bool begin(void)
     return true;
 }
 
+// What comes from the home's network waits in OpenThread's queue, and a message
+// that is still in there when the border router ends crashes the bridge: its
+// interface is gone by then. So nothing more goes in, and what is there is done
+// first. Who is refused throws the message away, but for UDP's, which would
+// lose its memory and does no harm: that is let in.
+static volatile bool s_hush;
+static TaskHandle_t s_network;
+
+esp_err_t __real_esp_openthread_task_queue_post(void (*task)(void *), void *arg);
+esp_err_t IRAM_ATTR __wrap_esp_openthread_task_queue_post(void (*task)(void *), void *arg)
+{
+    if (s_hush && xPortCanYield() && xTaskGetCurrentTaskHandle() == s_network && ip_current_header_proto() != IP_PROTO_UDP) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return __real_esp_openthread_task_queue_post(task, arg);
+}
+
+static void all_done(void *arg)
+{
+    xSemaphoreGive((SemaphoreHandle_t)arg);
+}
+
+// In the network's own task, where the messages come from, so that none of them
+// is on its way in meanwhile.
+static esp_err_t hush(void *arg)
+{
+    s_network = xTaskGetCurrentTaskHandle();
+    s_hush = true;
+    return __real_esp_openthread_task_queue_post(all_done, arg);
+}
+
 // Between which networks it routes is settled when the border router starts.
 static void border(esp_netif_t *via)
 {
+    if (s.border) {
+        xSemaphoreTake(s.quiet, 0);
+        if (esp_netif_tcpip_exec(hush, s.quiet) != ESP_OK || xSemaphoreTake(s.quiet, pdMS_TO_TICKS(5000)) != pdTRUE) {
+            ESP_LOGW(TAG, "OpenThread's queue didn't empty");
+        }
+    }
     esp_openthread_lock_acquire(portMAX_DELAY);
     otInstance *ot = esp_openthread_get_instance();
+    enable(ot, false);
     if (s.border) {
-        enable(ot, false);
         esp_openthread_border_router_deinit();
         s.border = false;
+        s_hush = false;
     }
     if (via) {
         esp_openthread_set_backbone_netif(via);
         const esp_err_t err = esp_openthread_border_router_init();
         s.border = err == ESP_OK;
-        ESP_LOGI(TAG, "Border router on %s: %s", esp_netif_get_desc(via), esp_err_to_name(err));
+        ESP_LOG_LEVEL(err == ESP_OK ? ESP_LOG_INFO : ESP_LOG_ERROR, TAG, "Border router on %s: %s", esp_netif_get_desc(via),
+                      esp_err_to_name(err));
+        if (err != ESP_OK) { // whatever of it began, and another try later
+            esp_openthread_border_router_deinit();
+        }
         if (!otDatasetIsCommissioned(ot)) {
             dataset_new(ot);
         }
         enable(ot, true);
     }
-    s.via = via;
+    s.via = s.border ? via : NULL;
+    s.border_ms = via && !s.border ? now_ms() : 0;
     esp_openthread_lock_release();
 }
 
@@ -244,8 +320,8 @@ static void job(void)
         s.why = replace(s.job == J_SET ? &s.set : NULL);
     }
     memset(&s.set, 0, sizeof(s.set));
+    xSemaphoreGive(s.answered); // first, or the next one could take it for its own
     s.job = J_NONE;
-    xSemaphoreGive(s.answered);
 }
 
 static const char *ask(int what, const otOperationalDatasetTlvs *t)
@@ -272,6 +348,9 @@ static const char *ask(int what, const otOperationalDatasetTlvs *t)
 
 static void end(void)
 {
+    xSemaphoreTake(s.there, portMAX_DELAY);
+    s.state = T_OFF;
+    xSemaphoreGive(s.there);
     border(NULL);
     esp_openthread_lock_acquire(portMAX_DELAY);
     enable(esp_openthread_get_instance(), false);
@@ -308,14 +387,13 @@ static void thread_task(void *arg)
             }
         }
         if (s.running) {
-            esp_netif_t *via = nb_net_connected() ? nb_net_interface() : s.via; // what is lost may come back
+            esp_netif_t *const now = nb_net_interface(), *const via = now ? now : s.via; // what is lost may come back
             if (!want) {
                 end();
                 nb_bridge_radio2_reset(true);
                 s_kept.running = 0;
-                s.state = T_OFF;
                 xSemaphoreGive(s.radio);
-            } else if (via != s.via) {
+            } else if (via != s.via && (!s.border_ms || now_ms() - s.border_ms >= BORDER_AGAIN_MS)) {
                 border(via);
             } else if (s_kept.faults && now_ms() - s.since_ms > STEADY_MS) {
                 s_kept.faults = 0;
@@ -324,6 +402,14 @@ static void thread_task(void *arg)
         job();
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     }
+}
+
+static bool stored(void)
+{
+    cJSON *doc = nb_settings_load_obj("thread");
+    const bool on = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(doc, "on"));
+    cJSON_Delete(doc);
+    return on;
 }
 
 void nb_thread_start(void)
@@ -337,9 +423,7 @@ void nb_thread_start(void)
     }
     s_kept.mark = MARK;
     s_kept.running = 0;
-    cJSON *doc = nb_settings_load_obj("thread");
-    s.on = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(doc, "on"));
-    cJSON_Delete(doc);
+    s.on = stored();
     if (s.on && s_kept.faults >= FAULTS_MAX) {
         ESP_LOGE(TAG, "Thread stays off: the bridge crashed with it %u times in a row", (unsigned)s_kept.faults);
         s.state = T_FAILED;
@@ -349,7 +433,10 @@ void nb_thread_start(void)
     s.radio = xSemaphoreCreateBinary(); // given back by another task than took it
     s.one = xSemaphoreCreateBinary();
     s.answered = xSemaphoreCreateBinary();
-    if (s.radio && s.one && s.answered) {
+    s.there = xSemaphoreCreateBinary();
+    s.quiet = xSemaphoreCreateBinary();
+    if (s.radio && s.one && s.answered && s.there && s.quiet) {
+        xSemaphoreGive(s.there);
         xSemaphoreGive(s.radio);
         xSemaphoreGive(s.one);
         xTaskCreate(thread_task, "thread_ctl", 7168, NULL, 3, &s.task);
@@ -405,6 +492,25 @@ static void add_prefix(cJSON *o, const char *key, otError err, const otIp6Prefix
     }
 }
 
+// Its instance is there from a true of this until leave().
+static bool enter(void)
+{
+    if (s.state != T_RUNNING || xSemaphoreTake(s.there, pdMS_TO_TICKS(2000)) != pdTRUE) {
+        return false;
+    }
+    if (s.state == T_RUNNING && esp_openthread_lock_acquire(pdMS_TO_TICKS(2000))) {
+        return true;
+    }
+    xSemaphoreGive(s.there);
+    return false;
+}
+
+static void leave(void)
+{
+    esp_openthread_lock_release();
+    xSemaphoreGive(s.there);
+}
+
 cJSON *nb_thread_json(void)
 {
     static const char *const STATES[] = {"off", "starting", "no_firmware", "old_firmware", "failed", "running", "updating"};
@@ -417,7 +523,7 @@ cJSON *nb_thread_json(void)
     if (s.state == T_FAILED) {
         cJSON_AddStringToObject(o, "error", s_kept.faults >= FAULTS_MAX ? "crashes" : "memory");
     }
-    if (s.state != T_RUNNING || !esp_openthread_lock_acquire(pdMS_TO_TICKS(2000))) {
+    if (!enter()) {
         return o;
     }
     otInstance *ot = esp_openthread_get_instance();
@@ -446,7 +552,9 @@ cJSON *nb_thread_json(void)
     cJSON_AddNumberToObject(o, "routers", routers);
     cJSON_AddNumberToObject(o, "children", children);
     cJSON_AddNumberToObject(o, "devices", devices);
-    cJSON_AddStringToObject(o, "via", s.via && !strcmp(esp_netif_get_desc(s.via), "eth") ? "ethernet" : "wifi");
+    if (s.via) {
+        cJSON_AddStringToObject(o, "via", !strcmp(esp_netif_get_desc(s.via), "eth") ? "ethernet" : "wifi");
+    }
     otIp6Prefix p;
     add_prefix(o, "on_link", otBorderRoutingGetOnLinkPrefix(ot, &p), &p);
     if (otBorderRoutingGetOmrPrefix(ot, &p) == OT_ERROR_NONE) {
@@ -463,18 +571,18 @@ cJSON *nb_thread_json(void)
         }
     }
     cJSON_AddNumberToObject(o, "others", otBorderRoutingCountPeerBrs(ot, NULL));
-    esp_openthread_lock_release();
+    leave();
     return o;
 }
 
 cJSON *nb_thread_network_json(void)
 {
-    if (s.state != T_RUNNING || !esp_openthread_lock_acquire(pdMS_TO_TICKS(2000))) {
+    if (!enter()) {
         return NULL;
     }
     otOperationalDatasetTlvs t;
     const bool ok = otDatasetGetActiveTlvs(esp_openthread_get_instance(), &t) == OT_ERROR_NONE;
-    esp_openthread_lock_release();
+    leave();
     cJSON *o = ok ? cJSON_CreateObject() : NULL;
     if (o) {
         add_hex(o, "dataset", t.mTlvs, t.mLength);
@@ -530,6 +638,7 @@ static void back(void)
     const bool there = look();
     nb_bridge_radio2_reset(true);
     if (there) {
+        s_kept.faults = 0;
         s.state = s_was_on ? T_STARTING : T_OFF;
         s.on = s_was_on;
     }
@@ -546,11 +655,12 @@ const char *nb_thread_radio_begin(const uint8_t *head, size_t n, size_t total)
     if (!s.task || s.state == T_UPDATING) {
         return "busy";
     }
-    s_was_on = s.on || s.state == T_NO_FIRMWARE || s.state == T_OLD_FIRMWARE;
+    s_was_on = stored(); // a radio that didn't answer has switched it off for the moment only
+    const bool on = s.on;
     s.on = false; // the task lets go of the radio
     xTaskNotifyGive(s.task);
     if (xSemaphoreTake(s.radio, pdMS_TO_TICKS(20000)) != pdTRUE) {
-        s.on = s_was_on;
+        s.on = on;
         return "busy";
     }
     s.state = T_UPDATING;

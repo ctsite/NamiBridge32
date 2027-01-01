@@ -247,16 +247,16 @@ const zb_port_t *nb_bridge_radio2(void)
     return &port;
 }
 
-int nb_bridge_radio2_hand_over(int *tx, int *rx)
+int nb_bridge_radio2_hand_over(int *tx, int *rx, int *rts, int *cts)
 {
     if (s_wires2.open) {
         s_wires2.open = false;
         ESP_ERROR_CHECK(uart_driver_delete(s_wires2.uart)); // which lets go of all four
     }
-    // Who takes it knows nothing of these two.
-    ESP_ERROR_CHECK(uart_set_pin(s_wires2.uart, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, s_wires2.rts, s_wires2.cts));
     *tx = s_wires2.tx;
     *rx = s_wires2.rx;
+    *rts = s_wires2.rts;
+    *cts = s_wires2.cts;
     return s_wires2.uart;
 }
 

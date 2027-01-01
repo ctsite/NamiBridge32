@@ -154,9 +154,8 @@ const char *nb_bridge_radio_end(bool complete);
 #ifdef USE_THREAD
 // A second radio, which is nobody's here: nb_thread runs Thread on it.
 const zb_port_t *nb_bridge_radio2(void);
-// Its UART for somebody who opens it anew (OpenThread): returns which, its
-// flow control is wired already.
-int nb_bridge_radio2_hand_over(int *tx, int *rx);
+// Its UART, closed, for somebody who opens it anew (OpenThread): returns which.
+int nb_bridge_radio2_hand_over(int *tx, int *rx, int *rts, int *cts);
 int nb_bridge_radio2_baud(bool *flow);  // at which it answered last
 void nb_bridge_radio2_reset(bool hold); // into its firmware, or held in reset
 int nb_bridge_zigbee_channel(void);     // of our own network, 0 without one

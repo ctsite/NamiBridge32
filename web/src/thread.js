@@ -33,7 +33,7 @@ V.thread = function () {
   if (x.state !== 'running') return h + alertW(t('th.s.' + (x.state === 'updating' ? 'updating' : 'starting')), 1);
   // With another border router in the network, devices may be known to that one alone.
   return h + (thBegins(x) ? alertW(t('th.s.starting'), 1) : '') +
-    card((x.others ? '' : row(t('zb.dev'), n)) + row(t('th.name'), x.name) + row(t('bi.chan'), x.channel) + row(t('th.via'), x.via === 'ethernet' ? t('ethernet') : 'Wi-Fi'), 'm16') +
+    card((x.others ? '' : row(t('zb.dev'), n)) + row(t('th.name'), x.name) + row(t('bi.chan'), x.channel) + (x.via ? row(t('th.via'), x.via === 'ethernet' ? t('ethernet') : 'Wi-Fi') : ''), 'm16') +
     hd(t('th.add')) + card(link(t('th.cred'), 'thCred', null, '', ic('copy', 20)), 't0') + '<p class="note">' + T('th.addNote') + '</p>' +
     card(link(t('th.use'), 'thUse') + link(t('th.new'), 'thNew', null, 'bd'), 'm24') + '<p class="note">' + T('th.useNote') + '</p>' + thRadio(x);
 };
@@ -63,6 +63,7 @@ function thPut(on) {
 // not kept.
 A.thCred = function () {
   api('GET', '/api/thread/network').then(function (r) {
+    if (S.scr !== 'thread' || S.sheet) return; // never over what somebody went on to
     if (!r.ok) return fail(r);
     S.sheet = {k: 'thCred', text: r.data.dataset};
     R();
