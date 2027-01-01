@@ -348,7 +348,7 @@ static bool taken(const char *name, const zb_dev_t *d, int ep, const zb_dev_t **
     uint8_t e = 0;
     const zb_dev_t *o = zb_net_find(name, &e);
     o = o ? o : sensors_find(name, &e);
-    if (o && o != d && !e && (!o->name || strcasecmp(o->name, name))) {
+    if (o && (o != d || ep) && !e && (!o->name || strcasecmp(o->name, name))) {
         *who = o;
         return true;
     }
@@ -2075,18 +2075,21 @@ static void complain(cJSON *wrong, int ep, const zb_dev_t *who, int at)
 static const char *names_check(const zb_dev_t *d, const cJSON *name, const cJSON *eps, cJSON *wrong)
 {
     const cJSON *e;
+    bool strange = false;
     if (name && (!cJSON_IsString(name) || !zb_name_valid(name->valuestring))) {
         complain(wrong, 0, NULL, 0);
     }
     cJSON_ArrayForEach(e, eps)
     {
         const int id = atoi(e->string ? e->string : "");
-        if (!cJSON_IsString(e) || !zb_name_valid(e->valuestring) || id < 1 || id > 255 || !zb_dev_ep((zb_dev_t *)d, (uint8_t)id)) {
+        if (id < 1 || id > 255 || !zb_dev_ep((zb_dev_t *)d, (uint8_t)id)) {
+            strange = true;
+        } else if (!cJSON_IsString(e) || !zb_name_valid(e->valuestring)) {
             complain(wrong, id, NULL, 0);
         }
     }
-    if (cJSON_GetArraySize(wrong)) {
-        return "name";
+    if (strange || cJSON_GetArraySize(wrong)) {
+        return cJSON_GetArraySize(wrong) ? "name" : "no_endpoint";
     }
     bool fresh[ZB_EP_MAX + 1];
     const char *after[ZB_EP_MAX + 1];

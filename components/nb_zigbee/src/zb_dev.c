@@ -297,16 +297,22 @@ static kind_t zone_kind(uint16_t zone)
     }
 }
 
-// The same order as kindOf() in web/src/devices.js; test/fixtures/kinds.json
-// holds both to it. The page also guesses by the model what one is that was
-// taken over and hasn't answered yet; here that is "other".
-static kind_t kind_of(const zb_dev_t *d)
+// Taken over, or being asked anew, and it hasn't told yet what all its parts are.
+static bool unread(const zb_dev_t *d)
 {
     bool known = d->n_ep > 0;
     for (int i = 0; i < d->n_ep; i++) {
         known = known && d->ep[i].n_in + d->ep[i].n_out > 0;
     }
-    if (!d->ready && !known) {
+    return !d->ready && !known;
+}
+
+// The same order as kindOf() in web/src/devices.js; test/fixtures/kinds.json
+// holds both to it. The page also guesses by the model what one is that was
+// taken over and hasn't answered yet; here that is "other".
+static kind_t kind_of(const zb_dev_t *d)
+{
+    if (unread(d)) {
         return OTHER;
     }
     if (!strncmp(d->model, "XMTZC0", 6)) {
@@ -344,12 +350,14 @@ const char *zb_dev_kind(const zb_dev_t *d)
     return KINDS[kind_of(d)];
 }
 
-// Many a remote claims to take "on" and "off"; one that always listens may mean it.
+// Many a remote claims to take "on" and "off"; one that always listens may mean
+// it. One that sleeps and is being read takes no command either, and that may
+// last for hours.
 bool zb_dev_only_tells(const zb_dev_t *d, uint8_t ep)
 {
     for (int i = 0; i < d->n_ep; i++) {
         if (d->ep[i].id == ep) {
-            return kind_of(d) == REMOTE && (d->sleepy || !zb_ep_has(&d->ep[i], 6, false));
+            return unread(d) ? d->sleepy : kind_of(d) == REMOTE && (d->sleepy || !zb_ep_has(&d->ep[i], 6, false));
         }
     }
     return false;

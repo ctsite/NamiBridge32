@@ -2845,6 +2845,8 @@ def tuya(b):
     check(wrong(pad, {"name": "Desk remote", "eps": {"1": "", "2": "ceiling lamp", "3": "Lunch", "5": "Reading", "6": "reading", "7": "lunch", "8": "Desk remote"}}) ==
           (400, "name_taken", [(2, "1A04", 0), (6, "1B06", 5), (7, "1B06", 3), (8, "1B06", 0)]), "each that is in use, with who has it", wrong(pad, {"eps": {"6": "reading"}}))
     check(wrong(0x1A01, {"eps": {"1": "x" * 65, "2": "Reading"}}) == (400, "name", [(1, "", None)]), "one that is too long comes first")
+    refused(b, "PATCH", "devices/" + ieee(0x1A01), {"eps": {"9": "Nowhere"}}, "no_endpoint")
+    refused(b, "PATCH", "devices/" + ieee(pad), {"eps": {"8": ieee(pad)}}, "name_taken")
     b.api("PATCH", "devices/" + ieee(pad), {"eps": {"5": "Lunch", "6": "Reading"}})
     b.api("PATCH", "devices/" + ieee(pad), {"eps": {"5": "Reading", "6": "Lunch"}})
     check((called(pad, 5), called(pad, 6)) == ("Reading", "Lunch"), "two keys can change theirs")

@@ -762,6 +762,10 @@ const pad = async (p, m, lang) => {
   await save();
   await p.until(`document.querySelectorAll('.sheet input[id^=nk]').length===8`, 'then a name for each');
   await sleep(900);
+  const lamp = (await m.get('devices')).devices.find(d => d.name && d.type === 'router' && d.eps.length === 1 && d.eps[0].in.includes(8)).name;
+  await p.type('nk5', lamp);
+  await save();
+  await p.until(`document.activeElement.id==='nk5'&&document.querySelectorAll('.sheet .fe').length===1&&document.querySelector('.sheet .fe').previousElementSibling.id==='nk5'`, 'a name in use is told at its key, on this step as well');
   await p.type('nk5', w('閱讀', 'Reading'));
   await pic('names');
   await save();
@@ -4523,8 +4527,8 @@ const FLOWS = {
         // Its topics, its drivers and the names of an old bridge are Tasmota's anywhere.
         ok(text.length > 40 && (/^(zigbee|drivers|mqtt)$/.test(s) || !/tasmota/i.test(text)), lang + ' ' + s + ' speaks of Tasmota', text);
         ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ' ' + s + ' fits');
-        if (s === 'bridge') ok(await p.run(`!!document.querySelector('[data-a=zbSet]') && !!document.querySelector('[data-a=btSet]')`), lang + ': both radios have a switch');
-        if (s === 'info') ok(/ESP32-S3/.test(text) && /16 MB/.test(text), lang + ': its chip', text);
+        if (s === 'bridge') await p.until(`!!document.querySelector('[data-a=zbSet]') && !!document.querySelector('[data-a=btSet]')`, lang + ': both radios have a switch');
+        if (s === 'info') await p.until(`/ESP32-S3/.test(document.body.innerText) && /16 MB/.test(document.body.innerText)`, lang + ': its chip');
         if (SHOTS) await p.shot(join(SHOTS, 'mr5u-' + lang + '-' + s.split('/')[0] + '.png'));
       }
     }
@@ -4548,12 +4552,11 @@ const FLOWS = {
       for (const s of ['devices', 'add', 'zigbee']) {
         await p.run(`location.hash='#${s}'`);
         await p.until(`document.querySelector('.card.empty h2')?.innerText===${JSON.stringify(title)} && location.hash==='#${s}'`, lang + ' ' + s + ': the first step');
-        await sleep(400);
-        ok((await p.run(`[...document.querySelectorAll('#app .b')].map(e => e.innerText).join('|')`)).startsWith(pick), lang + ' ' + s + ': one next step');
+        await p.until(`[...document.querySelectorAll('#app .b')].map(e => e.innerText).join('|').startsWith(${JSON.stringify(pick)})`, lang + ' ' + s + ': one next step');
         ok(await p.run(`document.documentElement.scrollWidth <= innerWidth`), lang + ' ' + s + ' fits');
         if (SHOTS) await p.shot(join(SHOTS, 'old-radio-' + lang + '-' + s + '.png'));
       }
-      ok((await p.run('document.body.innerText')).includes('EZSP 13'), lang + ': what it has now');
+      await p.until(`document.body.innerText.includes('EZSP 13')`, lang + ': what it has now');
       await p.run(`location.hash='#bridge'`);
       await p.until(`document.body.innerText.includes(${JSON.stringify(lang === 'en' ? 'Needs an update' : '需要更新')})`, lang + ': and in the overview');
       await sleep(400);

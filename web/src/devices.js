@@ -975,8 +975,10 @@ A.nmSave = function () {
         sh.bad[id] = {v: x.ep ? body.eps[x.ep] : body.name, why: nmWhy(sh, r, x)};
         return id;
       });
-      if (!ids.length) sh.err = errText(r);
-      if (ids.length || !sh.step) S.focusId = ids[0] || 'nm';
+      // The second step has no field for the device's own name.
+      var at = ids.filter(function (id) { return document.getElementById(id); })[0];
+      if (!at) sh.err = errText(r);
+      if (at || !sh.step) S.focusId = at || 'nm';
     } else if (more && S.sheet === sh) {
       sh.step = 1;
       sh.moved = sh.from = Date.now();

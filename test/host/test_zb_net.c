@@ -2912,6 +2912,13 @@ static void one_endpoint(void)
         CHECK(!zb_dev_only_tells(x, 1));
         zb_ep_set_clusters(&x->ep[0], NULL, 0, &on_off, 1);
         CHECK(zb_dev_only_tells(x, 1));
+        // While it is read anew its clusters are away: one that sleeps is as good as a remote.
+        zb_ep_set_clusters(&x->ep[0], NULL, 0, NULL, 0);
+        x->ready = false;
+        CHECK(!zb_dev_only_tells(x, 1));
+        x->sleepy = true;
+        CHECK(zb_dev_only_tells(x, 1) && !zb_dev_only_tells(x, 2));
+        CHECK_STR(zb_dev_kind(x), "other");
     }
     zb_net_stop();
 }
