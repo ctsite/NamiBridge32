@@ -2755,6 +2755,151 @@ static void settings(void)
     run(3000);
 }
 
+// ---- A remote whose keys speak from one endpoint ----
+
+static int astray; // what went to an endpoint that the remote doesn't have
+static void (*to_sim)(const zb_aps_out_t *m);
+
+static void to_first_only(const zb_aps_out_t *m)
+{
+    zb_rd_t r = zb_rd(m->data, m->len);
+    if (m->dst_ep > 1) {
+        astray++;
+    } else if (!m->profile && (m->cluster == ZDO_BIND || m->cluster == ZDO_SIMPLE_DESC)) {
+        zb_take(&r, m->cluster == ZDO_BIND ? 9 : 3); // the sequence number, and whose
+        astray += zb_u8(&r) != 1;
+    }
+    to_sim(m);
+}
+
+static void one_endpoint(void)
+{
+    static const uint16_t in[] = {0x0001, 0x0003, 0x0004, 0x1000, 0xE001, 0x0000}, out[] = {0x0005, 0x0006, 0x0008, 0x0300};
+    begin();
+    to_sim = ncp.on_send;
+    ncp.on_send = to_first_only;
+    astray = 0;
+    sim_t *d = add_sim(0x5E70, false, "_TZ3000_jhqcsfp3", "TS1002");
+    add_ep(d, 1, in, 6, out, 4);
+    zb_dev_t *z = join(d);
+    CHECK(z && z->ready && z->sleepy && z->n_ep == 8);
+    if (!z) {
+        return;
+    }
+    // Its own endpoint stays as it said, the others are keys and nothing else.
+    CHECK(zb_ep_has(&z->ep[0], 0x0300, true) && zb_ep_has(&z->ep[0], 0xE001, false) && z->ep[0].n_in == 6);
+    for (int i = 1; i < 8; i++) {
+        CHECK(z->ep[i].id == i + 1 && zb_ep_has(&z->ep[i], 0x0006, true) && !z->ep[i].n_in && z->ep[i].n_out == 1 && z->ep[i].profile == 0x0104);
+    }
+    CHECK_STR(zb_dev_kind(z), "remote");
+    const int binds = d->binds;
+    CHECK(binds && !astray);
+
+    // Each press once, from its key and under the key's name.
+    CHECK(zb_name_set(&z->name, "Desk remote") && zb_name_set(&z->ep[6].name, "Reading"));
+    for (int key = 1; key <= 8; key++) {
+        char hex[40], want[80];
+        snprintf(hex, sizeof(hex), "01%02XFD0000%02X", 0x40 + key, key);
+        snprintf(want, sizeof(want), "\"0006!FD\":\"0000%02X\",\"LidlPower\":0,", key);
+        got.messages = got.commands = 0;
+        say(d, 1, 0x0006, 0, hex);
+        say(d, 1, 0x0006, 0, hex); // the same one, sent again
+        run(400);
+        CHECK(got.messages == 1 && got.commands == 1 && strstr(got.last, want));
+        snprintf(want, sizeof(want), "\"Endpoint\":%d", key);
+        CHECK(strstr(got.last, want));
+        CHECK_STR(got.topic, key == 7 ? "Reading" : "Desk_remote");
+    }
+    // Two in a row are two, whether of one key or not.
+    got.commands = 0;
+    say(d, 1, 0x0006, 0, "0160FD000003");
+    say(d, 1, 0x0006, 0, "0161FD000003");
+    say(d, 1, 0x0006, 0, "0162FD000005");
+    run(400);
+    CHECK(got.commands == 3);
+    // What no key of it stands for.
+    got.messages = 0;
+    say(d, 1, 0x0006, 0, "0163FD000009");
+    run(400);
+    CHECK(got.messages == 1 && z->n_ep == 8 && strstr(got.last, "\"0006!FD\":\"000009\",") && !strstr(got.last, "LidlPower") &&
+          strstr(got.last, "\"Endpoint\":1"));
+
+    // Paired again it is asked about the one endpoint it has, and keeps its names.
+    CHECK(join(d) == z && z->ready && z->n_ep == 8 && d->binds == 2 * binds && !astray);
+    CHECK_STR(zb_dev_ep_name(z, 7), "Reading");
+    for (int i = 0; i < 8; i++) {
+        CHECK(zb_ep_has(&z->ep[i], 0x0006, true));
+    }
+
+    // One that was stored before the bridge knew it has its keys at once.
+    cJSON *j = zb_dev_json(z, true);
+    cJSON *eps = cJSON_GetObjectItem(j, "eps");
+    while (cJSON_GetArraySize(eps) > 1) {
+        cJSON_DeleteItemFromArray(eps, 1);
+    }
+    zb_dev_t *old = zb_dev_from_json(j);
+    cJSON_Delete(j);
+    zb_net_remove(z);
+    run(3000);
+    CHECK(old && old->n_ep == 1 && old->ready && zb_net_add(old) && old->n_ep == 8 && zb_ep_has(&old->ep[7], 0x0006, true));
+    got.commands = 0;
+    say(d, 1, 0x0006, 0, "0170FD000008");
+    run(400);
+    CHECK(got.commands == 1 && strstr(got.last, "\"Endpoint\":8"));
+    run(60000);
+    CHECK(!astray);
+
+    // One whose reading never ended tells them apart as well, also those that
+    // have no endpoint yet, and has them once it answers.
+    j = zb_dev_json(old, true);
+    cJSON_ReplaceItemInObject(j, "ready", cJSON_CreateFalse());
+    eps = cJSON_GetObjectItem(j, "eps");
+    while (cJSON_GetArraySize(eps) > 1) {
+        cJSON_DeleteItemFromArray(eps, 1);
+    }
+    zb_dev_t *half = zb_dev_from_json(j);
+    cJSON_Delete(j);
+    zb_net_remove(old);
+    run(3000);
+    d->deaf = true;
+    CHECK(half && zb_net_add(half) && !half->ready && half->n_ep == 1);
+    run(2000);
+    got.messages = got.commands = 0;
+    say(d, 1, 0x0006, 0, "0171FD000005");
+    run(400);
+    CHECK(got.messages == 1 && got.commands == 1 && !half->ready && strstr(got.last, "\"0006!FD\":\"000005\",\"LidlPower\":0,") &&
+          strstr(got.last, "\"Endpoint\":5"));
+    say(d, 1, 0x0006, 0, "0172FD000001");
+    run(400);
+    CHECK(got.messages == 2 && got.commands == 2 && strstr(got.last, "\"Endpoint\":1"));
+    d->deaf = false;
+    for (int i = 0; i < 40 && !half->ready; i++) {
+        char hex[40];
+        snprintf(hex, sizeof(hex), "01%02XFD000002", 0x80 + i);
+        say(d, 1, 0x0006, 0, hex);
+        run(10000);
+    }
+    CHECK(half->ready && half->n_ep == 8 && zb_ep_has(&half->ep[4], 0x0006, true) && !astray);
+
+    // And one whose maker is told only after all the rest.
+    sim_t *l = add_sim(0x5E72, false, "", "TS1002");
+    add_ep(l, 1, in, 6, out, 4);
+    zb_dev_t *slow = join(l);
+    CHECK(slow && slow->ready && slow->n_ep == 1);
+    say(l, 1, 0x0000, 0, "18200A040042105F545A333030305F6A68716373667033");
+    run(400);
+    CHECK(slow && !strcmp(slow->manuf, "_TZ3000_jhqcsfp3") && slow->n_ep == 8 && zb_ep_has(&slow->ep[7], 0x0006, true));
+    run(60000);
+    CHECK(!astray);
+
+    // Another maker's stays as it says it is.
+    sim_t *o = add_sim(0x5E71, false, "_TZ3000_madeup00", "TS1002");
+    add_ep(o, 1, in, 6, out, 4);
+    zb_dev_t *x = join(o);
+    CHECK(x && x->ready && x->n_ep == 1);
+    zb_net_stop();
+}
+
 // ---- New firmware for a device ----
 
 static sim_t *a_tuya(uint16_t node, const char *maker, const char *points)
@@ -3715,6 +3860,7 @@ int main(int argc, char **argv)
     settings();
     kinds();
     data_points();
+    one_endpoint();
     updating_devices();
     sleeping_ones();
     long_quiet();

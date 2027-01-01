@@ -2804,11 +2804,38 @@ def tuya(b):
     b.ask("flip 1a01 1")
     soon("and the other way", lambda: "7=0" in b.ask("points 1b01"))
 
+    # A remote with one endpoint for eight keys: each has a name, a trigger and messages of its own.
+    pad = 0x1B06
+    b.api("POST", "zigbee/permit", {"seconds": 100})
+    b.ask("pad 1b06")
+    Bench.until(lambda: b.devices().get(ieee(pad), {}).get("ready"), 40, "the remote to be paired", 0.5)
+    eps = b.devices()[ieee(pad)]["eps"]
+    check([e["id"] for e in eps] == list(range(1, 9)) and all(6 in e["out"] for e in eps) and all(not e["in"] for e in eps[1:]), "eight keys", eps)
+    b.api("PATCH", "devices/" + ieee(pad), {"name": "Desk remote", "eps": {"5": "Reading"}})
+    doc = b.api("GET", "rules")
+    doc["rules"].append({"id": "r2", "name": "Key 5", "on": True, "when": [{"t": "press", "dev": ieee(pad), "ep": 5, "press": "single"}],
+                         "if": [], "do": [{"a": "set", "dev": ieee(0x1A06), "ep": 1, "cmd": "Power", "v": [2]}]})
+    b.api("PUT", "rules", doc)
+    was, n, rev = powers(b, 0x1A06)[0], len(m.messages), b.api("GET", "devices")["rev"]
+    for key in (1, 2, 3, 4, 6, 7, 8):
+        b.ask(f"scene 1b06 {key}")
+        check(m.wait("tele/gw/Desk_remote/SENSOR", lambda p: f'"0006!FD":"00000{key}","LidlPower":0' in p and f'"Endpoint":{key},' in p, n), "told as the key it is", key, m.messages[n:])
+    check(powers(b, 0x1A06)[0] == was, "the other seven leave the lamp alone")
+    b.ask("scene 1b06 5")
+    check(m.wait("tele/gw/Reading/SENSOR", lambda p: '"0006!FD":"000005","LidlPower":0' in p and '"Endpoint":5,' in p, n), "the fifth under its own name", m.messages[n:])
+    soon("and it alone switches it", lambda: powers(b, 0x1A06)[0] == 1 - was)
+    check(sorted({(p["ep"], p["press"]) for p in b.api("GET", f"devices?since={rev}")["presses"] if p["dev"] == ieee(pad)}) == [(k, "single") for k in range(1, 9)], "the page hears each")
+
     # Kept as they are, names and all.
     b.restarted(lambda: b.api("POST", "restart"))
     b.online()
     d = b.devices()
-    check(len(d) == 21 and d[five[0]]["eps"][1]["name"] == "Table" and 8 in d[five[0]]["eps"][1]["in"], "all of it after a restart", d.get(five[0]))
+    check(len(d) == 22 and d[five[0]]["eps"][1]["name"] == "Table" and 8 in d[five[0]]["eps"][1]["in"], "all of it after a restart", d.get(five[0]))
+    eps = d[ieee(pad)]["eps"]
+    check(len(eps) == 8 and eps[4]["name"] == "Reading" and all(6 in e["out"] for e in eps), "the remote with one endpoint too", eps)
+    was = powers(b, 0x1A06)[0]
+    b.ask("scene 1b06 5")
+    soon("whose key still does its work", lambda: powers(b, 0x1A06)[0] == 1 - was, 8)
     send(dimmer, 2, "Dimmer", 127)
     soon("and it works", lambda: "8=500" in b.ask("points 1b01"), 8)
 

@@ -33,6 +33,7 @@ FOUND = {
     "one": ("TS0001", 1, ON_OFF, [], {"Power": 0}, None),
     "lamp": ("TS0502B", 1, COLOUR, [], {"Power": 1, "Dimmer": 200, "CT": 300}, None),
     "remote": ("TS0044", 4, [0, 1], [6, 8], {}, 80),
+    "pad": ("TS1002", 8, [0, 1], [6], {}, 100),
     "sensor": ("SNZB-02D", 1, [0, 1, 1026, 1029], [], {"Temperature": 21.0, "Humidity": 50}, 90),
 }
 RELAYS = [

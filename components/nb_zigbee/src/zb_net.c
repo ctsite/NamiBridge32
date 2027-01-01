@@ -1094,6 +1094,7 @@ bool zb_net_add(zb_dev_t *d)
     s.n_devs++;
     if (d->ready) {
         ts_shape(d); // it may be from before this firmware knew it
+        zb_dev_shape_keys(d);
     }
     return true;
 }
@@ -1570,6 +1571,8 @@ static void learn(zb_dev_t *d, const zb_learned_t *l)
     if (changed) {
         if (d->ready && ts_knows(d)) {
             ts_shape(d); // its maker was slow to be told
+        } else if (d->ready) {
+            zb_dev_shape_keys(d);
         }
         zn_event(ZB_EV_CHANGED, d);
     }

@@ -62,6 +62,18 @@ Devices of model `TS0601` tell nothing by Zigbee's attributes: everything is a n
 
 The table is `components/nb_zigbee/src/zb_ts0601.inc`, written by `tools/gen_tuya_devices.py` from a checkout of [zigbee-herdsman-converters](https://github.com/Koenkk/zigbee-herdsman-converters) (MIT, 26.146.0 for now); `--missing` lists what it leaves out. Definitions that are code instead of a table are written down by hand in the script. `zb_ts0601.c` turns points into values, `zb_ts_dev.c` commands into points. **None of it has met a real device.**
 
+## Remotes whose keys speak from one endpoint
+
+Some of Tuya's scene remotes, model `TS1002`, have one endpoint for all their keys. Each key sends the same command of the on/off cluster, `0006!FD`, with three bytes, of which the last says which key it is: `000003`. Read as from any other remote, all of them would be a press of the first key. So the bridge gives such a remote an endpoint for each key (`zb_dev_shape_keys()`), and every press comes from its own: a name, triggers, messages and an event in Home Assistant for each. These endpoints aren't on the device, and nothing is ever sent to them.
+
+| Maker | Keys | |
+|---|---|---|
+| `_TZ3000_jhqcsfp3` | 8 | a press only: it tells of no double press and of no key that is held. Keys 1, 2, 3 and 7 were seen from a real one |
+
+- **Only makers in that list**, `zb_attr_keys()` in `zb_attr.c`. Others with this model have keys for on, off and dimming as well, which speak from that same endpoint, or another number of scenes; of those the message keeps saying which one it was, as before.
+- **One that was paired before the bridge knew it** has its keys after the update. It needn't be paired again.
+- A number that none of its keys has is told as it came, `"0006!FD":"000009"`, and is no press.
+
 ## Refused files
 
 A file that can't be used is refused as a whole, and the bridge says where. Tasmota passes over a line without a name or a word it doesn't know; here it is refused, so that a typing mistake isn't found out by a missing reading:

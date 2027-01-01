@@ -38,6 +38,10 @@ typedef struct {
 cJSON *zb_attr_decode(const zb_from_t *from, uint16_t cluster, const zcl_hdr_t *h, zb_rd_t *payload,
                       zb_learned_t *learned, bool *merge);
 
+// How many keys of a remote speak from its one endpoint and say in the message
+// which they are; 0 for everything else.
+uint8_t zb_attr_keys(const char *model, const char *manuf);
+
 // The Tasmota name of an attribute, or NULL.
 const char *zb_attr_name(uint16_t cluster, uint16_t attr);
 typedef struct {

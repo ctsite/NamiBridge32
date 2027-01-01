@@ -728,6 +728,50 @@ const guide = async (p, m, lang) => {
   await sleep(600);
   ok((await m.get('zigbee')).permit === 0, 'until one leaves');
 };
+// A remote with eight keys: as many rockers, fields for names and triggers.
+const pad = async (p, m, lang) => {
+  const {act} = lampTools(p), zh = lang !== 'en', w = (a, b) => zh ? a : b;
+  const pic = async n => {
+    for (const [tag, width, dark] of [['', 390, false], ['-dark', 390, true], ['-320', 320, false]]) {
+      await p.call('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 2, mobile: true});
+      await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: dark ? 'dark' : 'light'}]});
+      await sleep(300);
+      ok(await p.run(`document.documentElement.scrollWidth<=innerWidth`), `${lang} ${n} fits in ${width}`);
+      if (SHOTS) await p.shot(join(SHOTS, `pad-${lang}-${n}${tag}.png`));
+    }
+    await p.call('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await p.call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'light'}]});
+  };
+  await m.api('PUT', '/api/lang', {lang});
+  await m.poke({found: [['pad', 0x3D09]]});
+  await m.poke({known: 0x3D09});
+  const id = (await m.get('devices')).devices.find(d => d.ieee.endsWith('3D09')).ieee;
+  await p.open(m.base + '/?pad' + lang + '#device/' + id);
+  const keys = `[...document.querySelectorAll('.plate .rk .nm')].map(e=>e.innerText)`, all = [1, 2, 3, 4, 5, 6, 7, 8].map(n => w(`第 ${n} 鍵`, `Key ${n}`));
+  await p.until(keys + '.length===8', 'a rocker for each of its keys');
+  ok((await p.run(keys)).join() === all.join(), lang + ': in their order', await p.run(keys));
+  for (const n of [1, 8, 5]) {
+    await m.poke({node: 0x3D09, ep: n, press: 'single'});
+    await p.until(`[...document.querySelectorAll('.plate .rk')].map((e,i)=>e.classList.contains('hit')?i+1:0).filter(Boolean).join()==='${n}'`, 'the one that is pressed shows it, and no other');
+  }
+  await pic('device');
+  const save = () => p.run(`document.querySelector('.sheet button[type=submit]').click()`);
+  await act('names');
+  await p.until(`document.activeElement.id==='nm'`, 'its own name first');
+  await p.type('nm', w('書桌遙控器', 'Desk remote'));
+  await save();
+  await p.until(`document.querySelectorAll('.sheet input[id^=nk]').length===8`, 'then a name for each');
+  await sleep(900);
+  await p.type('nk5', w('閱讀', 'Reading'));
+  await pic('names');
+  await save();
+  await p.until(`!document.querySelector('.sheet')&&${keys}[4]===${JSON.stringify(w('閱讀', 'Reading'))}`, 'and it is on its rocker');
+  await act('trigWith');
+  await p.until(`(document.querySelector('.sheet')?.innerText||'').includes(${JSON.stringify(w('由什麼觸發', 'What sets it off'))})`, 'a trigger asks which of them');
+  const sheet = await p.run(`document.querySelector('.sheet').innerText`);
+  ok(all.filter((x, i) => i !== 4).every(x => sheet.includes(x)) && sheet.includes(w('閱讀', 'Reading')), lang + ': all eight are offered', sheet);
+  await pic('trigger');
+};
 // One that was here before is paired again, as a sensor may want after its
 // battery was changed: it comes back as itself, and nothing is asked of anybody.
 const guideBack = async (p, m, lang) => {
@@ -2981,6 +3025,8 @@ const FLOWS = {
   },
   guideEn: (p, m) => guide(p, m, 'en'),
   guideZh: (p, m) => guide(p, m, 'zh-Hant'),
+  padEn: (p, m) => pad(p, m, 'en'),
+  padZh: (p, m) => pad(p, m, 'zh-Hant'),
   guideBackEn: (p, m) => guideBack(p, m, 'en'),
   guideBackZh: (p, m) => guideBack(p, m, 'zh-Hant'),
   // Nothing moves for whoever asked for that, nor in a browser that can't.

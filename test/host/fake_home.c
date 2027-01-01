@@ -16,6 +16,9 @@
 //   fed <lamp> <switch> <ep> [<ms>]          the lamp hangs on that key, and
 //                             says something so long after its power is back
 //   press <node> <ep> single|double|hold     a button of a remote
+//   pad <node>                one more remote joins, whose eight keys speak from
+//                             one endpoint
+//   scene <node> <key>        a key of that one
 //   turn <node> <steps>       the knob; negative turns it back
 //   set <node> temperature|humidity|battery|watts|zone <value>
 //   mute <node> 0|1           no power
@@ -679,6 +682,16 @@ static void command(char *line, char *out, size_t max)
         }
         return;
     }
+    if (!strcmp(arg[0], "pad") && arg[1] && !d) {
+        static const uint16_t in[] = {0x0001, 0x0003, 0x0004, 0x1000, 0xE001, 0x0000}, out[] = {0x0005, 0x0006, 0x0008, 0x0300};
+        d = add_sim((uint16_t)strtoul(arg[1], NULL, 16), false, "_TZ3000_jhqcsfp3", "TS1002");
+        add_ep(d, 1, in, N(in), out, N(out));
+        const uint8_t ieee[8] = {(uint8_t)d->node, (uint8_t)(d->node >> 8), 0x5A, 0xA5, 0x00, 0xC0, 0xDE, 0xFA};
+        memcpy(d->ieee, ieee, 8);
+        d->battery = 200;
+        sim_join(d);
+        return;
+    }
     int ep = arg[2] ? atoi(arg[2]) : 1;
     char hex[32];
     if (!d) {
@@ -696,6 +709,9 @@ static void command(char *line, char *out, size_t max)
     } else if (!strcmp(arg[0], "press") && arg[3]) {
         snprintf(hex, sizeof(hex), "01%02XFD%02X", ++seq, !strcmp(arg[3], "hold") ? 2 : !strcmp(arg[3], "double"));
         say(d, (uint8_t)ep, 0x0006, 0, hex);
+    } else if (!strcmp(arg[0], "scene")) {
+        snprintf(hex, sizeof(hex), "01%02XFD0000%02X", ++seq, ep);
+        say(d, 1, 0x0006, 0, hex);
     } else if (!strcmp(arg[0], "turn")) {
         snprintf(hex, sizeof(hex), "01%02X02%02X%02X0100", ++seq, ep < 0, 12 * abs(ep));
         say(d, 1, 0x0008, 0, hex);

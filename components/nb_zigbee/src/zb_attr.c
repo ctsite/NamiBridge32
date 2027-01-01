@@ -497,6 +497,24 @@ static void add_known(items_t *s, const ts_value_t *v, int n, const char *said, 
     }
 }
 
+// Only makers whose remote is known: others with this model have on, off and
+// dimming on that endpoint as well, or another number of scenes.
+uint8_t zb_attr_keys(const char *model, const char *manuf)
+{
+    static const struct {
+        const char *manuf;
+        uint8_t keys;
+    } ONE[] = {
+        {"_TZ3000_jhqcsfp3", 8},
+    };
+    for (size_t i = 0; model && manuf && !strcmp(model, "TS1002") && i < sizeof(ONE) / sizeof(ONE[0]); i++) {
+        if (!strcmp(manuf, ONE[i].manuf)) {
+            return ONE[i].keys;
+        }
+    }
+    return 0;
+}
+
 static void decode_command(items_t *s, const zb_from_t *from, uint16_t cluster, const zcl_hdr_t *h, zb_rd_t *r,
                            zb_learned_t *learned)
 {
@@ -543,9 +561,19 @@ static void decode_command(items_t *s, const zb_from_t *from, uint16_t cluster, 
             return;
         }
     }
+    // Which key it is comes last, after two bytes that were always 0.
+    const uint8_t keys = cluster == 0x0006 && h->cmd == 0xFD && !h->from_server && n == 3 ? zb_attr_keys(from->model, from->manuf) : 0;
+    const bool none = keys && (!p[2] || p[2] > keys);
+    if (keys && !none && p[2] != (from->key ? from->key : 1)) {
+        learned->keys |= (uint16_t)(1 << p[2]);
+        return;
+    }
     char raw[16];
     snprintf(raw, sizeof(raw), "%04X%c%02X", cluster, h->from_server ? '?' : '!', h->cmd);
     add_named(s, raw, hex_value(p, n));
+    if (none) {
+        return; // a key it doesn't have is no press of the first one
+    }
     if (cluster == 0xEF00) {
         return;
     }

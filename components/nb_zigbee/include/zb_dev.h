@@ -171,6 +171,9 @@ zb_ep_t *zb_dev_add_ep(zb_dev_t *d, uint8_t id);    // or finds it
 bool zb_ep_has(const zb_ep_t *e, uint16_t cluster, bool out);
 void zb_ep_set_clusters(zb_ep_t *e, const uint16_t *in, uint8_t n_in, const uint16_t *out, uint8_t n_out);
 void zb_dev_forget_eps(zb_dev_t *d);                // but not their names
+// Gives a remote an endpoint for each key that it doesn't have one for
+// (zb_attr_keys()). Nothing may be sent to those.
+void zb_dev_shape_keys(zb_dev_t *d);
 // What it is to whoever uses it: "lamp", "switch", "door"…, one of KINDS[] in
 // zb_dev.c, as the page has it; "other" also for one that hasn't said yet.
 const char *zb_dev_kind(const zb_dev_t *d);

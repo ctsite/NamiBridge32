@@ -207,6 +207,20 @@ void zb_ep_set_clusters(zb_ep_t *e, const uint16_t *in, uint8_t n_in, const uint
     }
 }
 
+void zb_dev_shape_keys(zb_dev_t *d)
+{
+    static const uint16_t ON_OFF = 0x0006;
+    const uint8_t n = zb_attr_keys(d->model, d->manuf);
+    for (uint8_t id = 1; id <= n; id++) {
+        zb_ep_t *e = zb_dev_add_ep(d, id);
+        if (e && !e->n_in && !e->n_out) {
+            zb_ep_set_clusters(e, NULL, 0, &ON_OFF, 1);
+            e->profile = 0x0104;
+            e->device = 0x0000; // a remote's key
+        }
+    }
+}
+
 void zb_dev_forget_eps(zb_dev_t *d)
 {
     for (int i = d->n_ep - 1; i >= 0; i--) {

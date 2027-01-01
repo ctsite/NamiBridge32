@@ -211,7 +211,7 @@ static const char *text(const cJSON *v)
     return cJSON_IsString(v) ? v->valuestring : cJSON_IsNull(v) ? "null" : "nothing";
 }
 
-static zb_dev_t *lamp, *gang, *plug, *remote, *blind, *meter, *door, *lock_, *scale;
+static zb_dev_t *lamp, *gang, *plug, *remote, *blind, *meter, *door, *lock_, *scale, *pad;
 
 static void home(void)
 {
@@ -246,6 +246,12 @@ static void home(void)
     scale->node = 0xFFFF;
     ep(scale, 1, 0, "", "")->profile = 0;
     sensors_list[n_sensors++] = scale;
+    pad = in_net(device(10, "Desk", "TS1002")); // one endpoint, eight keys
+    pad->sleepy = true;
+    snprintf(pad->manuf, sizeof(pad->manuf), "_TZ3000_jhqcsfp3");
+    ep(pad, 1, 261, "1 3 4 0", "5 6 8 300");
+    zb_dev_shape_keys(pad);
+    zb_dev_ep(pad, 5)->name = strdup("Reading");
 }
 
 static void what_there_is(void)
@@ -298,6 +304,18 @@ static void what_there_is(void)
     cJSON_Delete(o);
     CHECK_STR(OF(remote, "1"), "{\"Battery\":81}");
     CHECK_STR(OF(remote, "2"), "nothing");
+
+    // So it is with keys that all speak from one endpoint.
+    o = config(pad);
+    for (int i = 1; i <= 8; i++) {
+        const char id[] = {(char)('0' + i), 0};
+        char name[20];
+        snprintf(name, sizeof(name), "Key %d", i);
+        CHECK_STR(text(in(o, id, "p")), "event");
+        CHECK_STR(text(in(o, id, "name")), i == 5 ? "Reading" : name);
+    }
+    CHECK(in(o, "1_Battery", NULL) && !in(o, "2_Battery", NULL) && cJSON_GetArraySize(cJSON_GetObjectItem(o, "cmps")) == 9);
+    cJSON_Delete(o);
 
     // A sensor is there before it has measured anything.
     o = config(meter);
@@ -438,6 +456,9 @@ static void presses(void)
     ha_press(remote, 1, "turn_up", 26);
     CHECK_STR(last_event, "{\"event_type\":\"turn_up\",\"amount\":26}");
     CHECK(events == 2);
+    ha_press(pad, 8, "single", -1);
+    CHECK_STR(last_topic, "homeassistant/device/nami_7F3A_00124B504030200A/8/event");
+    events = 2;
     ha_press(remote, 9, "single", -1);      // no such key
     ha_press(remote, 1, "something", -1);   // Home Assistant would refuse it
     ha_press(remote, 1, "sin\"gle", -1);

@@ -515,6 +515,46 @@ static void messages(void)
     cJSON_Delete(v);
 }
 
+// Eight keys that speak from one endpoint, as such a remote sent them.
+static void one_endpoint(void)
+{
+    as("TS1002", "_TZ3000_jhqcsfp3");
+    EXPECT(0x0006, "01 09 FD 00 00 01", "{\"0006!FD\":\"000001\",\"LidlPower\":0}");
+    CHECK(got.command && !got.keys);
+    for (int key = 2; key <= 8; key++) {
+        char hex[40], want[64];
+        snprintf(hex, sizeof(hex), "01 09 FD 00 00 %02X", key);
+        snprintf(want, sizeof(want), "{\"0006!FD\":\"0000%02X\",\"LidlPower\":0}", key);
+        from.key = 0;
+        EXPECT(0x0006, hex, "none");
+        CHECK(got.keys == 1 << key);
+        from.key = (uint8_t)key;
+        EXPECT(0x0006, hex, want);
+        CHECK(got.command && !got.keys);
+    }
+    from.key = 0;
+    // A key it doesn't have is told as it came, and is no press of another one.
+    EXPECT(0x0006, "01 09 FD 00 00 00", "{\"0006!FD\":\"000000\"}");
+    CHECK(!got.keys);
+    EXPECT(0x0006, "01 09 FD 00 00 09", "{\"0006!FD\":\"000009\"}");
+    CHECK(!got.keys);
+    EXPECT(0x0006, "01 09 FD 00 00 FF", "{\"0006!FD\":\"0000FF\"}");
+    CHECK(!got.keys);
+    // Anything else of it is as from every other device.
+    EXPECT(0x0006, "01 09 FD 01", "{\"0006!FD\":\"01\",\"LidlPower\":1}");
+    EXPECT(0x0006, "01 09 FD 00 03", "{\"0006!FD\":\"0003\",\"LidlPower\":0}");
+    EXPECT(0x0006, "01 09 FD 00 00 03 04", "{\"0006!FD\":\"00000304\",\"LidlPower\":0}");
+    EXPECT(0x0006, "01 09 01", "{\"0006!01\":\"\",\"Power\":1}");
+    // And others with such a message are as they were.
+    static const char *const OTHER[][2] = {{"TS1002", "_TZ3000_madeup00"}, {"TS004F", "_TZ3000_jhqcsfp3"}, {"TS0044", "_TZ3000_madeup00"}};
+    for (int i = 0; i < 3; i++) {
+        as(OTHER[i][0], OTHER[i][1]);
+        EXPECT(0x0006, "01 09 FD 00 00 03", "{\"0006!FD\":\"000003\",\"LidlPower\":0}");
+        CHECK(!got.keys && !zb_attr_keys(OTHER[i][0], OTHER[i][1]));
+    }
+    CHECK(!zb_attr_keys(NULL, "_TZ3000_jhqcsfp3") && !zb_attr_keys("TS1002", NULL) && zb_attr_keys("TS1002", "_TZ3000_jhqcsfp3") == 8);
+}
+
 // Whatever arrives must not be read past its end.
 static void noise(void)
 {
@@ -536,6 +576,14 @@ static void noise(void)
         } else {
             as("TS0601", rand() % 2 ? "_TZE200_fjjbhx9d" : "_TZE200_nslr42tt");
             from.key = (uint8_t)(rand() % 3);
+        }
+        if (i % 16 == 0) {
+            as("TS1002", "_TZ3000_jhqcsfp3");
+            from.key = (uint8_t)(rand() % 10);
+            if (n > 2 && rand() % 2) {
+                p[0] = 0x01;
+                p[2] = 0xFD;
+            }
         }
         from.zone_type = 0x15;
         zb_rd_t r = zb_rd(p, n);
@@ -559,6 +607,7 @@ int main(void)
     packed();
     builtin();
     messages();
+    one_endpoint();
     noise();
     return report("test_zb_attr");
 }

@@ -153,6 +153,7 @@ static void finish(zb_dev_t *d)
     memset(&d->iv, 0, sizeof(d->iv));
     d->iv.stage = IV_DONE;
     d->ready = true;
+    zb_dev_shape_keys(d);
     if (ts_knows(d)) {
         ts_shape(d);
         ts_ask(d);
