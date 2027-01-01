@@ -298,23 +298,60 @@ static bool keep_names(void *ctx, const char *line)
     return true;
 }
 
+// Whether o has that name in the way of endpoint ep of d, 0 for d itself. Keys of
+// two remotes may share one, since they may well switch the same lamps.
+static bool in_the_way(const zb_dev_t *o, const char *name, const zb_dev_t *d, int ep)
+{
+    for (int i = -1; i < o->n_ep; i++) {
+        const char *n = i < 0 ? o->name : o->ep[i].name;
+        const int e = i < 0 ? 0 : o->ep[i].id;
+        if (n && !strcasecmp(n, name) && (o != d || e != ep) &&
+            !(o != d && ep && e && zb_dev_only_tells(d, (uint8_t)ep) && zb_dev_only_tells(o, (uint8_t)e))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether that is somebody's address instead of a name.
+static bool addressed(const zb_dev_t *o, uint8_t e, const char *name)
+{
+    const char *n = o ? o->name : NULL;
+    for (int i = 0; o && e && i < o->n_ep; i++) {
+        n = o->ep[i].id == e ? o->ep[i].name : n;
+    }
+    return o && (!n || strcasecmp(n, name));
+}
+
 // Another device or endpoint already has it: commands by name need them apart.
 static bool taken(const char *name, const zb_dev_t *d, int ep)
 {
-    uint8_t e;
-    const zb_dev_t *o = name && *name ? zb_net_find(name, &e) : NULL;
-    if (o) {
-        return o != d || e != ep;
+    if (!name || !*name) {
+        return false;
     }
-    const cJSON *n, *others = name && *name ? s.off_names : NULL;
-    cJSON_ArrayForEach(n, others)
+    for (const zb_dev_t *o = zb_net_devices(); o; o = o->next) {
+        if (in_the_way(o, name, d, ep)) {
+            return true;
+        }
+    }
+    for (int i = 0; i < sensors_count(); i++) {
+        if (in_the_way(sensors_at(i), name, d, ep)) {
+            return true;
+        }
+    }
+    const cJSON *n;
+    cJSON_ArrayForEach(n, s.off_names)
     {
         if (!strcasecmp(n->valuestring, name)) {
             return true;
         }
     }
-    o = name && *name ? sensors_find(name, &e) : NULL;
-    return o && (o != d || e != ep);
+    uint8_t e = 0;
+    const zb_dev_t *o = zb_net_find(name, &e);
+    if (!o) {
+        o = sensors_find(name, &e);
+    }
+    return addressed(o, e, name) && (o != d || e != ep);
 }
 
 bool bridge_free_name(const char *name)

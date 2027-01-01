@@ -177,6 +177,9 @@ void zb_dev_shape_keys(zb_dev_t *d);
 // What it is to whoever uses it: "lamp", "switch", "door"…, one of KINDS[] in
 // zb_dev.c, as the page has it; "other" also for one that hasn't said yet.
 const char *zb_dev_kind(const zb_dev_t *d);
+// Whether it is a key of a remote: it says that it was pressed, and nobody sends
+// it a command.
+bool zb_dev_only_tells(const zb_dev_t *d, uint8_t ep);
 // The endpoint's name, else the device's, else NULL.
 const char *zb_dev_ep_name(zb_dev_t *d, uint8_t ep);
 // NULL or "" removes it. False for one that is too long or not UTF-8.

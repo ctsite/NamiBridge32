@@ -2824,6 +2824,25 @@ def tuya(b):
     b.ask("scene 1b06 5")
     check(m.wait("tele/gw/Reading/SENSOR", lambda p: '"0006!FD":"000005","LidlPower":0' in p and '"Endpoint":5,' in p, n), "the fifth under its own name", m.messages[n:])
     soon("and it alone switches it", lambda: powers(b, 0x1A06)[0] == 1 - was)
+
+    # Keys of two remotes may have one name, and are still two. Nothing else may.
+    called = lambda node, ep: next(e.get("name") for e in b.devices()[ieee(node)]["eps"] if e["id"] == ep)
+    b.api("PATCH", "devices/" + ieee(0x1A04), {"name": "Ceiling lamp"})
+    b.api("PATCH", "devices/" + ieee(0x2B01), {"eps": {"2": "reading"}})
+    check(called(0x2B01, 2) == "reading" and called(pad, 5) == "Reading", "one name for keys of two remotes")
+    b.api("PATCH", "devices/" + ieee(pad), {"eps": {"5": "Reading"}}) # which stays as it is
+    for dev, body in ((pad, {"eps": {"6": "Reading"}}), (0x2B01, {"eps": {"3": "READING"}}), (pad, {"name": "Reading"}), (0x1A01, {"eps": {"1": "Reading"}}), (0x1A04, {"name": "Reading"}),
+                      (pad, {"eps": {"1": "ceiling LAMP"}}), (pad, {"eps": {"1": "0x1A04"}}), (pad, {"eps": {"1": "desk REMOTE"}})):
+        refused(b, "PATCH", "devices/" + ieee(dev), body, "name_taken")
+    check(not called(pad, 6) and not called(pad, 1) and not called(0x1A01, 1), "what was refused has changed nothing")
+    was, n = powers(b, 0x1A06)[0], len(m.messages)
+    b.ask("press 2b01 2 single")
+    check(m.wait("tele/gw/reading/SENSOR", lambda p: '"Device":"0x2B01"' in p and '"Endpoint":2,' in p, n), "the other one is told by that name", m.messages[n:])
+    time.sleep(1)
+    check(powers(b, 0x1A06)[0] == was, "and does not set off what goes by the first")
+    b.ask("scene 1b06 5")
+    check(m.wait("tele/gw/Reading/SENSOR", lambda p: '"Device":"0x1B06"' in p and '"Endpoint":5,' in p, n), "the first as before", m.messages[n:])
+    soon("with what goes by it", lambda: powers(b, 0x1A06)[0] == 1 - was)
     check(sorted({(p["ep"], p["press"]) for p in b.api("GET", f"devices?since={rev}")["presses"] if p["dev"] == ieee(pad)}) == [(k, "single") for k in range(1, 9)], "the page hears each")
 
     # Kept as they are, names and all.

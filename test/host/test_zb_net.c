@@ -2792,6 +2792,10 @@ static void one_endpoint(void)
         CHECK(z->ep[i].id == i + 1 && zb_ep_has(&z->ep[i], 0x0006, true) && !z->ep[i].n_in && z->ep[i].n_out == 1 && z->ep[i].profile == 0x0104);
     }
     CHECK_STR(zb_dev_kind(z), "remote");
+    for (int key = 1; key <= 8; key++) {
+        CHECK(zb_dev_only_tells(z, (uint8_t)key));
+    }
+    CHECK(!zb_dev_only_tells(z, 9) && !zb_dev_only_tells(z, 0));
     const int binds = d->binds;
     CHECK(binds && !astray);
 
@@ -2897,6 +2901,18 @@ static void one_endpoint(void)
     add_ep(o, 1, in, 6, out, 4);
     zb_dev_t *x = join(o);
     CHECK(x && x->ready && x->n_ep == 1);
+    // A remote that claims to take "on" is none the less one, but not where it
+    // always listens: that may be a relay.
+    static const uint16_t on_off = 0x0006;
+    if (x) {
+        x->ep[0].device = 0x0000;
+        zb_ep_set_clusters(&x->ep[0], &on_off, 1, &on_off, 1);
+        CHECK(zb_dev_only_tells(x, 1));
+        x->sleepy = false;
+        CHECK(!zb_dev_only_tells(x, 1));
+        zb_ep_set_clusters(&x->ep[0], NULL, 0, &on_off, 1);
+        CHECK(zb_dev_only_tells(x, 1));
+    }
     zb_net_stop();
 }
 

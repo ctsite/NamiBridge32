@@ -143,6 +143,23 @@ int main(void)
     CHECK_STR(at("Den/Temperature"), "18");
     CHECK_STR(at("Study/Temperature"), "19");
 
+    // So it is with keys of two remotes, whose messages go by the key's name.
+    zb_dev_t *both[] = {sensor("Remote"), sensor("Pad")};
+    for (int i = 0; i < 2; i++) {
+        zb_name_set(&zb_dev_add_ep(both[i], 2)->name, "Evening");
+        both[i]->mqtt = cJSON_Parse("{\"retain\":true}");
+        topics_message(both[i], 2, i ? "pad" : "remote");
+        CHECK_STR(at("Evening/SENSOR"), i ? "pad" : "remote");
+    }
+    topics_was_t was = topics_was(both[0]);
+    zb_name_set(&zb_dev_ep(both[0], 2)->name, "Night");
+    topics_now(&was, both[0]);
+    CHECK_STR(at("Evening/SENSOR"), "pad");
+    was = topics_was(both[1]);
+    zb_name_set(&zb_dev_ep(both[1], 2)->name, NULL);
+    topics_now(&was, both[1]);
+    CHECK_STR(at("Evening/SENSOR"), "");
+
     while (devices) {
         zb_dev_t *next = devices->next;
         zb_dev_free(devices);

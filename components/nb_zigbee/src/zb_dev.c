@@ -344,6 +344,17 @@ const char *zb_dev_kind(const zb_dev_t *d)
     return KINDS[kind_of(d)];
 }
 
+// Many a remote claims to take "on" and "off"; one that always listens may mean it.
+bool zb_dev_only_tells(const zb_dev_t *d, uint8_t ep)
+{
+    for (int i = 0; i < d->n_ep; i++) {
+        if (d->ep[i].id == ep) {
+            return kind_of(d) == REMOTE && (d->sleepy || !zb_ep_has(&d->ep[i], 6, false));
+        }
+    }
+    return false;
+}
+
 const char *zb_dev_ep_name(zb_dev_t *d, uint8_t ep)
 {
     zb_ep_t *e = zb_dev_ep(d, ep);
