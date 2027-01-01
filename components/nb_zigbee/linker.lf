@@ -1,0 +1,9 @@
+# What has its fixed place goes to the PSRAM on a board whose build allows that
+# (CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY). No interrupt looks at it.
+[mapping:nb_zigbee]
+archive: libnb_zigbee.a
+entries:
+    if SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (extram_bss)
+    else:
+        * (default)

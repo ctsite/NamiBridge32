@@ -5,7 +5,8 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES nb_zigbee nb_rules
     PRIV_REQUIRES nb_ble nb_board nb_fs nb_mqtt nb_net nb_settings esp-tls esp_http_client esp_driver_uart
-                  esp_driver_gpio esp_app_format esp_timer esp_system lwip log freertos mbedtls)
+                  esp_driver_gpio esp_app_format esp_timer esp_system lwip log freertos mbedtls
+    LDFRAGMENTS linker.lf)
 # Watches in the tests that no file is opened with the bridge's lock held (nb_bridge.c).
 if(CONFIG_NB_BOARD_EMULATOR)
     target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=open")
