@@ -808,6 +808,16 @@ int main(int argc, char **argv)
     }
     signal(SIGPIPE, SIG_IGN);
     ncp_new();
+    const char *tested = getenv("FAKE_HOME_TESTED"); // frames sent in a network with a key everybody knows
+    if (tested) {
+        static const uint8_t KEY[16] = {1, 3, 5, 7, 9, 11, 13, 15, 0, 2, 4, 6, 8, 10, 12, 13};
+        ncp.joined = true;
+        ncp.node_type = 1;
+        ncp.net = (zb_network_t){.pan = 0x5A17, .channel = 15, .frame_counter = (uint32_t)atoi(tested)};
+        memcpy(ncp.net.key, KEY, sizeof(KEY));
+        memset(ncp.net.ext_pan, 0xDD, 8);
+        memset(ncp.net.tc_key, 0x21, 16);
+    }
     ncp.away = without_power;
     for (int i = 0; i < (argc > 3 ? atoi(argv[3]) : 1) && n_sim + N(HOME) <= SIM_MAX; i++) {
         build(i);

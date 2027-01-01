@@ -2538,6 +2538,20 @@ bool zb_net_fill(zb_network_t *n, const zb_network_t *was)
     return n->frame_counter && memcmp(n->tc_key, NONE, ZB_KEY_LEN);
 }
 
+bool zb_net_key_public(const uint8_t key[ZB_KEY_LEN])
+{
+    static const uint8_t KNOWN[][ZB_KEY_LEN + 1] = {
+        {1, 3, 5, 7, 9, 11, 13, 15, 0, 2, 4, 6, 8, 10, 12, 13}, // Zigbee2MQTT's old default
+        "ZigBeeAlliance09",
+    };
+    for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) {
+        if (!memcmp(key, KNOWN[i], ZB_KEY_LEN)) {
+            return true;
+        }
+    }
+    return !memcmp(key, key + 1, ZB_KEY_LEN - 1); // the same byte throughout
+}
+
 void zb_net_form_new(void)
 {
     s.do_form_new = true;

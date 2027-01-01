@@ -132,6 +132,9 @@ bool zb_net_network(zb_network_t *out);
 // of it, should it ever have to be brought back from the settings. Whether
 // everything is known.
 bool zb_net_fill(zb_network_t *n, const zb_network_t *was);
+// Whether everybody can look this key up: what other software has as its
+// default, and what makers test their boards with.
+bool zb_net_key_public(const uint8_t key[ZB_KEY_LEN]);
 // For when the radio is on none (ZB_RADIO_NO_NETWORK).
 void zb_net_form_new(void);                         // a random one on the quietest channel
 void zb_net_form(const zb_network_t *n, bool restore);

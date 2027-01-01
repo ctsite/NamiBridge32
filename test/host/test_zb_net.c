@@ -3771,6 +3771,20 @@ static void any_command(void)
 
 // The radio answers half of what it is asked about its network. What was known
 // must not become zeros, which the settings would then keep.
+static void public_keys(void)
+{
+    uint8_t k[16] = {1, 3, 5, 7, 9, 11, 13, 15, 0, 2, 4, 6, 8, 10, 12, 13};
+    CHECK(zb_net_key_public(k));
+    k[15]++;
+    CHECK(!zb_net_key_public(k));
+    memcpy(k, "ZigBeeAlliance09", 16);
+    CHECK(zb_net_key_public(k));
+    memset(k, 0xFF, 16);
+    CHECK(zb_net_key_public(k));
+    k[0] = 0;
+    CHECK(!zb_net_key_public(k));
+}
+
 static void half_told(void)
 {
     static const uint8_t NONE[ZB_KEY_LEN];
@@ -3894,6 +3908,7 @@ int main(int argc, char **argv)
     stored_before();
     mapping();
     half_told();
+    public_keys();
     there_or_not();
     busy_line();
     crowd();

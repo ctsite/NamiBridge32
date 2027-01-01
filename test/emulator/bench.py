@@ -69,6 +69,7 @@ class Bench:
         self.cookie = None
         self.fresh = fresh
         self.copies = copies
+        self.tested = 0         # frames sent in the network its radio came with, whose key is public
 
     # -- programs
     def start(self):
@@ -92,7 +93,8 @@ class Bench:
         self.wait_up()
 
     def start_home(self):
-        self.home = subprocess.Popen([str(FAKE_HOME), str(self.radio), str(self.control), str(self.copies)])
+        self.home = subprocess.Popen([str(FAKE_HOME), str(self.radio), str(self.control), str(self.copies)],
+                                     env={**os.environ, **({"FAKE_HOME_TESTED": str(self.tested)} if self.tested else {})})
 
     def stop_home(self):
         self.home.terminate()
