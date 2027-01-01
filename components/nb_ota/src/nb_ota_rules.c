@@ -72,6 +72,23 @@ int otar_version_compare(const char *a, const char *b)
     return pa ? suffix_compare(a, b) : 0;
 }
 
+int otar_next_record(const otar_record_t r[2], uint32_t slots, uint32_t want, uint32_t *seq)
+{
+    const int newest = r[0].usable && (!r[1].usable || r[0].seq >= r[1].seq) ? 0 : r[1].usable ? 1 : -1;
+    if (newest < 0) {
+        *seq = want + 1;
+        return 0;
+    }
+    *seq = r[newest].seq;
+    if ((*seq - 1) % slots == want) {
+        return newest; // it says so already, and the other may be the way back
+    }
+    while ((*seq - 1) % slots != want) {
+        ++*seq;
+    }
+    return !newest;
+}
+
 const char *otar_channel(const char *stored, bool beta_offered)
 {
     return stored && beta_offered && strcmp(stored, "beta") == 0 ? "beta" : "stable";

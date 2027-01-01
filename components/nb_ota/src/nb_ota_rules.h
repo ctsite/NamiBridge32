@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // Compare versions ("0.4.1"): <0, 0, >0. Numeric parts compare as numbers;
 // a part that isn't a number ends the comparison. A pre-release suffix
@@ -16,6 +17,17 @@ int otar_version_compare(const char *a, const char *b);
 
 // A release's tag as a version: "v0.2.0" reads "0.2.0".
 const char *otar_tag_version(const char *tag);
+
+// The bootloader keeps two records of which slot to start, and goes by the one
+// with the higher number of those it may still use: a version that failed its
+// trial leaves one it may not. To start slot `want` of `slots` next, returns
+// which of the two to write, and its number in `seq`. The newest usable one is
+// left alone, so that whatever is written can fail as well.
+typedef struct {
+    uint32_t seq;
+    bool usable;
+} otar_record_t;
+int otar_next_record(const otar_record_t r[2], uint32_t slots, uint32_t want, uint32_t *seq);
 
 // The update channel that counts, "stable" or "beta", for what is stored: a
 // build without a beta source has only the first.

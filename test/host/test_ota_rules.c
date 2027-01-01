@@ -34,6 +34,93 @@ static void cmp(const char *a, const char *b, int want)
     }
 }
 
+// ---- The bootloader's two records, and a bootloader that reads them as ESP-IDF's does ----
+
+enum { IS_NEW, ON_TRIAL, IS_VALID, IS_ABORTED, IS_INVALID };
+
+static struct {
+    uint32_t seq;
+    int state;
+    bool there;
+} rec[2];
+
+static bool usable(int i)
+{
+    return rec[i].there && rec[i].state != IS_ABORTED && rec[i].state != IS_INVALID;
+}
+
+static int newest(void)
+{
+    return usable(0) && (!usable(1) || rec[0].seq >= rec[1].seq) ? 0 : usable(1) ? 1 : -1;
+}
+
+// The slot that starts.
+static int boots(void)
+{
+    for (int i = 0; i < 2; i++) { // it was reset before it had proved itself
+        rec[i].state = rec[i].there && rec[i].state == ON_TRIAL ? IS_ABORTED : rec[i].state;
+    }
+    const int n = newest();
+    if (n < 0) {
+        return 0; // "No factory image, trying OTA 0"
+    }
+    rec[n].state = rec[n].state == IS_NEW ? ON_TRIAL : rec[n].state;
+    return (int)((rec[n].seq - 1) % 2);
+}
+
+static void writes(uint32_t slot, int state)
+{
+    const otar_record_t r[2] = {{rec[0].seq, usable(0)}, {rec[1].seq, usable(1)}};
+    uint32_t seq = 0;
+    const int at = otar_next_record(r, 2, slot, &seq);
+    CHECK(at == 0 || at == 1);
+    CHECK((seq - 1) % 2 == slot);
+    rec[at].seq = seq;
+    rec[at].state = state;
+    rec[at].there = true;
+    CHECK(newest() == at);
+}
+
+// Whatever fails, and however often, the version that worked last starts again.
+static void test_records(void)
+{
+    uint32_t seed = 1;
+    for (int home = 0; home < 2000; home++) {
+        memset(rec, 0, sizeof(rec));
+        int good = 0;                   // as it comes from the installer: no record at all
+        CHECK(boots() == good);
+        for (int update = 0; update < 12; update++) {
+            writes((uint32_t)!good, IS_NEW);
+            CHECK(boots() == !good);
+            seed = seed * 1103515245u + 12345u;
+            const int how = (int)(seed >> 16) % 3, n = newest();
+            CHECK(n >= 0 && rec[n].state == ON_TRIAL);
+            if (how == 0) {             // it works
+                rec[n].state = IS_VALID;
+                good = !good;
+            } else if (how == 1) {      // its self-test fails
+                rec[n].state = IS_INVALID;
+            }                           // or it is reset before that
+            CHECK(boots() == good);
+            CHECK(boots() == good);
+        }
+    }
+    // Back to the other one by hand, which has no record that counts.
+    memset(rec, 0, sizeof(rec));
+    writes(1, IS_VALID);
+    writes(0, IS_NEW);
+    CHECK(boots() == 0 && boots() == 1);
+    writes(0, IS_VALID);
+    CHECK(boots() == 0 && usable(0) && usable(1));
+    // What says so already isn't written over the other's.
+    writes(0, IS_NEW);
+    CHECK(usable(0) && usable(1) && boots() == 0);
+    // And with a single slot there is only that.
+    const otar_record_t one[2] = {{7, true}, {3, true}};
+    uint32_t seq;
+    CHECK(otar_next_record(one, 1, 0, &seq) == 0 && seq == 7);
+}
+
 static void test_channels(void)
 {
     static const struct { const char *stored; bool beta; const char *want; } T[] = {
@@ -157,6 +244,7 @@ static void test_bullets(void)
 
 int main(void)
 {
+    test_records();
     test_versions();
     test_channels();
     test_names();

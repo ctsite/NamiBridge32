@@ -18,6 +18,7 @@
 #include "esp_rom_sys.h"
 #include "nb_features.h"
 #include "nb_fs.h"
+#include "nb_ota_rules.h"
 #include "nb_settings.h"
 #include "psa/crypto.h"
 #include "esp_private/esp_flash_internal.h"
@@ -319,8 +320,8 @@ static esp_ota_select_entry_t select_entry(uint32_t seq, esp_ota_img_states_t st
 static esp_err_t select_slot(const esp_partition_t *part, esp_ota_img_states_t state)
 {
     const esp_partition_t *data = otadata();
-    esp_ota_select_entry_t e[2];
-    int slots = 0, newest = -1;
+    otar_record_t r[2];
+    uint32_t slots = 0, seq;
     while (first(ESP_PARTITION_SUBTYPE_APP_OTA_MIN + slots)) {
         slots++;
     }
@@ -328,21 +329,16 @@ static esp_err_t select_slot(const esp_partition_t *part, esp_ota_img_states_t s
         return ESP_ERR_NOT_FOUND;
     }
     for (int i = 0; i < 2; i++) {
-        esp_err_t err = esp_partition_read(data, (size_t)i * SECTOR, &e[i], sizeof(e[i]));
+        esp_ota_select_entry_t e;
+        esp_err_t err = esp_partition_read(data, (size_t)i * SECTOR, &e, sizeof(e));
         if (err != ESP_OK) {
             return err;
         }
-        if (e[i].ota_seq != UINT32_MAX && e[i].crc == select_crc(&e[i]) && (newest < 0 || e[i].ota_seq > e[newest].ota_seq)) {
-            newest = i;
-        }
-    }
-    const uint32_t want = (uint32_t)(part->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_MIN);
-    uint32_t seq = newest < 0 ? 1 : e[newest].ota_seq + 1;
-    while ((seq - 1) % (uint32_t)slots != want) {
-        seq++;
+        // As the bootloader has it (bootloader_common_ota_select_valid()).
+        r[i] = (otar_record_t){.seq = e.ota_seq, .usable = e.ota_seq != UINT32_MAX && e.crc == select_crc(&e) &&
+                                                           e.ota_state != ESP_OTA_IMG_INVALID && e.ota_state != ESP_OTA_IMG_ABORTED};
     }
     const esp_ota_select_entry_t n = select_entry(seq, state);
-    const size_t at = newest == 0 ? SECTOR : 0;
     esp_err_t err = esp_partition_erase_range(data, at, SECTOR);
     return err == ESP_OK ? esp_partition_write(data, at, &n, sizeof(n)) : err;
 }
@@ -355,6 +351,7 @@ esp_err_t slot_select_other(void)
     }
     const esp_err_t err = esp_ota_set_boot_partition(other);
     return err != ESP_OK && intact(other, 0, other->size) ? select_slot(other, ESP_OTA_IMG_UNDEFINED) : err;
+    const size_t at = (size_t)otar_next_record(r, slots, (uint32_t)(part->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_MIN), &seq) * SECTOR;
 }
 
 bool slot_has_rescue(void)

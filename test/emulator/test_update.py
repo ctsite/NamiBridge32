@@ -240,10 +240,17 @@ def own(work, layout, port):
             proved()
             b.api("PUT", "firmware/source", {"signed_only": False})
             make_image(work, "9.0.3", fault=CRASH)
-            status, body = upload(b, (Path(work) / "9.0.3.raw").read_bytes())
-            check(status == 200, "somebody's own that crashes is taken", status, body)
-            time.sleep(3)
-            came_back(b, "9.1.1", "and the version before it runs again")
+            # And so is the next: the record of the first, which the bootloader
+            # no longer uses, isn't taken for the one to keep.
+            check(slot(b) == "app1", "the good one is in the second slot", slot(b))
+            for again in ("", ", twice in a row"):
+                before = b.console().count("Guru Meditation")
+                status, body = upload(b, (Path(work) / "9.0.3.raw").read_bytes())
+                check(status == 200, "somebody's own that crashes is taken" + again, status, body)
+                time.sleep(3)
+                if came_back(b, "9.1.1", "and the version before it runs again" + again):
+                    n = b.console().count("Guru Meditation") - before
+                    check(n == 1, "after the one start it had on trial" + again, n)
     except (TimeoutError, ApiError, OSError) as e:
         check(False, "own versions: to the end", repr(e), b.console()[-1500:])
     finally:

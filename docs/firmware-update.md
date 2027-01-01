@@ -86,6 +86,7 @@ An ESP32-S3 with 16 MB, on which the web installer writes a bootloader and a tab
 
 ## When a version doesn't work
 
+- **With two slots and the bootloader of a cable installation a new version has one start on trial.** Without its self-test the bootloader takes the version before, and that stays so however many fail one after the other: the record of a failed one is written over, never the one of the version that works (`otar_next_record()`, as ESP-IDF does it itself). A file that was refused can't be started by accident either, since the beginning of it is erased.
 - **It crashes at every start**, or its start stands still for 45 seconds, or the voltage breaks down: after 6 times in a row, none of them more than a minute after its start, the previous version runs again, or with one slot Tasmota's safeboot.
 - **It runs and can't be reached**: cut the power 6 times in a row, each time within 10 seconds after it came on. That does the same, and needs no network.
 - **It finds no network within 3 minutes**, though it knows one: it starts once more, since one start in many doesn't find a network that is there. Not with a bootloader that has the version on trial (two slots of our own layout), which would take that for a failure.
