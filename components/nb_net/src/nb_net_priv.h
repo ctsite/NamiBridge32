@@ -70,6 +70,7 @@ bool net_need_wifi(void);         // starts Wi-Fi if it was left out
 void net_eth_start(void);
 void net_up(void);   // an interface got an address
 void net_lost(void); // an interface lost its address
+void net_way_out(void); // names the interface for what is beyond the home's network
 esp_netif_t *net_active(void); // the interface that carries the traffic, or NULL
 void net_scan_done(void);
 void net_dns_start(void);

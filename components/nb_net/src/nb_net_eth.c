@@ -2,7 +2,7 @@
 //
 // Ethernet, on boards that have it. It runs beside Wi-Fi and is the
 // preferred route while it has an address: net_active() names it then, and the
-// default route and the DNS servers go with that (way_out() in nb_net.c). That
+// default route and the DNS servers go with that (net_way_out() in nb_net.c). That
 // is for what is beyond the home's network; __wrap_ip4_route_src_hook() is for
 // what is in it.
 
@@ -66,6 +66,7 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
 #if CONFIG_LWIP_IPV6
         esp_netif_create_ip6_linklocal(g_net.eth);
 #endif
+        net_way_out(); // ESP-IDF's own handler comes before this one and has started DHCP
         ESP_LOGI(TAG, "Cable connected");
         net_notify();
         break;

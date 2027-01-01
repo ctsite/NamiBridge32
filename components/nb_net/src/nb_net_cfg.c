@@ -137,7 +137,10 @@ static void prepare(esp_netif_t *netif, const char *ssid, bool *is_static)
             ESP_LOGW(TAG, "DHCP didn't start: %s", esp_err_to_name(err));
         }
         ESP_LOGI(TAG, "Address from DHCP");
+    } else {
+        return;
     }
+    net_way_out();
 }
 
 void net_ipv4_prepare(const char *ssid)
