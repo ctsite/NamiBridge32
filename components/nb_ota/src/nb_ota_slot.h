@@ -34,6 +34,8 @@ esp_err_t slot_write(const void *data, size_t len);
 esp_err_t slot_end(void);
 // Whether the one just refused has a signature at all, and so a wrong one.
 bool slot_signed(void);
+// That one can't be started any more, whatever goes back to the other slot later.
+void slot_drop(void);
 
 // Whether the running image carries the project's signature; below 0 without the
 // memory to find out.

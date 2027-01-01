@@ -756,7 +756,7 @@ static esp_err_t check_head(char *err, size_t err_len)
 {
     const esp_image_header_t *h = (const esp_image_header_t *)s.head;
     const esp_app_desc_t *d = (const esp_app_desc_t *)(s.head + DESC_AT);
-    if (h->magic != ESP_IMAGE_HEADER_MAGIC || d->magic_word != ESP_APP_DESC_MAGIC_WORD) {
+    if (h->magic != ESP_IMAGE_HEADER_MAGIC || h->segment_count > ESP_IMAGE_MAX_SEGMENTS || d->magic_word != ESP_APP_DESC_MAGIC_WORD) {
         return reject(err, err_len, "not_firmware", NULL);
     }
     if (h->chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID) {
@@ -844,8 +844,10 @@ esp_err_t nb_ota_upload_end(char *err, size_t err_len)
     s.begun = false;
     esp_err_t e = slot_end();
     if (e != ESP_OK) {
+        const char *why = s.foreign ? "not_firmware" : e == ESP_ERR_OTA_VALIDATE_FAILED ? refusal() : "flash";
+        slot_drop();
         s.busy = false;
-        return reject(err, err_len, s.foreign ? "not_firmware" : e == ESP_ERR_OTA_VALIDATE_FAILED ? refusal() : "flash", NULL);
+        return reject(err, err_len, why, NULL);
     }
     if (s.foreign) {
         nb_ota_after_tasmota();

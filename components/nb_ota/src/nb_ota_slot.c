@@ -95,12 +95,21 @@ const char *slot_layout(void)
     return !esp_ota_get_next_update_partition(NULL) ? "none" : only() ? "single" : "two";
 }
 
+// An image's table of contents. ESP-IDF takes the number of segments from the
+// file as it is and has room for so many.
+static bool contents(const esp_partition_t *part, size_t base, esp_image_metadata_t *m)
+{
+    const esp_partition_pos_t pos = {.offset = part->address + base, .size = part->size - base};
+    esp_image_header_t h;
+    return esp_partition_read(part, base, &h, sizeof(h)) == ESP_OK && h.magic == ESP_IMAGE_HEADER_MAGIC &&
+           h.segment_count <= ESP_IMAGE_MAX_SEGMENTS && esp_image_get_metadata(&pos, m) == ESP_OK;
+}
+
 // Where the running image ends.
 static size_t running_end(const esp_partition_t *run)
 {
-    const esp_partition_pos_t pos = {.offset = run->address, .size = run->size};
     esp_image_metadata_t m;
-    return esp_image_get_metadata(&pos, &m) == ESP_OK ? up(m.image_len + SIGNATURE_ROOM, SECTOR) : run->size;
+    return contents(run, 0, &m) ? up(m.image_len + SIGNATURE_ROOM, SECTOR) : run->size;
 }
 
 size_t slot_room(void)
@@ -256,9 +265,8 @@ static bool checksum_ok(const esp_partition_t *part, size_t base, const esp_imag
 // The image at `base` of a partition.
 static bool intact(const esp_partition_t *part, size_t base, size_t size)
 {
-    const esp_partition_pos_t pos = {.offset = part->address + base, .size = part->size - base};
     esp_image_metadata_t m;
-    if (esp_image_get_metadata(&pos, &m) != ESP_OK || m.image_len > size || m.image_len < 33) {
+    if (!contents(part, base, &m) || m.image_len > size || m.image_len < 33) {
         return false;
     }
     if (!m.image.hash_appended) {
@@ -284,10 +292,9 @@ static bool intact(const esp_partition_t *part, size_t base, size_t size)
 bool slot_signed(void)
 {
 #if CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME
-    const esp_partition_pos_t pos = {.offset = s.part->address, .size = s.part->size};
     esp_image_metadata_t m;
     uint8_t magic = 0;
-    if (esp_image_get_metadata(&pos, &m) != ESP_OK) {
+    if (!contents(s.part, 0, &m)) {
         return true; // so damaged that nothing can be said of it
     }
     const size_t at = up(m.image_len, SECTOR);
@@ -295,6 +302,13 @@ bool slot_signed(void)
 #else
     return s.size % 16; // 68 bytes behind an image that ends on a 16-byte boundary
 #endif
+}
+
+void slot_drop(void)
+{
+    if (!s.single) { // with one slot it lies where nothing starts it
+        esp_partition_erase_range(s.part, 0, SECTOR);
+    }
 }
 
 static const esp_partition_t *otadata(void)
@@ -338,6 +352,7 @@ static esp_err_t select_slot(const esp_partition_t *part, esp_ota_img_states_t s
         r[i] = (otar_record_t){.seq = e.ota_seq, .usable = e.ota_seq != UINT32_MAX && e.crc == select_crc(&e) &&
                                                            e.ota_state != ESP_OTA_IMG_INVALID && e.ota_state != ESP_OTA_IMG_ABORTED};
     }
+    const size_t at = (size_t)otar_next_record(r, slots, (uint32_t)(part->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_MIN), &seq) * SECTOR;
     const esp_ota_select_entry_t n = select_entry(seq, state);
     esp_err_t err = esp_partition_erase_range(data, at, SECTOR);
     return err == ESP_OK ? esp_partition_write(data, at, &n, sizeof(n)) : err;
@@ -351,7 +366,6 @@ esp_err_t slot_select_other(void)
     }
     const esp_err_t err = esp_ota_set_boot_partition(other);
     return err != ESP_OK && intact(other, 0, other->size) ? select_slot(other, ESP_OTA_IMG_UNDEFINED) : err;
-    const size_t at = (size_t)otar_next_record(r, slots, (uint32_t)(part->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_MIN), &seq) * SECTOR;
 }
 
 bool slot_has_rescue(void)
@@ -403,9 +417,8 @@ static bool sha256_of(const esp_partition_t *part, size_t from, size_t len, uint
 
 static bool verified(const esp_partition_t *part, size_t base, size_t size)
 {
-    const esp_partition_pos_t pos = {.offset = part->address + base, .size = part->size - base};
     esp_image_metadata_t m;
-    if (base + size > part->size || esp_image_get_metadata(&pos, &m) != ESP_OK) {
+    if (base + size > part->size || !contents(part, base, &m)) {
         return false;
     }
     // The signature is behind the image, in the next sector, and signs all before it.

@@ -193,6 +193,12 @@ def any_version(b, work, first, second, back, proved):
     check((status, body["error"]) == (400, "damaged"), "a damaged one is still refused", status, body)
     status, body = upload(b, plain[:len(plain) // 2])
     check(status == 400, "and half of one", status, body)
+    hurt = bytearray(plain)
+    hurt[1] = 0xFF      # more segments than there is room for in ESP-IDF's list
+    status, body = upload(b, bytes(hurt))
+    check((status, body["error"]) == (400, "not_firmware"), "and one with 255 segments", status, body)
+    status, body = upload(b, bytes(hurt), other=True)
+    check(status == 400, "which isn't another firmware either", status, body)
     status, body = upload(b, make_image(work, "9.0.8", board="zbbpro").read_bytes()[:-SIGNATURE])
     check((status, body["error"]) == (400, "wrong_build"), "and another board's", status, body)
     status, body = upload(b, plain)
