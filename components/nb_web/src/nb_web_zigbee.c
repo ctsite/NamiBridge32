@@ -380,7 +380,7 @@ static esp_err_t radio_firmware(web_ctx_t *ctx)
         left -= (size_t)r;
         have += (size_t)r;
         if (!begun) {
-            if (have < 16 && left) {
+            if (have < 32 && left) { // what the checks of a file want to see
                 continue;
             }
             why = nb_bridge_radio_begin(buf, have, req->content_len);

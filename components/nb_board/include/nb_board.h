@@ -42,14 +42,15 @@
 #elif CONFIG_NB_BOARD_MR5U
 
 // From SMLIGHT's own files for ESPHome (slzb-esphome, hw_defs/mrxu/r1_73.yaml),
-// written for the MRxU board in general. None of it was tried on one yet;
-// docs/hardware.md says what to look at first. Radio 1 is the Zigbee radio.
+// written for the MRxU board in general. docs/hardware.md says what was seen
+// on one. Radio 1 is the Zigbee radio.
 #define NB_RADIO_TX 17
 #define NB_RADIO_RX 18
 #define NB_RADIO_RESET 21      // low resets
 #define NB_RADIO_BOOT 16       // low during a reset enters the bootloader
 #define NB_RADIO_RTS 14        // builds of its firmware for 460800 baud need both
 #define NB_RADIO_CTS 15
+#define NB_RADIO_ANY_MAKER 1   // its bootloader takes images without a signature
 
 // Radio 2 has nothing to do. It stays in reset, or it might send beside radio 1.
 #define NB_RADIO2_RESET 13     // low resets
@@ -76,6 +77,10 @@
 #define NB_LED_STATUS -1
 #define NB_BUTTON -1
 
+#endif
+
+#ifndef NB_RADIO_ANY_MAKER
+#define NB_RADIO_ANY_MAKER 0
 #endif
 
 #ifndef NB_BLE_NEEDS_CABLE

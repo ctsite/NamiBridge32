@@ -418,7 +418,7 @@ var RADIO_BAD = {no_answer: 'zbDown', old_firmware: 'zbOld', off: 'zbDown'};
 // wherever one lands, on the device list, on Add and on the Zigbee page.
 function radioKind() { return can('znp') ? 'Z' : can('mg24') ? 'M' : ''; }
 function radioFiles() {
-  return 'https://github.com/' + (can('mg24') ? 'darkxst/silabs-firmware-builder/releases' : can('znp') ? 'Koenkk/Z-Stack-firmware/tree/master/coordinator/Z-Stack_3.x.0/bin' : 'xsp1989/zigbeeFirmware/tree/master/firmware/ZigbeeBridge_SM-011-signed/EZSP');
+  return 'https://github.com/' + (can('mg24') ? 'Nerivec/silabs-firmware-builder/releases' : can('znp') ? 'Koenkk/Z-Stack-firmware/tree/master/coordinator/Z-Stack_3.x.0/bin' : 'xsp1989/zigbeeFirmware/tree/master/firmware/ZigbeeBridge_SM-011-signed/EZSP');
 }
 function radioFirst() {
   return card('<span class="hero sm">' + ic('d.relay', 32) + '</span><h2>' + T('zbOldT') + '</h2><p class="lead">' + T('zbOldLead' + radioKind()) + '</p>' + btn(t('zb.fwPick'), 'zbFw') + dropLine() + dropErr('radio') +

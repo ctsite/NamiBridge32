@@ -12,7 +12,7 @@
 #include "zb_port.h"
 
 #define ZB_XMODEM_BLOCK 128
-#define ZB_GBL_HEAD 16      // what zb_gbl_check needs to see
+#define ZB_GBL_HEAD 28      // what zb_gbl_check needs to see
 
 typedef struct {
     const zb_port_t *port;
@@ -26,9 +26,16 @@ typedef struct {
 
 // All of these return NULL, or why not (stable codes, docs/http-api.md).
 
+// What a radio's bootloader takes, and what the radio is for.
+typedef enum {
+    ZB_GBL_SIGNED, // only its maker's images, which are encrypted: nobody sees what is in one
+    ZB_GBL_ZIGBEE, // anybody's, and this one is to run Zigbee
+    ZB_GBL_THREAD, // or Thread
+} zb_gbl_for_t;
+
 // Looks at the first bytes of a file and at its size: "not_radio_firmware",
 // or "unsigned" for an image the bootloader would only refuse at the end.
-const char *zb_gbl_check(const uint8_t *head, size_t n, size_t total);
+const char *zb_gbl_check(const uint8_t *head, size_t n, size_t total, zb_gbl_for_t what);
 
 // Resets the radio into its bootloader and starts an upload.
 const char *zb_xmodem_begin(zb_xmodem_t *x, const zb_port_t *port);

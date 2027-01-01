@@ -96,15 +96,26 @@ void zb_logf(const zb_port_t *port, char level, const char *tag, const char *fmt
 
 int main(void)
 {
-    uint8_t h[16] = {0xEB, 0x17, 0xA6, 0x03, 8, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 0};
-    CHECK(!zb_gbl_check(h, 16, 228000));
+    uint8_t h[28] = {0xEB, 0x17, 0xA6, 0x03, 8, 0, 0, 0, 0, 0, 0, 3, 1, 1, 0, 0, 0xFA, 0x06, 0x06, 0xFA, 16};
+    CHECK(!zb_gbl_check(h, 28, 228000, ZB_GBL_SIGNED));
     h[13] = 0;
-    CHECK_STR(zb_gbl_check(h, 16, 228000), "unsigned");
+    CHECK_STR(zb_gbl_check(h, 28, 228000, ZB_GBL_SIGNED), "unsigned");
     h[13] = 1;
-    CHECK_STR(zb_gbl_check(h, 16, 900), "not_radio_firmware");
-    CHECK_STR(zb_gbl_check(h, 12, 228000), "not_radio_firmware");
+    CHECK_STR(zb_gbl_check(h, 28, 900, ZB_GBL_SIGNED), "not_radio_firmware");
+    CHECK_STR(zb_gbl_check(h, 27, 228000, ZB_GBL_SIGNED), "not_radio_firmware");
     h[0] = 0xE9; // an ESP32 image
-    CHECK_STR(zb_gbl_check(h, 16, 228000), "not_radio_firmware");
+    CHECK_STR(zb_gbl_check(h, 28, 228000, ZB_GBL_SIGNED), "not_radio_firmware");
+
+    // A radio that takes anybody's: the file says what it is for.
+    uint8_t z[28] = {0xEB, 0x17, 0xA6, 0x03, 8, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0xF4, 0x0A, 0x0A, 0xF4, 28, 0, 0, 0, 1};
+    CHECK(!zb_gbl_check(z, 28, 270328, ZB_GBL_ZIGBEE));
+    CHECK_STR(zb_gbl_check(z, 28, 270328, ZB_GBL_THREAD), "not_radio_firmware");
+    CHECK_STR(zb_gbl_check(z, 28, 270328, ZB_GBL_SIGNED), "unsigned");
+    z[24] = 2;
+    CHECK(!zb_gbl_check(z, 28, 125908, ZB_GBL_THREAD));
+    CHECK_STR(zb_gbl_check(z, 28, 125908, ZB_GBL_ZIGBEE), "not_radio_firmware");
+    z[16] = 0xF5, z[17] = 9, z[18] = 9, z[19] = 0xF5; // a bootloader
+    CHECK_STR(zb_gbl_check(z, 28, 116280, ZB_GBL_THREAD), "not_radio_firmware");
 
     uint32_t sum;
     // More than 255 blocks, so the number wraps.

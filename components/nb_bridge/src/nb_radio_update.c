@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nb_board.h"
 #include "zb_net.h"
 
 // The radio's own bootloader decides what a file looks like and how it gets
@@ -15,7 +16,7 @@
 #ifdef USE_ZIGBEE_ZNP
 #include "zb_bsl.h"
 #define FORMAT "hex"
-#define file_check zb_hex_check
+#define file_check(head, n, total) zb_hex_check(head, n, total)
 #define boot_begin zb_bsl_begin
 #define boot_write zb_bsl_write
 #define boot_end zb_bsl_end
@@ -24,7 +25,7 @@ static zb_bsl_t s_x;
 #else
 #include "zb_xmodem.h"
 #define FORMAT "gbl"
-#define file_check zb_gbl_check
+#define file_check(head, n, total) zb_gbl_check(head, n, total, NB_RADIO_ANY_MAKER ? ZB_GBL_ZIGBEE : ZB_GBL_SIGNED)
 #define boot_begin zb_xmodem_begin
 #define boot_write zb_xmodem_write
 #define boot_end zb_xmodem_end

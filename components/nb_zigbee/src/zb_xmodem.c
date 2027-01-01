@@ -17,7 +17,7 @@
 #define INSTALL_MS 30000 // measured: 10.5 s
 #define TAG "xmodem"
 
-const char *zb_gbl_check(const uint8_t *head, size_t n, size_t total)
+const char *zb_gbl_check(const uint8_t *head, size_t n, size_t total, zb_gbl_for_t what)
 {
     // The header tag: id 0x03A617EB, length 8, the version, then the kind:
     // bit 0 encrypted, bit 8 signed. All of it little-endian.
@@ -25,7 +25,13 @@ const char *zb_gbl_check(const uint8_t *head, size_t n, size_t total)
     if (n < ZB_GBL_HEAD || total < 16 * 1024 || total > 1024 * 1024 || memcmp(head, HEADER, sizeof(HEADER))) {
         return "not_radio_firmware";
     }
-    return head[13] & 0x01 ? NULL : "unsigned";
+    if (what == ZB_GBL_SIGNED) {
+        return head[13] & 0x01 ? NULL : "unsigned";
+    }
+    // Next comes what kind of application it is: 1 Zigbee, 2 Thread. New
+    // firmware for the bootloader itself has another tag there, and isn't taken.
+    static const uint8_t APP[8] = {0xF4, 0x0A, 0x0A, 0xF4, 28, 0, 0, 0};
+    return !memcmp(head + 16, APP, sizeof(APP)) && head[24] & (what == ZB_GBL_THREAD ? 2 : 1) ? NULL : "not_radio_firmware";
 }
 
 static uint16_t crc16(const uint8_t *p, size_t n)

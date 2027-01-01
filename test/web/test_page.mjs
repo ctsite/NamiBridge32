@@ -4540,8 +4540,8 @@ const FLOWS = {
     await p.until(`/EFR32MG24/.test(document.querySelector('.sheet')?.innerText)`, 'the question names its radio');
     await m.poke({radio: 'old_firmware'});
     await p.open(m.base + '/?en#zigbee');
-    await p.until(`/Mg24_zigbee_ncp/.test(document.querySelector('.card.empty')?.innerText)`, 'and which file is the right one');
-    ok(await p.run(`[...document.querySelectorAll('.card.empty a')].some(a => a.href === 'https://github.com/darkxst/silabs-firmware-builder/releases')`), 'and where it is');
+    await p.until(`/slzbmr5u_zigbee_ncp/.test(document.querySelector('.card.empty')?.innerText)`, 'and which file is the right one');
+    ok(await p.run(`[...document.querySelectorAll('.card.empty a')].some(a => a.href === 'https://github.com/Nerivec/silabs-firmware-builder/releases')`), 'and where it is');
     if (SHOTS) await p.shot(join(SHOTS, 'mr5u-old-radio.png'));
   },
   async oldRadio(p, m) {
