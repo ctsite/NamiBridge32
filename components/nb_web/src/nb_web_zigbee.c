@@ -8,6 +8,7 @@
 
 #include "nb_bridge.h"
 #include "nb_features.h"
+#include "nb_thread.h"
 #include "nb_web_priv.h"
 
 #ifdef USE_DEVICE_UPDATES
@@ -356,7 +357,11 @@ static esp_err_t groups(web_ctx_t *ctx)
 
 // The radio's new firmware goes on to its bootloader as it comes in, about
 // half a minute for the usual file, and the radio then installs it.
-static esp_err_t radio_firmware(web_ctx_t *ctx)
+typedef struct {
+    const char *(*begin)(const uint8_t *head, size_t n, size_t total), *(*write)(const uint8_t *data, size_t n), *(*end)(bool complete);
+} radio_t;
+
+static esp_err_t radio_firmware(web_ctx_t *ctx, const radio_t *to)
 {
     httpd_req_t *req = ctx->req;
     size_t left = req->content_len, have = 0;
@@ -383,17 +388,17 @@ static esp_err_t radio_firmware(web_ctx_t *ctx)
             if (have < 32 && left) { // what the checks of a file want to see
                 continue;
             }
-            why = nb_bridge_radio_begin(buf, have, req->content_len);
+            why = to->begin(buf, have, req->content_len);
             begun = !why;
         }
         if (begun) {
-            why = nb_bridge_radio_write(buf, have);
+            why = to->write(buf, have);
             have = 0;
         }
     }
     free(buf);
     if (begun) {
-        const char *end = nb_bridge_radio_end(!why && !cut);
+        const char *end = to->end(!why && !cut);
         why = why ? why : end;
     }
     return answer(ctx, why ? why : cut || !begun ? "upload_failed" : NULL);
@@ -573,6 +578,18 @@ static esp_err_t backup(web_ctx_t *ctx)
     return answer(ctx, why);
 }
 
+#ifdef USE_THREAD
+static esp_err_t thread_put(web_ctx_t *ctx, bool network)
+{
+    cJSON *b = body_json(ctx, 1024);
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(b, "on"), *set = cJSON_GetObjectItemCaseSensitive(b, "dataset");
+    const char *why = network ? cJSON_IsString(set) ? nb_thread_network_set(set->valuestring) : "bad_request"
+                              : cJSON_IsBool(on)    ? nb_thread_switch(cJSON_IsTrue(on)) : "bad_request";
+    cJSON_Delete(b);
+    return answer(ctx, why);
+}
+#endif
+
 bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
 {
     enum { GET = 1, PUT = 2, POST = 4, DEL = 8 };
@@ -603,6 +620,9 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
 #endif
 #ifdef USE_ZIGBEE_REPEATER
         {"zigbee/near", GET}, {"zigbee/near/names", POST},
+#endif
+#ifdef USE_THREAD
+        {"thread", GET | PUT}, {"thread/network", GET | PUT}, {"thread/new-network", POST}, {"thread/firmware", POST},
 #endif
     };
     const char *p = ctx->path;
@@ -639,6 +659,17 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
 #ifdef USE_WIFI_BACKUP
     } else if (!strcmp(p, "relays")) {
         *result = web_json(ctx->req, 200, nb_bridge_relays_json());
+#endif
+#ifdef USE_THREAD
+    } else if (!strcmp(p, "thread")) {
+        *result = m == HTTP_PUT ? thread_put(ctx, false) : web_json(ctx->req, 200, nb_thread_json());
+    } else if (!strcmp(p, "thread/network")) {
+        cJSON *net = m == HTTP_PUT ? NULL : nb_thread_network_json();
+        *result = m == HTTP_PUT ? thread_put(ctx, true) : net ? web_json(ctx->req, 200, net) : answer(ctx, "thread_offline");
+    } else if (!strcmp(p, "thread/new-network")) {
+        *result = answer(ctx, nb_thread_network_new());
+    } else if (!strcmp(p, "thread/firmware")) {
+        *result = radio_firmware(ctx, &(const radio_t){nb_thread_radio_begin, nb_thread_radio_write, nb_thread_radio_end});
 #endif
 #ifdef USE_YEELIGHT
     } else if (!strcmp(p, "yeelight")) {
@@ -689,7 +720,7 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
             *result = group_command(ctx);
             break;
         case 13:
-            *result = radio_firmware(ctx);
+            *result = radio_firmware(ctx, &(const radio_t){nb_bridge_radio_begin, nb_bridge_radio_write, nb_bridge_radio_end});
             break;
         case 14:
             *result = names(ctx);

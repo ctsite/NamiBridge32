@@ -70,6 +70,8 @@ void nb_net_trouble(char *out, size_t len); // why it has none, for a log line
 bool nb_net_wifi_connected(void);
 bool nb_net_eth_connected(void);          // and is then the preferred route
 // The bridge's address on the interface that carries its traffic.
+// The interface that counts now: the cable while it has an address, or Wi-Fi.
+struct esp_netif_obj *nb_net_interface(void);
 bool nb_net_ip(char *out, size_t len);
 bool nb_net_wifi_ip(char *out, size_t len);
 // Whether `ip` is one of the bridge's own addresses.

@@ -140,6 +140,21 @@ Only with the feature `yeelight`, which the ZB-GW03 has since 0.12.0. The lamps 
 
 A lamp is then in `GET devices` with `"ble": true`, `0002` before its id, and `lan`, its address; it takes `Power`, `Dimmer`, `CT` and the `Dimmer…` steps, and `failed` says that it didn't answer.
 
+## Thread
+
+Only with the feature `thread` ([thread.md](thread.md)).
+
+| Request | |
+|---|---|
+| `GET thread` | `on`, `state` (`off`, `starting`, `running`, `updating`, `no_firmware`, `old_firmware`, `failed` with `error`: `crashes` or `memory`), `firmware` of its radio once it has answered. While it runs also `role` (`detached`, `child`, `router`, `leader`; the first means no network yet), `name`, `channel`, `pan`, `devices` that have registered with this border router, `routers`, `children`, `via` (`wifi`, `ethernet`), `others` (border routers in the same network), and the prefixes `omr` and `on_link` |
+| `PUT thread` | `{"on"}`. It needs no restart. On also ends `failed` |
+| `GET thread/network` | `{"dataset"}`, the active dataset in hex: the network **with its keys** |
+| `PUT thread/network` | `{"dataset"}` leaves the network and joins that one. `bad_dataset` unless it has everything a network needs |
+| `POST thread/new-network` | leaves the network and makes another |
+| `POST thread/firmware` | the second radio's image as the body, with the errors of `zigbee/firmware`. Thread stops for it and starts again after it |
+
+`thread_offline`: Thread doesn't run. `busy`: an update, or the request before, isn't done.
+
 ## Map, triggers, groups, drivers
 
 | Request | |

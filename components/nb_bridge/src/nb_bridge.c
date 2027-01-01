@@ -2580,6 +2580,17 @@ const char *nb_bridge_restore(const cJSON *body)
     return ok ? NULL : "storage";
 }
 
+#ifdef USE_THREAD
+int nb_bridge_zigbee_channel(void)
+{
+    zb_network_t n;
+    lock();
+    const int ch = !s.off && zb_net_network(&n) ? n.channel : 0;
+    unlock();
+    return ch;
+}
+#endif
+
 const char *nb_bridge_new_network(void)
 {
     if (s.off) {

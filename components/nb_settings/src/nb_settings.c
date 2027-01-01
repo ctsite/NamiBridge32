@@ -189,9 +189,14 @@ esp_err_t nb_settings_erase_all(void)
     // Ours only: what Tasmota left is its way back. The lock stays taken,
     // since a restart follows.
     xSemaphoreTakeRecursive(s_lock, portMAX_DELAY);
-    static const char *const NS[] = {NS_SETTINGS, NS_SYS};
+    static const char *const NS[] = {
+        NS_SETTINGS, NS_SYS,
+#if CONFIG_NB_THREAD
+        "openthread", // its network's key among it
+#endif
+    };
     esp_err_t err = ESP_OK;
-    for (int i = 0; i < 2 && err == ESP_OK; i++) {
+    for (size_t i = 0; i < sizeof(NS) / sizeof(NS[0]) && err == ESP_OK; i++) {
         nvs_handle_t h;
         err = nvs_open(NS[i], NVS_READWRITE, &h);
         if (err == ESP_OK) {

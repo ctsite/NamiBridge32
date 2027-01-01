@@ -22,6 +22,7 @@
 #include "nb_net.h"
 #include "nb_ota.h"
 #include "nb_settings.h"
+#include "nb_thread.h"
 #include "nb_usage.h"
 #include "nb_web.h"
 
@@ -171,6 +172,7 @@ void app_main(void)
     nb_button_start(on_button_reset);
     nb_ota_started();
     nb_usage_start();
+    nb_thread_start();
     ESP_LOGI(TAG, "Started; setup %s; %u bytes free, largest block %u", done ? "finished" : "not finished",
              (unsigned)heap_caps_get_free_size(MEM_CAPS), (unsigned)heap_caps_get_largest_free_block(MEM_CAPS));
     const esp_timer_create_args_t t = {.callback = look_after, .name = "nb_mem"};

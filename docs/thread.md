@@ -1,0 +1,43 @@
+# Thread
+
+The SLZB-MR5U has two radios. The first runs Zigbee as on every board, the second can be the home's way into a **Thread** network: the bridge is a *Thread border router*. That and no more: Thread's devices, most of them Matter devices, are added and controlled by something else, Home Assistant for example, and the bridge carries their packets between the radio and the home's network. So none of them is in the bridge's list of devices, and triggers, MQTT and groups don't know them.
+
+It is the feature `thread`, `CONFIG_NB_THREAD`, which needs a second radio (`USE_THREAD`). The code around it is `components/nb_thread`; OpenThread and the border router are ESP-IDF's.
+
+## Using it
+
+1. Once: the second radio needs firmware that speaks Thread, a *radio co-processor* (RCP). It is a file of [Nerivec/silabs-firmware-builder](https://github.com/Nerivec/silabs-firmware-builder/releases), `smlight_slzbmr5u_openthread_rcp_….gbl`. The page asks for it when it is missing.
+2. *Bridge › Thread*, on. The bridge makes a network of its own, named `Nami-` and the bridge's four digits.
+3. *Copy Network Credentials…* gives the network's **active dataset** as hex digits. In Home Assistant they go into the Thread integration's settings, *Add dataset from TLV* in its menu.
+
+**Another network's credentials can be put in as well**: then the bridge joins that one as one more border router, and both are one network. A home that has a HomePod or a Nest Hub already has a Thread network. The bridge doesn't join it by itself, since it has no credentials for it; two networks beside each other work, too.
+
+**Whoever has the credentials is in the network.** They are only in the answer of `GET thread/network`, which is asked for when somebody taps, and never in a log line.
+
+## The network
+
+- A network of its own gets random keys, and the channel of 25, 15 and 20 that is at least five away from Zigbee's. The two radios are a few centimetres apart. Who else is on that channel isn't looked at.
+- It is kept in `nvs`, where OpenThread puts it, and a factory reset takes it away.
+- The border router uses the cable when there is one, and Wi-Fi otherwise, and changes when that does.
+- IPv6 is in this board's build for it. **The bridge's own page stays on IPv4** (`components/nb_web/httpd_ipv4.h`): many routers let IPv6 through from outside, and the page may have no password.
+
+## When the radio fails
+
+OpenThread ends the program when it loses its radio and can't bring it back. On a bridge that runs a home's Zigbee that must not go on for long:
+
+- Before Thread starts, the bridge asks the radio what it is (`rcp.c`). No answer is `no_firmware`, a version that is too old `old_firmware`, and nothing is started.
+- A radio that was only reset is brought back while everything runs.
+- If the bridge crashes while Thread runs, that is counted, over the restart. **After three in a row Thread stays off** (`failed`) until somebody switches it on again. That is less than the six after which a new version of the bridge gives way to the one before it. Ten minutes without a crash, or a start that wasn't one, and the count begins anew.
+- Thread starts 40 seconds after the bridge, so that a crash within Bluetooth's first 30 seconds is still counted as Bluetooth's.
+
+An update of the radio that breaks off leaves it in its bootloader. The page then asks for the file again.
+
+## What it takes
+
+Measured on one board with Wi-Fi, Zigbee and Bluetooth running: 75 KB of internal memory free with Thread and 90 KB without, 44 KB at the lowest, in a connection over TLS. OpenThread's own buffers are in the PSRAM. The image is 2.2 MB below its slot.
+
+## What was tried
+
+On one SLZB-MR5U, over Wi-Fi: starting and stopping, a network of its own, credentials out and in again, made-up ones refused, an update that broke off and the one after it, a radio held in reset until Thread gave up, with Zigbee online throughout; and a computer in the home's network that reached the border router's address in the Thread network.
+
+**Not tried:** a Thread device, Home Assistant, another network's credentials, a second border router in the same network, and the cable.

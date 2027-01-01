@@ -3,7 +3,7 @@ idf_component_register(
     SRCS "src/nb_web.c" "src/nb_web_api.c" "src/nb_web_auth.c" "src/nb_web_json.c" "src/nb_web_pbkdf2.c"
          "src/nb_web_hmac.c" "src/nb_web_zigbee.c" "src/nb_web_wait.c" "src/nb_web_news.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES nb_board nb_bridge nb_settings nb_log nb_net nb_mqtt nb_ota nb_usage
+    PRIV_REQUIRES nb_board nb_bridge nb_settings nb_log nb_net nb_mqtt nb_ota nb_thread nb_usage
                   esp_http_server esp_timer esp_system esp_app_format esp_hw_support heap mbedtls lwip log
                   freertos spi_flash)
 
@@ -41,6 +41,9 @@ if(NOT CONFIG_NB_WIFI_BACKUP)
 endif()
 if(CONFIG_NB_BOARD_ZBBPRO) # its CC2652P is a coordinator only (nb_features.h)
     list(APPEND without --without repeater)
+endif()
+if(NOT CONFIG_NB_THREAD)
+    list(APPEND without --without thread)
 endif()
 if(NOT CONFIG_NB_TUYA_SETTINGS)
     list(APPEND without --without tuya)

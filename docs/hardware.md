@@ -34,11 +34,11 @@ The first two boards keep Tasmota's bootloader. Its partition table is changed t
 What was seen on one (ESP32-S3 revision 0.2, 2 MB of PSRAM, neither secure boot nor flash encryption):
 
 - The first installation by USB, after a copy of all 16 MB. Writing that copy back was never tried.
-- With everything on but the cable, some 148 KB of internal memory are free, 121 KB at the lowest.
+- With everything on but the cable and Thread, some 90 KB of internal memory are free, and 75 KB with Thread.
 - **Both radios have Gecko Bootloader 2.4.2**, which takes files without a signature, at 115200 baud whatever the firmware's own speed. **It sends nothing while the bridge holds RTS high**: the line has to be low, or the radio passes for one without a bootloader.
 - Its maker's firmware for the radios is in no copy of the flash, and isn't to be had from its maker as a file for this way.
 - A radio may come with a network from its maker's test in it, on a key that is in every manual. This one did; it was replaced by hand (Zigbee network › Start a New Network). Since then a bridge that never had a network or a device makes one of its own in that case (`from_the_maker()` in `nb_bridge.c`), which ran in the emulator only. A network in which more was sent than a test does is kept.
 
 **Not tried:** the W5500 with a cable in it, and a Zigbee device.
 
-The second radio stays in reset: it has nothing to do, and might send beside the first.
+The second radio is for Thread ([thread.md](thread.md)) and stays in reset while that is off. Its firmware is `smlight_slzbmr5u_openthread_rcp_<version>.gbl` from the same place as the first one's, for 460800 baud with flow control; it doesn't take the first one's, and the page refuses a file for the other radio.

@@ -52,8 +52,14 @@
 #define NB_RADIO_CTS 15
 #define NB_RADIO_ANY_MAKER 1   // its bootloader takes images without a signature
 
-// Radio 2 has nothing to do. It stays in reset, or it might send beside radio 1.
-#define NB_RADIO2_RESET 13     // low resets
+// Radio 2 runs Thread. Until somebody wants that it stays in reset, or it might
+// send beside radio 1.
+#define NB_RADIO2_TX 10
+#define NB_RADIO2_RX 8
+#define NB_RADIO2_RESET 13     // as radio 1's
+#define NB_RADIO2_BOOT 9
+#define NB_RADIO2_RTS 12
+#define NB_RADIO2_CTS 11
 
 #define NB_ETH_W5500 1
 #define NB_ETH_MISO 41

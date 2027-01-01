@@ -47,6 +47,8 @@ static const char *const DULL[] = {
     // What the Wi-Fi driver is made of, at every start.
     "Init static ", "Init dynamic ", "Init management ", "Init data ", "config NVS flash", "config nano ",
     "wifi driver task", "wifi firmware ", "wifi certification ",
+    // Each time another border router tells of its Thread network.
+    "Received RIO", "prefix ",
 };
 
 static bool dull(const char *msg, size_t len)

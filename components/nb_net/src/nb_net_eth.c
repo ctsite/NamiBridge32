@@ -63,6 +63,9 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
     switch (id) {
     case ETHERNET_EVENT_CONNECTED:
         g_net.eth_link = true;
+#if CONFIG_LWIP_IPV6
+        esp_netif_create_ip6_linklocal(g_net.eth);
+#endif
         ESP_LOGI(TAG, "Cable connected");
         net_notify();
         break;

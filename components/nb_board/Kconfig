@@ -152,6 +152,12 @@ menu "NamiBridge32 board"
             USE_READ_LATER. What somebody wants to read of a battery device is
             kept until it says something, and asked then.
 
+    # A radio for it alone, and the memory. boards/sdkconfig.mr5u has what it
+    # needs of OpenThread, lwIP and mbedTLS.
+    config NB_THREAD
+        bool
+        default y if NB_BOARD_MR5U && OPENTHREAD_BORDER_ROUTER
+
     config NB_BLUETOOTH_KEYS
         bool "Read encrypted Xiaomi sensors, with keys from a Xiaomi account"
         depends on !NB_BOARD_ZBGW03

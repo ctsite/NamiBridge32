@@ -56,10 +56,11 @@ CFLAGS := -std=c11 -I. -Wall -Wextra -Werror -g -O1 $(SANITIZE) -D_GNU_SOURCE -D
 OTA_DIR := $(ROOT)/components/nb_ota/src
 WEB_DIR := $(ROOT)/components/nb_web/src
 
+THREAD := ../../components/nb_thread/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_walk test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_rcp test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_walk test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -120,6 +121,10 @@ $(BUILD)/test_zb_walk: test_zb_walk.c nb_features.h check.h $(ZB)/src/zb_walk.c 
 $(BUILD)/test_zb_xmodem: test_zb_xmodem.c fake_boot.c fake_boot.h check.h $(ZB)/src/zb_xmodem.c $(ZB)/include/zb_xmodem.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(ZB)/include -o $@ test_zb_xmodem.c fake_boot.c $(ZB)/src/zb_xmodem.c -lm
+
+$(BUILD)/test_rcp: test_rcp.c check.h $(THREAD)/rcp.c $(THREAD)/rcp.h $(ZB)/src/zb_util.c $(ZB)/include/zb_port.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(THREAD) -o $@ test_rcp.c $(THREAD)/rcp.c $(ZB)/src/zb_util.c -lm
 
 $(BUILD)/test_zb_bsl: test_zb_bsl.c nb_features.h check.h $(ZB)/src/zb_bsl.c $(ZB)/src/zb_util.c $(ZB)/include/zb_bsl.h
 	@mkdir -p $(dir $@)

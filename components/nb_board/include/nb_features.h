@@ -54,6 +54,8 @@
 //   USE_WIFI_CARRIER      the other end of that: as a repeater it carries for
 //                         another bridge (nb_carry.c, carry.c); with both
 //                         USE_WIFI_BACKUP and USE_ZIGBEE_REPEATER
+//   USE_THREAD            a border router for Thread on a second radio
+//                         (nb_thread), which only the SLZB-MR5U has
 //   USE_MQTT_LOG          the messages MQTT brought and took, for the page
 //                         (nb_mqtt_log.c); not on the ZB-GW03, whose memory
 //                         the triggers need more
@@ -173,6 +175,10 @@
 
 #if CONFIG_NB_MQTT_LOG
 #define USE_MQTT_LOG
+#endif
+
+#if CONFIG_NB_THREAD
+#define USE_THREAD
 #endif
 
 #if CONFIG_NB_BOARD_ZBBPRO && defined(USE_ETHERNET)

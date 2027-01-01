@@ -15,6 +15,10 @@
 
 #include "cJSON.h"
 #include "esp_err.h"
+#include "nb_features.h"
+#ifdef USE_THREAD
+#include "zb_port.h"
+#endif
 
 // After the files, the network and MQTT.
 esp_err_t nb_bridge_start(void);
@@ -146,6 +150,17 @@ const char *nb_bridge_radio_format(void);   // "gbl" (also .ota) or "hex"
 const char *nb_bridge_radio_begin(const uint8_t *head, size_t n, size_t total);
 const char *nb_bridge_radio_write(const uint8_t *data, size_t n);
 const char *nb_bridge_radio_end(bool complete);
+
+#ifdef USE_THREAD
+// A second radio, which is nobody's here: nb_thread runs Thread on it.
+const zb_port_t *nb_bridge_radio2(void);
+// Its UART for somebody who opens it anew (OpenThread): returns which, its
+// flow control is wired already.
+int nb_bridge_radio2_hand_over(int *tx, int *rx);
+int nb_bridge_radio2_baud(bool *flow);  // at which it answered last
+void nb_bridge_radio2_reset(bool hold); // into its firmware, or held in reset
+int nb_bridge_zigbee_channel(void);     // of our own network, 0 without one
+#endif
 
 // The network with its keys: to keep, and to bring back here or on another
 // bridge. Restoring leaves the present network.

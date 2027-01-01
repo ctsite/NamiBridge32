@@ -418,6 +418,11 @@ bool nb_net_eth_connected(void)
     return g_net.eth_ip;
 }
 
+esp_netif_t *nb_net_interface(void)
+{
+    return net_active();
+}
+
 esp_netif_t *net_active(void)
 {
     return g_net.eth_ip ? g_net.eth : g_net.got_ip ? g_net.sta : NULL;
@@ -647,6 +652,9 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         // `lost_since_us` goes on until there is an address: a router that
         // gives none is as good as away.
         g_net.linked = true;
+#if CONFIG_LWIP_IPV6
+        esp_netif_create_ip6_linklocal(g_net.sta); // its others come from the router
+#endif
         if (!g_net.joining) {
             if (!esp_timer_is_active(g_net.offline_timer)) {
                 esp_timer_start_once(g_net.offline_timer, LOST_HOTSPOT_AFTER_US);
