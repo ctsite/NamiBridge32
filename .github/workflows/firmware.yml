@@ -21,10 +21,55 @@ permissions:
   contents: read
 
 jobs:
+  # HomeKit's and Matter's SDKs, which the SLZB-MR5U's firmware is built with
+  # (tools/setup_sdks.sh): installed once for their versions and kept, since
+  # that takes half an hour and several GB. In the container of the builds,
+  # whose Python, tools and paths they are tied to.
+  sdks:
+    name: SDKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container: espressif/idf:v6.1.1
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Which ones
+        id: key
+        run: echo "key=sdks-v1-idf6.1.1-${{ hashFiles('tools/sdk_versions.sh', 'tools/setup_sdks.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Are they there
+        id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/sdks
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+      - name: Install them
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          NB_SDK_DIR=/opt/sdks tools/setup_sdks.sh
+          du -sh /opt/sdks/*
+          df -h /opt
+
+      - name: Keep them
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/sdks
+          key: ${{ steps.key.outputs.key }}
+
   build:
     name: ${{ matrix.board }}
+    needs: sdks
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     container: espressif/idf:v6.1.1
     strategy:
       fail-fast: false
@@ -33,6 +78,7 @@ jobs:
     env:
       BOARD: ${{ matrix.board }}
       NB_SMALL_PAGE: required
+      NB_SDK_DIR: /opt/sdks
     defaults:
       run:
         shell: bash
@@ -41,6 +87,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: HomeKit and Matter
+        if: matrix.board == 'mr5u'
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/sdks
+          key: ${{ needs.sdks.outputs.key }}
+          fail-on-cache-miss: true
 
       # Bridges take updates signed with the key whose public half is in
       # certs/ and no other, so a release signed with a different one would
