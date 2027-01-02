@@ -56,6 +56,10 @@
 //                         USE_WIFI_BACKUP and USE_ZIGBEE_REPEATER
 //   USE_THREAD            a border router for Thread on a second radio
 //                         (nb_thread), which only the SLZB-MR5U has
+//   USE_HOMEKIT, USE_MATTER
+//                         the devices in the app of a smart home (nb_home,
+//                         zb_home.c); one of the two runs, or none. USE_HOME is
+//                         either of them. The SLZB-MR5U alone has the room
 //   USE_MQTT_LOG          the messages MQTT brought and took, for the page
 //                         (nb_mqtt_log.c); not on the ZB-GW03, whose memory
 //                         the triggers need more
@@ -179,6 +183,16 @@
 
 #if CONFIG_NB_THREAD
 #define USE_THREAD
+#endif
+
+#if CONFIG_NB_HOMEKIT
+#define USE_HOMEKIT
+#endif
+#if CONFIG_NB_MATTER
+#define USE_MATTER
+#endif
+#if defined(USE_HOMEKIT) || defined(USE_MATTER)
+#define USE_HOME
 #endif
 
 #if CONFIG_NB_BOARD_ZBBPRO && defined(USE_ETHERNET)

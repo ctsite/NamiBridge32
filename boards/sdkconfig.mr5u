@@ -93,3 +93,10 @@ CONFIG_MBEDTLS_ECJPAKE_C=y
 # The bridge announces Thread's devices on the home's network.
 CONFIG_MDNS_MULTIPLE_INSTANCE=y
 CONFIG_MDNS_MAX_SERVICES=64
+
+# HomeKit and Matter (nb_home), of which one runs. What they ask of their SDKs is in
+# sdkconfig.homekit and sdkconfig.matter.
+CONFIG_NB_HOMEKIT=y
+CONFIG_NB_MATTER=y
+# HomeKit's server beside the page's, and Matter's own.
+CONFIG_LWIP_MAX_SOCKETS=24

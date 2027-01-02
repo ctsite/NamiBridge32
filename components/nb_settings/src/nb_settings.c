@@ -194,6 +194,12 @@ esp_err_t nb_settings_erase_all(void)
 #if CONFIG_NB_THREAD
         "openthread", // its network's key among it
 #endif
+#if CONFIG_NB_HOMEKIT
+        "hap_main", "hap_ctrl",
+#endif
+#if CONFIG_NB_MATTER
+        "esp_matter_kvs", "CHIP_KVS", "chip-config", "chip-counters", "chip-factory",
+#endif
     };
     esp_err_t err = ESP_OK;
     for (size_t i = 0; i < sizeof(NS) / sizeof(NS[0]) && err == ESP_OK; i++) {

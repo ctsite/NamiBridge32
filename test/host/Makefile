@@ -26,6 +26,8 @@
 # the values that are sent alone, and what a new name does to them.
 # test_ha covers what Home Assistant is told of the devices, and what it asks of
 # them; its messages are read by test/emulator/ha_entities.py as Home Assistant would.
+# test_home covers what a device is in a smart home's app, by HomeKit or Matter.
+# test_home_list covers what is shown there, and the numbers that never change.
 # test_circuits covers lamps that a wall switch cuts off from power, with the
 # code that tells Bluetooth lamps (nb_lamps.c).
 # test_usage covers what a report of the usage statistics holds and when it goes
@@ -60,7 +62,7 @@ THREAD := ../../components/nb_thread/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_rcp test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_walk test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_rcp test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_walk test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_home test_home_list test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -145,7 +147,7 @@ BLE := $(ROOT)/components/nb_ble
 BR_DIR := $(ROOT)/components/nb_bridge/src
 $(BUILD)/test_news: test_news.c check.h esp_err.h $(WEB_DIR)/nb_web_news.c $(WEB_DIR)/nb_web_news.h $(ROOT)/components/nb_bridge/include/nb_bridge.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(CJSON) -o $@ test_news.c $(WEB_DIR)/nb_web_news.c -lm
+	$(CC) $(CFLAGS) -I$(WEB_DIR) -I$(ROOT)/components/nb_bridge/include -I$(ROOT)/components/nb_zigbee/include -I$(CJSON) -o $@ test_news.c $(WEB_DIR)/nb_web_news.c -lm
 
 $(BUILD)/test_near_names: test_near_names.c check.h nb_features.h $(BR_DIR)/near_names.c $(BR_DIR)/near_names.h $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h)
 	@mkdir -p $(dir $@)
@@ -202,13 +204,22 @@ $(BUILD)/test_topics: test_topics.c check.h esp_err.h nb_features.h $(BR_DIR)/nb
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ROOT)/components/nb_bridge/include -I$(ROOT)/components/nb_mqtt/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_topics.c $(TOPICS) $(BUILD)/cJSON.o -lm
 
-$(BUILD)/test_ha: test_ha.c check.h esp_err.h nb_features.h nb_net.h esp_app_desc.h $(BR_DIR)/nb_ha.c $(ZB)/src/zb_ha.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h)
+$(BUILD)/test_ha: test_ha.c check.h esp_err.h nb_features.h nb_net.h esp_app_desc.h $(BR_DIR)/nb_ha.c $(ZB)/src/zb_ha.c $(ZB)/src/zb_keys.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ROOT)/components/nb_bridge/include -I$(ROOT)/components/nb_mqtt/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_ha.c $(ZB)/src/zb_ha.c $(TOPICS) $(BUILD)/cJSON.o -lm
+	$(CC) $(CFLAGS) -I$(BR_DIR) -I$(ROOT)/components/nb_bridge/include -I$(ROOT)/components/nb_mqtt/include -I$(BLE)/include -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_ha.c $(ZB)/src/zb_ha.c $(ZB)/src/zb_keys.c $(TOPICS) $(BUILD)/cJSON.o -lm
 
 test_ha: %: $(BUILD)/%
 	./$(BUILD)/$@ --dump $(BUILD)/ha.txt
 	python3 -B ../emulator/ha_entities.py $(BUILD)/ha.txt
+
+$(BUILD)/test_home: test_home.c check.h nb_features.h $(ZB)/src/zb_home.c $(ZB)/src/zb_keys.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h ../fixtures/*.json)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ZB)/include -I$(ZB)/src -I$(CJSON) -o $@ test_home.c $(ZB)/src/zb_home.c $(ZB)/src/zb_keys.c $(TOPICS) $(BUILD)/cJSON.o -lm
+
+HOME_DIR := $(ROOT)/components/nb_home/src
+$(BUILD)/test_home_list: test_home_list.c check.h odd.h $(HOME_DIR)/home_list.c $(HOME_DIR)/home_list.h $(BUILD)/cJSON.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(HOME_DIR) -I$(CJSON) -o $@ test_home_list.c $(HOME_DIR)/home_list.c $(BUILD)/cJSON.o -lm
 
 $(BUILD)/test_circuits: test_circuits.c sim.c sim.h fake_ncp.c fake_ncp.h odd.h check.h esp_err.h nb_features.h esp_log.h esp_random.h $(wildcard freertos/*.h) $(BR_DIR)/nb_circuits.c $(BR_DIR)/nb_lamps.c $(BLE)/src/lamp_codec.c $(BUILD)/cJSON.o $(ZB_NET) $(ZB_ATTR) $(ZB_RADIO) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h $(RULES)/src/*.c $(RULES)/include/*.h)
 	@mkdir -p $(dir $@)

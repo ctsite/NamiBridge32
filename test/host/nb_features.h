@@ -26,5 +26,6 @@
 #define USE_CIRCUITS
 #define USE_RESTART_LOG
 #define USE_HA_DISCOVERY
+#define USE_HOME
 #define USE_WIFI_BACKUP
 #define USE_WIFI_BACKUP_FIRST

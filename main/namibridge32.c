@@ -17,6 +17,7 @@
 #include "nb_bridge.h"
 #include "nb_button.h"
 #include "nb_fs.h"
+#include "nb_home.h"
 #include "nb_log.h"
 #include "nb_mqtt.h"
 #include "nb_net.h"
@@ -175,6 +176,7 @@ void app_main(void)
     nb_ota_started();
     nb_usage_start();
     nb_thread_start();
+    nb_home_start();
     ESP_LOGI(TAG, "Started; setup %s; %u bytes free, largest block %u", done ? "finished" : "not finished",
              (unsigned)heap_caps_get_free_size(MEM_CAPS), (unsigned)heap_caps_get_largest_free_block(MEM_CAPS));
     const esp_timer_create_args_t t = {.callback = look_after, .name = "nb_mem"};

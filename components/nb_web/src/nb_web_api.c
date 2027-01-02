@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 #include "nb_log.h"
 #include "nb_bridge.h"
+#include "nb_home.h"
 #include "nb_mqtt.h"
 #include "nb_mqtt_log.h"
 #include "nb_net.h"
@@ -458,6 +459,7 @@ static void erase_task(void *arg)
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(1500)); // the reply goes out first
     ESP_LOGW("boot", "Erasing every setting");
+    nb_home_erase(); // or it would write its file anew
     const bool asleep = nb_bridge_erase();
     esp_err_t err = nb_settings_erase_all();
     if (err != ESP_OK) {
@@ -883,7 +885,7 @@ esp_err_t api_dispatch(web_ctx_t *ctx)
         return r->fn(ctx);
     }
     esp_err_t result;
-    if (!path_known && api_zigbee(ctx, &result)) {
+    if (!path_known && (api_zigbee(ctx, &result) || api_home(ctx, &result))) {
         return result;
     }
     if (path_known) {

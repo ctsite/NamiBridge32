@@ -62,7 +62,7 @@ typedef struct zb_link_key {
 
 static inline bool zb_ieee_set(const uint8_t ieee[8])
 {
-    static const uint8_t NONE[8];
+    static const uint8_t NONE[8] = {0};
     return memcmp(ieee, NONE, 8) != 0;
 }
 

@@ -176,7 +176,9 @@ def main():
     args = command(flash, serial, f"socket,model=open_eth,listen=127.0.0.1:{a.port}" if a.no_net else
                    f"user,model=open_eth,hostfwd=tcp:127.0.0.1:{a.port}-:80,"
                    # Bluetooth advertisements, see nb_ble.c; and what a repeater carries.
-                   f"hostfwd=udp:127.0.0.1:{a.port}-:5683,hostfwd=udp:127.0.0.1:{a.port + 1}-:64672", chip=chip)
+                   f"hostfwd=udp:127.0.0.1:{a.port}-:5683,hostfwd=udp:127.0.0.1:{a.port + 1}-:64672,"
+                   # HomeKit and Matter.
+                   f"hostfwd=tcp:127.0.0.1:{a.port + 3}-:51827,hostfwd=udp:127.0.0.1:{a.port + 3}-:5540", chip=chip)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     q = None
     try:

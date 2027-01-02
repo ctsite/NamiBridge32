@@ -20,7 +20,7 @@
 #define MAX_DRIVER (16 * 1024 + 1)
 
 // What a code from nb_bridge means as an HTTP status.
-static esp_err_t answer(web_ctx_t *ctx, const char *why)
+esp_err_t web_answer(web_ctx_t *ctx, const char *why)
 {
     if (!why) {
         return web_json(ctx->req, 200, NULL);
@@ -149,7 +149,7 @@ static esp_err_t near_names(web_ctx_t *ctx)
     cJSON *b = body_json(ctx, 512);
     const char *why = b ? nb_bridge_near_names(b) : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 #endif
 
@@ -159,7 +159,7 @@ static esp_err_t permit(web_ctx_t *ctx)
     const cJSON *s = cJSON_GetObjectItemCaseSensitive(b, "seconds");
     const char *why = cJSON_IsNumber(s) ? nb_bridge_permit((int)s->valuedouble) : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 // devices/<ieee> and devices/<ieee>/<what>
@@ -231,9 +231,9 @@ static esp_err_t device_firmware(web_ctx_t *ctx, const char *ieee)
         if (o) {
             cJSON_AddNumberToObject(o, "room", (double)device_fw_room());
         }
-        return o ? web_json(ctx->req, 200, o) : answer(ctx, "no_device");
+        return o ? web_json(ctx->req, 200, o) : web_answer(ctx, "no_device");
     }
-    return answer(ctx, m == HTTP_POST     ? nb_bridge_device_fw_ask(ieee)
+    return web_answer(ctx, m == HTTP_POST     ? nb_bridge_device_fw_ask(ieee)
                        : m == HTTP_PUT    ? take_firmware(ctx->req, ieee)
                        : m == HTTP_DELETE ? nb_bridge_device_fw_stop(ieee) : "bad_method");
 }
@@ -251,10 +251,10 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
     const char *what = rest[16] ? rest + 17 : "";
     const int m = ctx->req->method;
     if (!*what && m == HTTP_DELETE) {
-        return answer(ctx, nb_bridge_device_remove(ieee));
+        return web_answer(ctx, nb_bridge_device_remove(ieee));
     }
     if (!strcmp(what, "interview") && m == HTTP_POST) {
-        return answer(ctx, nb_bridge_device_interview(ieee));
+        return web_answer(ctx, nb_bridge_device_interview(ieee));
     }
 #ifdef USE_DEVICE_UPDATES
     if (!strcmp(what, "firmware")) {
@@ -265,10 +265,10 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
     if (!strcmp(what, "reads")) {
         if (m == HTTP_GET) {
             cJSON *o = nb_bridge_device_reads_json(ieee);
-            return o ? web_json(ctx->req, 200, o) : answer(ctx, "no_device");
+            return o ? web_json(ctx->req, 200, o) : web_answer(ctx, "no_device");
         }
         if (m == HTTP_DELETE) {
-            return answer(ctx, nb_bridge_device_reads_end(ieee));
+            return web_answer(ctx, nb_bridge_device_reads_end(ieee));
         }
         cJSON *b = m == HTTP_POST || m == HTTP_PATCH ? body_json(ctx, 1024) : NULL;
         const cJSON *often = cJSON_GetObjectItemCaseSensitive(b, "often");
@@ -277,14 +277,14 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
                           : m == HTTP_POST                  ? nb_bridge_device_reads_begin(ieee, b)
                           : cJSON_IsBool(often) ? nb_bridge_device_reads_often(ieee, cJSON_IsTrue(often)) : "bad_request";
         cJSON_Delete(b);
-        return answer(ctx, why);
+        return web_answer(ctx, why);
     }
 #endif
 #ifdef USE_TUYA_SETTINGS
     if (!strcmp(what, "settings")) {
         if (m == HTTP_GET) {
             cJSON *o = nb_bridge_device_settings_json(ieee);
-            return o ? web_json(ctx->req, 200, o) : answer(ctx, "no_device");
+            return o ? web_json(ctx->req, 200, o) : web_answer(ctx, "no_device");
         }
         cJSON *b = m == HTTP_PUT || ctx->req->content_len ? body_json(ctx, 256) : NULL;
         const bool anew = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(b, "anew"));
@@ -292,12 +292,12 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
                           : m != HTTP_PUT ? "bad_method"
                           : b ? nb_bridge_device_settings_set(ieee, b) : "bad_request";
         cJSON_Delete(b);
-        return answer(ctx, why);
+        return web_answer(ctx, why);
     }
 #endif
 #ifdef USE_WIFI_BACKUP
     if (!strcmp(what, "relay") && m == HTTP_POST) {
-        return answer(ctx, nb_bridge_relay_test(ieee));
+        return web_answer(ctx, nb_bridge_relay_test(ieee));
     }
     if (!strcmp(what, "relay") && m == HTTP_GET) {
         return web_json(ctx->req, 200, nb_bridge_relay_test_json(ieee));
@@ -315,7 +315,7 @@ static esp_err_t device(web_ctx_t *ctx, const char *rest)
         return answer_at(ctx, why, "names", wrong);
     }
     cJSON_Delete(wrong);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 static esp_err_t rules(web_ctx_t *ctx)
@@ -339,7 +339,7 @@ static esp_err_t rule_run(web_ctx_t *ctx)
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(b, "id");
     const char *why = cJSON_IsString(id) ? nb_bridge_rule_run(id->valuestring) : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 static esp_err_t groups(web_ctx_t *ctx)
@@ -347,12 +347,12 @@ static esp_err_t groups(web_ctx_t *ctx)
     if (ctx->req->method == HTTP_GET) {
         // Nothing would pass for a home without groups, and be saved.
         cJSON *o = nb_bridge_groups_json();
-        return o ? web_json(ctx->req, 200, o) : answer(ctx, "memory");
+        return o ? web_json(ctx->req, 200, o) : web_answer(ctx, "memory");
     }
     cJSON *b = body_json(ctx, MAX_RULES);
     const char *why = b ? nb_bridge_groups_put(b) : "bad_document";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 // The radio's new firmware goes on to its bootloader as it comes in, about
@@ -367,7 +367,7 @@ static esp_err_t radio_firmware(web_ctx_t *ctx, const radio_t *to)
     size_t left = req->content_len, have = 0;
     uint8_t *buf = malloc(1024);
     if (!buf) {
-        return answer(ctx, "memory");
+        return web_answer(ctx, "memory");
     }
     const char *why = NULL;
     bool begun = false, cut = false;
@@ -401,7 +401,7 @@ static esp_err_t radio_firmware(web_ctx_t *ctx, const radio_t *to)
         const char *end = to->end(!why && !cut);
         why = why ? why : end;
     }
-    return answer(ctx, why ? why : cut || !begun ? "upload_failed" : NULL);
+    return web_answer(ctx, why ? why : cut || !begun ? "upload_failed" : NULL);
 }
 
 static esp_err_t names(web_ctx_t *ctx)
@@ -412,12 +412,12 @@ static esp_err_t names(web_ctx_t *ctx)
         return web_json(ctx->req, 200, nb_bridge_names_json(!strcmp(query, "list=1")));
     }
     if (ctx->req->method == HTTP_DELETE) {
-        return answer(ctx, nb_bridge_names_forget());
+        return web_answer(ctx, nb_bridge_names_forget());
     }
     cJSON *b = body_json(ctx, 512);
     const char *why = b ? nb_bridge_names_fetch(b) : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 static int more(void *ctx, char *buf, size_t max)
@@ -434,10 +434,10 @@ static esp_err_t move(web_ctx_t *ctx)
 {
     if (ctx->req->method == HTTP_GET) {
         cJSON *o = nb_bridge_move_json();
-        return o ? web_json(ctx->req, 200, o) : answer(ctx, "not_supported");
+        return o ? web_json(ctx->req, 200, o) : web_answer(ctx, "not_supported");
     }
     if (ctx->req->method == HTTP_DELETE) {
-        return answer(ctx, nb_bridge_move_forget());
+        return web_answer(ctx, nb_bridge_move_forget());
     }
     cJSON *b = body_json(ctx, 512);
     const bool take = ctx->req->method == HTTP_PUT;
@@ -446,7 +446,7 @@ static esp_err_t move(web_ctx_t *ctx)
     if (!why && take) {
         web_restart_later("move");
     }
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 static esp_err_t zigbee_switch(web_ctx_t *ctx)
@@ -456,7 +456,7 @@ static esp_err_t zigbee_switch(web_ctx_t *ctx)
     const char *why = b ? nb_bridge_zigbee_set(b, &restart) : "bad_request";
     cJSON_Delete(b);
     if (why) {
-        return answer(ctx, why);
+        return web_answer(ctx, why);
     }
     if (restart) {
         web_restart_later("restart");
@@ -474,7 +474,7 @@ static esp_err_t bluetooth(web_ctx_t *ctx, bool keep)
     cJSON *b = body_json(ctx, 256);
     const char *why = !b ? "bad_request" : keep ? nb_bridge_bluetooth_keep(b) : nb_bridge_bluetooth_set(b);
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 #ifdef USE_BLUETOOTH_KEYS
@@ -492,12 +492,12 @@ static esp_err_t keys(web_ctx_t *ctx)
     }
     if (m == HTTP_DELETE) {
         nb_bridge_mi_stop();
-        return answer(ctx, NULL);
+        return web_answer(ctx, NULL);
     }
     cJSON *b = body_json(ctx, 256);
     const char *why = !b ? "bad_request" : m == HTTP_PUT ? nb_bridge_bluetooth_key(b) : nb_bridge_mi_start(b);
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 #endif
@@ -509,7 +509,7 @@ static esp_err_t lamp(web_ctx_t *ctx)
     const char *why = b ? nb_bridge_lamp(b, id) : "bad_request";
     cJSON_Delete(b);
     if (why || !id[0]) {
-        return answer(ctx, why);
+        return web_answer(ctx, why);
     }
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "id", id);
@@ -530,7 +530,7 @@ static esp_err_t yeelight(web_ctx_t *ctx)
                       : cJSON_IsString(id)                ? nb_bridge_yeelight_keep(id->valuestring)
                                                           : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 #endif
 
@@ -539,7 +539,7 @@ static esp_err_t repeater(web_ctx_t *ctx)
     cJSON *b = body_json(ctx, 256);
     const char *why = b ? nb_bridge_repeater(b) : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 static esp_err_t group_command(web_ctx_t *ctx)
@@ -547,13 +547,13 @@ static esp_err_t group_command(web_ctx_t *ctx)
     cJSON *b = body_json(ctx, 256);
     const char *why = b ? nb_bridge_group_command(b) : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 static esp_err_t driver(web_ctx_t *ctx, const char *name)
 {
     if (ctx->req->method == HTTP_DELETE) {
-        return answer(ctx, nb_bridge_driver_remove(name));
+        return web_answer(ctx, nb_bridge_driver_remove(name));
     }
     if (ctx->req->method != HTTP_PUT) {
         return web_error(ctx->req, 405, "bad_method");
@@ -575,7 +575,7 @@ static esp_err_t backup(web_ctx_t *ctx)
     cJSON *b = body_json(ctx, 4096);
     const char *why = b ? nb_bridge_restore(b) : "bad_backup";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 
 #ifdef USE_THREAD
@@ -586,7 +586,7 @@ static esp_err_t thread_put(web_ctx_t *ctx, bool network)
     const char *why = network ? cJSON_IsString(set) ? nb_thread_network_set(set->valuestring) : "bad_request"
                               : cJSON_IsBool(on)    ? nb_thread_switch(cJSON_IsTrue(on)) : "bad_request";
     cJSON_Delete(b);
-    return answer(ctx, why);
+    return web_answer(ctx, why);
 }
 #endif
 
@@ -665,9 +665,9 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
         *result = m == HTTP_PUT ? thread_put(ctx, false) : web_json(ctx->req, 200, nb_thread_json());
     } else if (!strcmp(p, "thread/network")) {
         cJSON *net = m == HTTP_PUT ? NULL : nb_thread_network_json();
-        *result = m == HTTP_PUT ? thread_put(ctx, true) : net ? web_json(ctx->req, 200, net) : answer(ctx, "thread_offline");
+        *result = m == HTTP_PUT ? thread_put(ctx, true) : net ? web_json(ctx->req, 200, net) : web_answer(ctx, "thread_offline");
     } else if (!strcmp(p, "thread/new-network")) {
-        *result = answer(ctx, nb_thread_network_new());
+        *result = web_answer(ctx, nb_thread_network_new());
     } else if (!strcmp(p, "thread/firmware")) {
         *result = radio_firmware(ctx, &(const radio_t){nb_thread_radio_begin, nb_thread_radio_write, nb_thread_radio_end});
 #endif
@@ -693,7 +693,7 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
             *result = backup(ctx);
             break;
         case 3:
-            *result = answer(ctx, nb_bridge_new_network());
+            *result = web_answer(ctx, nb_bridge_new_network());
             break;
         case 4:
             *result = devices(ctx);
@@ -702,7 +702,7 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
             *result = map(ctx);
             break;
         case 6:
-            *result = answer(ctx, nb_bridge_map_scan());
+            *result = web_answer(ctx, nb_bridge_map_scan());
             break;
         case 7:
             *result = rules(ctx);
@@ -739,7 +739,7 @@ bool api_zigbee(web_ctx_t *ctx, esp_err_t *result)
             *result = move(ctx);
             break;
         case 20:
-            *result = answer(ctx, nb_bridge_move_file(more, ctx->req, ctx->req->content_len));
+            *result = web_answer(ctx, nb_bridge_move_file(more, ctx->req, ctx->req->content_len));
             break;
 #ifdef USE_BLUETOOTH_AROUND
         case 21:

@@ -81,6 +81,9 @@ static struct {
     uint32_t rev, full_rev;     // of the device list; everything is sent below full_rev
     uint32_t news, pressed;     // of the last change worth waking somebody for, and the last press
     void (*on_turn)(const nb_bridge_news_t *news);
+#ifdef USE_HOME
+    const nb_bridge_home_hooks_t *volatile home;
+#endif
     struct {
         uint32_t rev;
         char dev[17], press[16];
@@ -905,6 +908,28 @@ static uint32_t h_now(void *c)
     return now_ms();
 }
 
+#ifdef USE_HOME
+static void home_press(const char *ieee, uint8_t ep, const char *press)
+{
+    const int is = s.home ? zb_home_press(press) : -1;
+    if (is >= 0) {
+        s.home->press(ieee, ep, is);
+    }
+}
+
+static void home_gone(const zb_dev_t *d)
+{
+    char ieee[17];
+    zb_ieee_text(ieee, d->ieee);
+    if (s.home) {
+        s.home->gone(ieee);
+    }
+}
+#else
+#define home_press(ieee, ep, press) ((void)0)
+#define home_gone(d) ((void)0)
+#endif
+
 // tele/<bridge>/<device>/<attribute>, as the old bridge's zb_sensor.be.
 static void h_values(void *c, zb_dev_t *d, uint8_t ep, uint16_t group, const cJSON *values, bool command)
 {
@@ -926,6 +951,7 @@ static void h_values(void *c, zb_dev_t *d, uint8_t ep, uint16_t group, const cJS
             strlcpy(s.press[s.press_at].press, p, sizeof(s.press[0].press));
             s.press_at = (uint8_t)((s.press_at + 1) % PRESSES);
             ha_press(d, ep, p, amount);
+            home_press(ieee, ep, p);
         }
     }
     topics_alone(d, values);
@@ -1009,6 +1035,7 @@ static void h_event(void *c, zb_event_t ev, zb_dev_t *d)
         s.was = topics_was(d);
         topics_now(&s.was, NULL);
         ha_gone(d);
+        home_gone(d);
         relays_gone(d);
         s.full_rev = ++s.rev;
         store_soon();
@@ -1472,6 +1499,11 @@ static void bridge_task(void *arg)
         if (s.on_turn) {
             s.on_turn(&news);
         }
+#ifdef USE_HOME
+        if (s.home) {
+            s.home->turn(news.rev);
+        }
+#endif
         form_tick();
         yeelights_poll();
         relays_poll();
@@ -1700,6 +1732,134 @@ void nb_bridge_census(nb_census_t *out, nb_census_cb each, void *ctx)
     }
     unlock();
 }
+
+#ifdef USE_HOME
+
+static void home_copy(const zb_dev_t *d, zb_home_app_t app, bool rests, nb_bridge_home_t *out)
+{
+    zb_home_part_t parts[ZB_HOME_PARTS];
+    const int64_t utc = h_utc(NULL);
+    const bool dark = !rests && circuits_dark(d);
+    memset(out, 0, sizeof(*out));
+    zb_ieee_text(out->ieee, d->ieee);
+    strlcpy(out->name, d->name ? d->name : "", sizeof(out->name));
+    strlcpy(out->model, d->model, sizeof(out->model));
+    strlcpy(out->manuf, d->manuf, sizeof(out->manuf));
+    out->ready = d->ready;
+    out->zigbee = !d->ble;
+    // As for Home Assistant: one that sleeps isn't away, nor a lamp without power.
+    out->there = !rests && (!d->failed || d->sleepy || dark);
+    out->battery = (int8_t)zb_home_battery(d);
+    const int64_t quiet = utc && d->seen ? (utc - d->seen) / 86400 : -1;
+    out->quiet = (int16_t)(quiet > INT16_MAX ? INT16_MAX : quiet < -1 ? 0 : dark ? 0 : quiet);
+    out->n = d->ready ? (uint8_t)zb_home_parts(d, app, parts) : 0;
+    out->no = d->ready && !out->n ? zb_home_why_not(d) : NULL;
+    for (int i = 0; i < out->n; i++) {
+        const zb_ep_t *e = zb_dev_ep((zb_dev_t *)d, parts[i].ep);
+        out->part[i].is = parts[i];
+        zb_home_state(d, &parts[i], dark, &out->part[i].state);
+        strlcpy(out->part[i].name, e && e->name ? e->name : "", sizeof(out->part[i].name));
+        out->part[i].both = zb_key_both(d, parts[i].ep);
+    }
+}
+
+typedef struct {
+    zb_home_app_t app;
+    nb_bridge_home_t *d;
+    void (*each)(void *ctx, const nb_bridge_home_t *d);
+    void *ctx;
+} home_walk_t;
+
+static bool home_stored(void *ctx, const char *line)
+{
+    const home_walk_t *w = ctx;
+    cJSON *o = cJSON_Parse(line);
+    zb_dev_t *d = o ? zb_dev_from_json(o) : NULL;
+    cJSON_Delete(o);
+    if (d) {
+        home_copy(d, w->app, true, w->d);
+        zb_dev_free(d);
+        w->each(w->ctx, w->d);
+    }
+    return true;
+}
+
+bool nb_bridge_home(zb_home_app_t app, uint32_t since, uint32_t *now, void (*each)(void *ctx, const nb_bridge_home_t *d), void *ctx)
+{
+    const home_walk_t w = {.app = app, .d = malloc(sizeof(*w.d)), .each = each, .ctx = ctx};
+    lock();
+    const uint32_t full = s.full_rev;
+    const bool all = since < full || since > s.rev || !since;
+    *now = s.rev;
+    unlock();
+    if (!w.d) {
+        *now = since;
+        return false;
+    }
+    for (int i = 0;; i++) {
+        lock();
+        const zb_dev_t *d = dev_at(i);
+        const bool tell = d && (all || d->rev > since);
+        if (tell) {
+            home_copy(d, app, false, w.d);
+        }
+        unlock();
+        if (!d) {
+            break;
+        }
+        if (tell) {
+            each(ctx, w.d);
+        }
+    }
+    if (all && s.off) {
+        stored(home_stored, (void *)&w);
+    }
+    free(w.d);
+    // One that went meanwhile moved the others up by a place.
+    lock();
+    const bool whole = s.full_rev == full;
+    unlock();
+    return whole;
+}
+
+bool nb_bridge_home_online(void)
+{
+    return !resting() && zb_net_state() == ZB_RADIO_ONLINE;
+}
+
+static zb_dev_t *home_device(const char *ieee, uint8_t ep, const char **why)
+{
+    zb_dev_t *d = device(ieee);
+    *why = !d ? missing() : !zb_dev_ep(d, ep) ? "no_endpoint" : NULL;
+    return *why ? NULL : d;
+}
+
+const char *nb_bridge_home_light(const char *ieee, uint8_t ep, const zb_light_t *want)
+{
+    const char *why;
+    lock();
+    const zb_target_t t = {.dev = home_device(ieee, ep, &why), .ep = ep};
+    why = t.dev ? zb_light_tell(&t, want) : why;
+    unlock();
+    return why;
+}
+
+const char *nb_bridge_home_cover(const char *ieee, uint8_t ep, int open)
+{
+    const char *why;
+    lock();
+    const zb_target_t t = {.dev = home_device(ieee, ep, &why), .ep = ep};
+    why = t.dev ? zb_home_cover(&t, open) : why;
+    unlock();
+    return why;
+}
+
+void nb_bridge_home_hook(const nb_bridge_home_hooks_t *hooks)
+{
+    s.home = hooks;
+}
+
+#endif
 
 // Whether the settings have the bridge's own network, as it is now. Joining
 // another one overwrites it in the radio.
@@ -2207,6 +2367,7 @@ const char *nb_bridge_device_remove(const char *ieee)
         ESP_LOGI(TAG, "Removing %s", d->name);
         topics_was_t was = topics_was(d);
         ha_gone(d);
+        home_gone(d);
         sensors_remove(d);
         topics_now(&was, NULL);
         s.full_rev = ++s.rev;

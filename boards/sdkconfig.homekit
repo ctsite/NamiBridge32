@@ -1,0 +1,7 @@
+# HomeKit (components/nb_home), for a board whose sdkconfig says CONFIG_NB_HOMEKIT=y.
+# Its server is a second one beside the page's.
+CONFIG_HAP_HTTP_SERVER_PORT=51827
+CONFIG_HAP_HTTP_CONTROL_PORT=32859
+CONFIG_HAP_HTTP_MAX_OPEN_SOCKETS=6
+# Nothing of it was made in a factory: its keys and the pairings are in nvs.
+CONFIG_HAP_PLATFORM_DEF_NVS_FACTORY_PARTITION="nvs"

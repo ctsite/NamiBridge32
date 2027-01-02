@@ -1,0 +1,34 @@
+# Matter (components/nb_home), for a board whose sdkconfig says CONFIG_NB_MATTER=y.
+# It is added over the home's network, not over Bluetooth, and it is the bridge that
+# is added: what hangs on it are endpoints.
+CONFIG_ENABLE_CHIPOBLE=n
+CONFIG_ENABLE_WIFI_AP=n
+CONFIG_ENABLE_WIFI_STATION=y
+CONFIG_ENABLE_MATTER_OVER_THREAD=n
+CONFIG_ESP_MATTER_ENABLE_OPENTHREAD=n
+CONFIG_USE_MINIMAL_MDNS=n
+CONFIG_MDNS_ENABLE_BROWSE=y
+CONFIG_ENABLE_CHIP_SHELL=n
+CONFIG_ENABLE_OTA_REQUESTOR=n
+CONFIG_SUPPORT_GROUPCAST_CLUSTER=n
+# Apps find and reach it by IPv6 as well.
+CONFIG_LWIP_IPV6=y
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+# The network is nb_net's and the routes are Thread's border router's: Matter would
+# change how lwIP is locked, and put a second hook of the same name into it.
+CONFIG_USE_TCPIP_CORE_LOCK_FOR_THREAD_SAFETY=n
+CONFIG_ENABLE_ROUTE_HOOK=n
+# The bridge itself, what gathers the devices, and 130 of them (HOME_MATTER_MAX).
+CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=132
+CONFIG_ESP_MATTER_AGGREGATOR_ENDPOINT_COUNT=1
+# One place for everything that is stored.
+CONFIG_ESP_MATTER_NVS_PART_NAME="nvs"
+CONFIG_ESP_MATTER_BRIDGE_INFO_PART_NAME="nvs"
+CONFIG_CHIP_FACTORY_NAMESPACE_PARTITION_LABEL="nvs"
+# The code, and who the bridge says it is, are its own (nb_matter.cpp).
+CONFIG_CUSTOM_COMMISSIONABLE_DATA_PROVIDER=y
+CONFIG_CUSTOM_DEVICE_INSTANCE_INFO_PROVIDER=y
+CONFIG_CHIP_PROJECT_CONFIG="components/nb_home/chip_project_config.h"
+# Without it ESP-IDF's crypto has no AES-CCM on a chip with AES in hardware, and
+# Matter speaks nothing else.
+CONFIG_MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER=y

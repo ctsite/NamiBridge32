@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+dependencies:
+  espressif/cjson:
+    version: "^1.7.19"
+    require: public
+  # Matter's SDK names it where the board is a border router for Thread, and
+  # doesn't fetch it.
+  espressif/esp_rcp_update:
+    version: "^1.7.0"
+    rules:
+      - if: "${NB_MATTER} == 1"

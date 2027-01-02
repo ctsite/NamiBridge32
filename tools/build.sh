@@ -43,28 +43,54 @@ if [ ! -f "$root/$key" ]; then
     echo CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=n >> "$options"
     [ $target = esp32s3 ] || echo "CONFIG_SECURE_BOOT_VERIFICATION_KEY=\"$root/certs/signing_key_public.bin\"" >> "$options"
 fi
-from="$(cat "$root/sdkconfig.defaults" "$defaults" "$options" "$root"/components/*/Kconfig | cksum)"
+# HomeKit and Matter are SDKs of their own, for a board whose settings ask for them.
+# NB_OPTIONS='CONFIG_NB_HOMEKIT=n CONFIG_NB_MATTER=n' builds without.
+asks() { [ "$(cat "$defaults" "$options" | sed -n "s/^CONFIG_$1=//p" | tail -1)" = y ]; }
+. "$root/tools/sdk_versions.sh"
+sdks="${NB_SDK_DIR:-$HOME/esp}" with= more=
+sdk() {
+    if [ "$(git -C "$sdks/$1" rev-parse HEAD 2>/dev/null)" != "$2" ]; then
+        echo "$board needs $1 at ${2:0:7} in $sdks. tools/setup_sdks.sh installs it there; NB_SDK_DIR says where it is" >&2
+        exit 2
+    fi
+}
+export NB_HOMEKIT=0 NB_MATTER=0
+if asks NB_HOMEKIT; then
+    sdk esp-homekit-sdk "$NB_HOMEKIT_COMMIT"
+    export NB_HOMEKIT=1 HOMEKIT_PATH="$sdks/esp-homekit-sdk"
+    with=$with-homekit more="$more;$root/boards/sdkconfig.homekit"
+fi
+if asks NB_MATTER; then
+    sdk esp-matter "$NB_MATTER_COMMIT"
+    export NB_MATTER=1 ESP_MATTER_PATH="$sdks/esp-matter"
+    tools="$ESP_MATTER_PATH/connectedhomeip/connectedhomeip/.environment"
+    export PATH="$PATH:$tools/cipd/packages/pigweed" ZAP_INSTALL_PATH="$tools/cipd/packages/zap" _PW_ACTUAL_ENVIRONMENT_ROOT="$tools"
+    export PYTHONPATH="$sdks/nb-matter-python${PYTHONPATH:+:$PYTHONPATH}"
+    with=$with-matter more="$more;$root/boards/sdkconfig.matter"
+fi
+from="$(cat "$root/sdkconfig.defaults" "$defaults" "$options" "$root"/components/*/Kconfig "$root"/boards/sdkconfig.{homekit,matter} | cksum) $with"
 if [ "$from" != "$(cat "$out/sdkconfig.from" 2>/dev/null)" ]; then
     rm -f "$out/sdkconfig"
     echo "$from" > "$out/sdkconfig.from"
 fi
 [ $# -gt 0 ] || set -- build
 # The component manager keeps what it fetched in the source tree and takes away
-# what the other chip needs. So builds for one chip run side by side, and those for
-# the other wait until they are done.
+# what the other chip or SDK needs. So builds of one set run side by side, and those
+# of another wait until they are done.
+set="$target$with"
 turns="${TMPDIR:-/tmp}/nb-build-$(echo "$root" | cksum | cut -d' ' -f1)" said=
 mkdir -p "$turns"
-trap 'rm -f "$turns/$target.$$"; [ "$(readlink "$turns.lock")" != $$ ] || rm -f "$turns.lock"' EXIT
+trap 'rm -f "$turns/$set.$$"; [ "$(readlink "$turns.lock")" != $$ ] || rm -f "$turns.lock"' EXIT
 while :; do
-    touch "$turns/$target.$$"
+    touch "$turns/$set.$$"
     wait_for=
     for f in "$turns"/*; do
-        case "${f##*/}" in "$target".*) continue ;; esac
+        case "${f##*/}" in "$set".*) continue ;; esac
         if kill -0 "${f##*.}" 2>/dev/null; then wait_for=1; else rm -f "$f"; fi
     done
     [ -n "$wait_for" ] || break
-    rm -f "$turns/$target.$$"
-    [ -n "$said" ] || echo "$board: waiting for a build for the other chip" >&2
+    rm -f "$turns/$set.$$"
+    [ -n "$said" ] || echo "$board: waiting for a build that needs other components" >&2
     said=1
     sleep $((RANDOM % 3 + 1))
 done
@@ -74,11 +100,11 @@ if command -v ccache >/dev/null; then
 fi
 idf() {
     idf.py -C "$root" -B "$out" -DSDKCONFIG="$out/sdkconfig" -DIDF_TARGET=$target \
-        -DSDKCONFIG_DEFAULTS="$root/sdkconfig.defaults;$defaults;$options" -DNB_BOARD="$board" "$@"
+        -DSDKCONFIG_DEFAULTS="$root/sdkconfig.defaults;$defaults$more;$options" -DNB_BOARD="$board" "$@"
 }
-# After the other chip, or a change of what is fetched, one build fetches it
+# After another set, or a change of what is fetched, one build fetches it
 # and the others wait: two at once take the files away from each other.
-fetched() { echo "$target $(cat "$root"/main/idf_component.yml "$root"/components/*/idf_component.yml "$root"/dependencies.lock* 2>/dev/null | cksum)"; }
+fetched() { echo "$set $(cat "$root"/main/idf_component.yml "$root"/components/*/idf_component.yml "$root"/dependencies.lock* 2>/dev/null | cksum)"; }
 if [ "$(cat "$turns.for" 2>/dev/null)" != "$(fetched)" ] || [ ! -d "$root/managed_components" ]; then
     until ln -sn $$ "$turns.lock" 2>/dev/null; do
         kill -0 "$(readlink "$turns.lock")" 2>/dev/null || rm -f "$turns.lock"

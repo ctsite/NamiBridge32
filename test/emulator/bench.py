@@ -81,7 +81,7 @@ class Bench:
         cmd = [sys.executable, str(ROOT / "tools/emulator.py"), "--port", str(self.port), "--radio", str(self.radio),
                "--log", str(self.log), "--flash", str(self.flash), *self.args]
         if not self.home:
-            for p in (self.port, self.radio, self.control):
+            for p in (self.port, self.radio, self.control, self.port + 3):
                 with socket.socket() as c:
                     if not c.connect_ex(("127.0.0.1", p)):
                         raise RuntimeError(f"port {p} is taken by another program: try NB_PORTS=20000")

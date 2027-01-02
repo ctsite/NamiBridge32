@@ -90,3 +90,7 @@ void web_wait_start(void);
 esp_err_t web_devices(httpd_req_t *req, uint32_t since, nb_bridge_asked_t how);
 // nb_web_zigbee.c: true when the path is one of its own, answered then.
 bool api_zigbee(web_ctx_t *ctx, esp_err_t *result);
+// home… (nb_web_home.c), only with USE_HOME.
+bool api_home(web_ctx_t *ctx, esp_err_t *result);
+// NULL is fine; else one of our codes, with the HTTP status that goes with it.
+esp_err_t web_answer(web_ctx_t *ctx, const char *why);

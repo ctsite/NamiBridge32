@@ -7,6 +7,7 @@
 // and Home Assistant would lose what somebody has set there.
 
 #include "zb_ha.h"
+#include "zb_keys.h"
 
 #ifdef USE_HA_DISCOVERY
 
@@ -74,25 +75,16 @@ static const char PRESSES[] =
     "[\"single\",\"double\",\"triple\",\"quadruple\",\"hold\",\"release\",\"shake\",\"on\",\"off\",\"toggle\",\"turn_up\",\"turn_down\","
     "\"press_turn_up\",\"press_turn_down\",\"hold_up\",\"hold_down\",\"scene\"]";
 
-typedef enum { LAMP = 1, SWITCH, OUTLET, COVER, KEY, READING } what_t;
+// zb_key_t, and one more.
+enum { LAMP = ZB_KEY_LAMP, SWITCH, OUTLET, COVER, KEY, READING };
 typedef struct {
-    what_t what;
+    uint8_t what;
     const zb_ep_t *e;
     const row_t *row;           // of a reading
 } item_t;
 
-static const cJSON *value(const zb_ep_t *e, const char *attr)
-{
-    const cJSON *v = cJSON_GetObjectItemCaseSensitive(e->values, attr);
-    return cJSON_IsNumber(v) || cJSON_IsBool(v) ? v : NULL;
-}
-
-// -1 while unknown.
-static double number(const zb_ep_t *e, const char *attr)
-{
-    const cJSON *v = value(e, attr);
-    return !v ? -1 : cJSON_IsBool(v) ? cJSON_IsTrue(v) : v->valuedouble;
-}
+#define value zb_ep_value
+#define number zb_ep_number
 
 static bool stale(const zb_ep_t *e, const char *attr)
 {
@@ -115,33 +107,6 @@ void zb_ha_stale(zb_dev_t *d)
     }
 }
 
-// Whether its lamp has colours, as hueable() in web/src/devices.js: one for
-// white only may claim the same cluster.
-static bool colours(const zb_ep_t *e)
-{
-    return zb_ep_has(e, 0x0300, false) && e->device != 268 && e->device != 544 &&
-           !(value(e, "CT") && !value(e, "Sat") && number(e, "X") <= 0);
-}
-
-// The endpoints a person would call a key, a socket or a channel, as keysOf()
-// in web/src/devices.js; 0: none.
-static what_t key_of(const char *kind, const zb_ep_t *e)
-{
-    const bool on_off = zb_ep_has(e, 6, false);
-    if (e->id > 240) {
-        return 0;
-    }
-    if (!strcmp(kind, "remote")) {
-        return on_off || zb_ep_has(e, 6, true) || zb_ep_has(e, 5, true) || zb_ep_has(e, 18, false) || zb_ep_has(e, 1, false) ? KEY : 0;
-    }
-    if (!strcmp(kind, "curtain")) {
-        return zb_ep_has(e, 0x0102, false) ? COVER : 0;
-    }
-    return !on_off ? 0
-         : zb_ep_has(e, 8, false) || zb_ep_has(e, 0x0300, false) ? LAMP
-         : !strcmp(kind, "plug") ? OUTLET : SWITCH;
-}
-
 static int items(const zb_dev_t *d, item_t out[ITEMS_MAX])
 {
     const char *kind = zb_dev_kind(d);
@@ -149,7 +114,7 @@ static int items(const zb_dev_t *d, item_t out[ITEMS_MAX])
     int n = 0;
     for (int i = 0; i < d->n_ep; i++) {
         const zb_ep_t *e = &d->ep[i];
-        const what_t key = key_of(kind, e);
+        const zb_key_t key = zb_key_of(kind, e);
         battery |= d->sleepy && zb_ep_has(e, 1, false);
         if (key && n < ITEMS_MAX) {
             out[n++] = (item_t){.what = key, .e = e};
@@ -167,19 +132,6 @@ static int items(const zb_dev_t *d, item_t out[ITEMS_MAX])
         out[n++] = (item_t){.what = READING, .e = &d->ep[0], .row = &BATTERY};
     }
     return n;
-}
-
-// Aqara's with two keys tell of both pressed at once as of a third one, as both()
-// in web/src/devices.js.
-static bool both(const zb_dev_t *d, uint8_t ep)
-{
-    static const char *const TWO[] = {"lumi.remote.b286", "lumi.remote.b28ac", "lumi.remote.acn004", "lumi.sensor_86sw2"};
-    for (size_t i = 0; ep == 3 && i < sizeof(TWO) / sizeof(TWO[0]); i++) {
-        if (!strncmp(d->model, TWO[i], strlen(TWO[i]))) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // Its place among those of its kind, from 1; 0 when it is the only one.
@@ -230,8 +182,8 @@ uint32_t zb_ha_shape(const zb_dev_t *d)
     h = mix_text(mix_text(mix_text(h, d->name), d->model), d->manuf);
     h = d->name ? h : mix(h, &d->node, sizeof(d->node));
     for (int i = 0; i < n; i++) {
-        const uint8_t at[] = {(uint8_t)list[i].what, list[i].e->id, list[i].row ? (uint8_t)(list[i].row - ROWS) : 0,
-                              list[i].what == LAMP && zb_ep_has(list[i].e, 0x0300, false), list[i].what == LAMP && colours(list[i].e)};
+        const uint8_t at[] = {list[i].what, list[i].e->id, list[i].row ? (uint8_t)(list[i].row - ROWS) : 0,
+                              list[i].what == LAMP && zb_ep_has(list[i].e, 0x0300, false), list[i].what == LAMP && zb_key_colours(list[i].e)};
         h = mix_text(mix(h, at, sizeof(at)), list[i].e->name);
     }
     return h ? h : 1;
@@ -324,7 +276,7 @@ static void lamp(cJSON *c, const zb_ep_t *e)
         cJSON_AddItemToArray(modes, cJSON_CreateString("brightness"));
     } else {
         cJSON_AddItemToArray(modes, cJSON_CreateString("color_temp"));
-        if (colours(e)) {
+        if (zb_key_colours(e)) {
             cJSON_AddItemToArray(modes, cJSON_CreateString("hs"));
             cJSON_AddItemToArray(modes, cJSON_CreateString("xy"));
         }
@@ -393,7 +345,7 @@ cJSON *zb_ha_config(const zb_dev_t *d, const zb_ha_bridge_t *b)
         // One key is the device itself; of several each has its own name or number.
         if (!r && (at || it->e->name)) {
             snprintf(t, sizeof(t), "Key %d", at);
-            put(c, "name", it->e->name ? it->e->name : both(d, it->e->id) ? "Both keys" : t);
+            put(c, "name", it->e->name ? it->e->name : zb_key_both(d, it->e->id) ? "Both keys" : t);
         } else if (!r) {
             cJSON_AddNullToObject(c, "name");
         } else if (at) {
@@ -457,7 +409,7 @@ static void light(cJSON *o, const zb_ep_t *e)
     if (!zb_ep_has(e, 0x0300, false)) {
         return;
     }
-    const bool can = colours(e);
+    const bool can = zb_key_colours(e);
     if (can && mode == 0 && hue >= 0 && sat >= 0) {
         put(o, "color_mode", "hs");
         cJSON *c = cJSON_AddObjectToObject(o, "color");
@@ -550,7 +502,7 @@ cJSON *zb_ha_event(const zb_dev_t *d, uint8_t ep, const char *press, double amou
         e = d->ep[i].id == ep ? &d->ep[i] : e;
     }
     snprintf(quoted, sizeof(quoted), "\"%s\"", press);
-    if (!e || key_of(kind, e) != KEY || !strstr(PRESSES, quoted)) {
+    if (!e || zb_key_of(kind, e) != ZB_KEY_BUTTON || !strstr(PRESSES, quoted)) {
         return NULL;
     }
     cJSON *o = cJSON_CreateObject();
@@ -594,8 +546,7 @@ static const char *send(const zb_target_t *t, const char *cmd, int32_t a, int32_
 }
 
 // {"state":"ON","brightness":120,"color_temp":300} or "color" with h and s, or x
-// and y. One Zigbee command each; a lamp that is off takes no colour, so it is
-// switched on first, by its brightness if there is one.
+// and y.
 static const char *tell_lamp(const zb_target_t *t, const cJSON *in)
 {
 #define GET(o, key) cJSON_GetObjectItemCaseSensitive(o, key)
@@ -604,28 +555,12 @@ static const char *tell_lamp(const zb_target_t *t, const cJSON *in)
     const int32_t h = within(GET(color, "h"), 254.0 / 360, 0, 254), s = within(GET(color, "s"), 2.54, 0, 254);
     const int32_t x = within(GET(color, "x"), 65536, 0, 0xFEFF), y = within(GET(color, "y"), 65536, 0, 0xFEFF);
 #undef GET
-    const char *why = NULL;
-    if (cJSON_IsString(state) && !strcmp(state->valuestring, "OFF")) {
-        return send(t, "Power", 0, 0, 1);
-    }
-    if (!cJSON_IsString(state) || strcmp(state->valuestring, "ON")) {
+    const bool off = cJSON_IsString(state) && !strcmp(state->valuestring, "OFF");
+    if (!off && (!cJSON_IsString(state) || strcmp(state->valuestring, "ON"))) {
         return "value";
     }
-    const bool tint = ct >= 0 || (h >= 0 && s >= 0) || (x >= 0 && y >= 0);
-    const cJSON *on = zb_dev_value(t->dev, t->ep, "Power");
-    // Cut off by a wall switch it gets its power first: of the rest the bridge
-    // only makes a note.
-    const bool cut = zb_net_routed(t);
-    if (cut || (dim < 0 && (!tint || !cJSON_IsNumber(on) || on->valuedouble != 1))) {
-        why = send(t, "Power", 1, 0, 1);
-    }
-    if (!why && dim >= 0) {
-        why = send(t, "Dimmer", dim, 0, 1);
-    }
-    if (why || !tint) {
-        return why;
-    }
-    return ct >= 0 ? send(t, "CT", ct, 0, 1) : h >= 0 && s >= 0 ? send(t, "HueSat", h, s, 2) : send(t, "Color", x, y, 2);
+    const zb_light_t want = {.on = !off, .dim = (int16_t)dim, .ct = (int16_t)ct, .hue = (int16_t)h, .sat = (int16_t)s, .x = x, .y = y};
+    return zb_light_tell(t, &want);
 }
 
 const char *zb_ha_command(zb_dev_t *d, uint8_t ep, const char *payload)

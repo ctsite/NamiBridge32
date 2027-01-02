@@ -158,6 +158,25 @@ menu "NamiBridge32 board"
         bool
         default y if NB_BOARD_MR5U && OPENTHREAD_BORDER_ROUTER
 
+    # Each is an SDK of its own, which tools/build.sh brings along when
+    # boards/sdkconfig.<board> has the line. Both are in the image; which of them
+    # runs, if any, is a setting of the bridge.
+    config NB_HOMEKIT
+        bool "Show the devices in Apple's Home app (HomeKit)"
+        depends on IDF_TARGET_ESP32S3
+        default n
+        help
+            USE_HOMEKIT. 130 KB of the image, and while it runs some 40 KB of
+            internal memory.
+
+    config NB_MATTER
+        bool "Show the devices in apps that work with Matter"
+        depends on IDF_TARGET_ESP32S3 && LWIP_IPV6
+        default n
+        help
+            USE_MATTER. 510 KB of the image, and while it runs some 50 KB of
+            internal memory.
+
     config NB_BLUETOOTH_KEYS
         bool "Read encrypted Xiaomi sensors, with keys from a Xiaomi account"
         depends on !NB_BOARD_ZBGW03

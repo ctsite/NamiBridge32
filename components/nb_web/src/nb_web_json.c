@@ -114,6 +114,12 @@ cJSON *json_info(const web_ctx_t *ctx)
 #ifdef USE_THREAD
         "thread",
 #endif
+#ifdef USE_HOMEKIT
+        "homekit",
+#endif
+#ifdef USE_MATTER
+        "matter",
+#endif
 #ifdef USE_HA_DISCOVERY
         "ha",
 #endif

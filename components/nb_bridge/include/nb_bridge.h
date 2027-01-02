@@ -19,6 +19,9 @@
 #ifdef USE_THREAD
 #include "zb_port.h"
 #endif
+#ifdef USE_HOME
+#include "zb_home.h"
+#endif
 
 // After the files, the network and MQTT.
 esp_err_t nb_bridge_start(void);
@@ -199,6 +202,45 @@ typedef struct {
 } nb_census_t;
 typedef void (*nb_census_cb)(void *ctx, const char *via, const char *kind, const char *maker, const char *model);
 void nb_bridge_census(nb_census_t *out, nb_census_cb each, void *ctx);
+
+#ifdef USE_HOME
+// The devices for HomeKit and Matter (nb_home). What is called back with the lock
+// held may neither wait nor call the bridge, and nobody calls the bridge while a
+// lock of theirs is taken that one of these wants.
+typedef struct {
+    char ieee[17];
+    char name[ZB_NAME_MAX + 1];     // given by somebody, or ""
+    char model[33], manuf[33];
+    bool ready;                     // false: it is being asked what it is, and has no parts yet
+    bool there;                     // it answers, as far as is known; of Zigbee's only while that is on
+    bool zigbee;                    // it needs the Zigbee network
+    int8_t battery;                 // zb_home_battery()
+    const char *no;                 // zb_home_why_not(), without parts
+    int16_t quiet;                  // days without a word, -1 while unknown
+    uint8_t n;
+    struct {
+        zb_home_part_t is;
+        zb_home_state_t state;
+        char name[ZB_NAME_MAX + 1]; // the key's own, or ""
+        bool both;                  // zb_key_both()
+    } part[ZB_HOME_PARTS];
+} nb_bridge_home_t;
+// Each device that has changed after revision `since`, without the lock. *now: the
+// revision to go on from. False: some may have been left out, so once more.
+bool nb_bridge_home(zb_home_app_t app, uint32_t since, uint32_t *now, void (*each)(void *ctx, const nb_bridge_home_t *d), void *ctx);
+bool nb_bridge_home_online(void);   // the Zigbee network can be used
+// What somebody wants there. NULL, or why not, as nb_bridge_device_command().
+const char *nb_bridge_home_light(const char *ieee, uint8_t ep, const zb_light_t *want);
+const char *nb_bridge_home_cover(const char *ieee, uint8_t ep, int open);
+// turn: after each turn of the bridge's task, without the lock, some 50 times a
+// second. The other two with it: a key was pressed (zb_home_press()), a device is gone.
+typedef struct {
+    void (*turn)(uint32_t rev);
+    void (*press)(const char *ieee, uint8_t ep, int press);
+    void (*gone)(const char *ieee);
+} nb_bridge_home_hooks_t;
+void nb_bridge_home_hook(const nb_bridge_home_hooks_t *hooks);
+#endif
 
 // The last starts, [{"boot","at","why","version"}]; only with USE_RESTART_LOG.
 cJSON *nb_bridge_restarts_json(void);
