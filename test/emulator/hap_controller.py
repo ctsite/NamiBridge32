@@ -58,6 +58,32 @@ class Controller:
         out, self.news[:] = list(self.news), []
         return out
 
+    async def crowd(self, q):
+        """A home's other hubs and phones: more connections of the same pairing, each reads everything and listens."""
+        self.more = [self.c.load_pairing(f"more{i}", dict(self.p.pairing_data)) for i in range(q["many"])]
+        self.hears = [set() for _ in self.more]
+
+        async def one(i, m):
+            m._async_description_update(about(self.p.id))
+            m.dispatcher_connect(lambda d: self.hears[i].update(d))
+            for again in (True, True, False):
+                try:
+                    await m.list_accessories_and_characteristics()
+                    return await m.subscribe([tuple(x) for x in q["ids"]])
+                except Exception:  # noqa: BLE001, as a hub tries again
+                    if not again:
+                        raise
+        return [repr(r) for r in await asyncio.gather(*[one(i, m) for i, m in enumerate(self.more)], return_exceptions=True) if isinstance(r, Exception)]
+
+    async def crowd_heard(self, _):
+        """Of each of them: what has changed since this was asked last."""
+        out, self.hears[:] = [sorted(h) for h in self.hears], [set() for _ in self.hears]
+        return out
+
+    async def crowd_leaves(self, _):
+        for m in self.more:
+            await m.close()
+
     async def unpair(self, _):
         return await self.p.remove_pairing(self.p.pairing_data["iOSPairingId"])
 

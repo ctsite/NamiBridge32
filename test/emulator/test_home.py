@@ -4143,6 +4143,31 @@ def in_app(b, platform, fresh=True):
                 for _ in range(600):
                     many.sendto(b"\x00" * 60, (app.host, app.port))
             check(app.set(porch, on=False) and app.set(porch, on=True), "it goes on beside many packets at once", app.wrong)
+        else:
+            # A home with several hubs and phones: each keeps a connection open, all of them
+            # read everything at the same moment, and each hears what changes.
+            t = time.monotonic()
+            wrong = app.crowd(7)
+            check(not wrong, "seven more connections read everything and listen", wrong)
+            print(f"  seven more connections have everything in {time.monotonic() - t:.1f} s, free with them:", free(b), flush=True)
+            heard = [set() for _ in range(7)]
+            def all_hear(parts):
+                for was, new in zip(heard, app.ask("crowd_heard")):
+                    was.update(tuple(i) for i in new)
+                return all({tuple(p["ids"]["on"]) for p in parts} <= h for h in heard)
+            app.ask("crowd_heard")
+            b.ask("flip 1a01 2")
+            soon("each of them hears what changes", lambda: all_hear([porch]), 15)
+            b.ask("flip 1a01 2")
+            soon("and the first as well", lambda: app.value(porch, "on") is True)
+            for on in (False, True):
+                time.sleep(2)
+                app.ask("crowd_heard")
+                heard[:] = [set() for _ in heard]
+                check(app.set_all(every, on), "a scene", app.wrong)
+                soon(f"each of them hears of all {len(every)}", lambda: all_hear(every), 15)
+                print("  of a scene the others heard:", [len([p for p in every if tuple(p["ids"]["on"]) in h]) for h in heard], "of", len(every), flush=True)
+            app.ask("crowd_leaves")
 
         # What sensors say.
         b.ask("set 2b03 temperature 2150")
@@ -4224,6 +4249,7 @@ def in_app(b, platform, fresh=True):
         check(len(set(own)) == len(own) and not set(p["number"] for p in shown(0x1A07)) & set(first.values()), "under a number nobody had", now)
 
         # Starts: one that was meant, and the power gone.
+        taken = []
         for what in ("a restart", "the power was gone"):
             if what == "a restart":
                 b.restarted(lambda: b.api("POST", "restart", {}))
@@ -4248,7 +4274,12 @@ def in_app(b, platform, fresh=True):
             was, t = powers(b, 0x1A01)[1], time.monotonic()
             soon("and switches", lambda: app.set(app.of(ieee(0x1A01), "switch", 1), on=not was) and powers(b, 0x1A01)[1] != was, 60)
             print(f"  after {what} the app switches within {time.monotonic() - t:.1f} s", flush=True)
+            taken += [int(x) for x in re.findall(r"Settings: (\d+) of", b.console())[-1:]]
         print("  free after it:", free(b), home(), flush=True)
+        # How much of the settings' room is taken, at each start. Values that change, and
+        # starts, must not add to it, or a large home fills it one day.
+        print("  entries of the settings' room, at each start:", taken, flush=True)
+        check(not any(taken) or abs(taken[-1] - taken[0]) <= 4 and max(taken) < 150, "neither a start nor a device takes room in the settings", taken)
         check(not any(x in b.console() for x in (code["code"], code["code"].replace("-", ""), code["uri"])), "the code is in no line of the log")
 
         # Somebody else has the bridge.

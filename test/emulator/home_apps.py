@@ -89,6 +89,10 @@ class HomeKit(App):
         self.look()
         self.ask("listen", ids=[i for d in self.parts.values() for p in d for k, i in p["ids"].items() if k != "name"])
 
+    def crowd(self, many):
+        """That many more connections, each as a hub's. What went wrong."""
+        return self.ask("crowd", many=many, ids=[i for d in self.parts.values() for p in d for k, i in p["ids"].items() if k != "name"])
+
     def value(self, part, what):
         """None where it says that it can't reach it."""
         (_, _, v), = self.ask("get", ids=[part["ids"][what]])

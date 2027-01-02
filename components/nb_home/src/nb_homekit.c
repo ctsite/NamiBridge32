@@ -27,6 +27,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "home_app.h"
 #include "nb_net.h"
@@ -184,7 +185,7 @@ static uint8_t air(float pm25)
     return pm25 <= 12 ? 1 : pm25 <= 35 ? 2 : pm25 <= 55 ? 3 : pm25 <= 150 ? 4 : 5;
 }
 
-static void hk_state(home_item_t *it, int i)
+static void set_state(home_item_t *it, int i)
 {
     const own_t *own = it->own;
     const home_part_t *p = &it->part[i];
@@ -255,6 +256,18 @@ static void hk_state(home_item_t *it, int i)
     default:
         break;
     }
+}
+
+// Keeps what a device says and what somebody in the app writes apart.
+static SemaphoreHandle_t s_write;
+
+static void hk_state(home_item_t *it, int i)
+{
+    xSemaphoreTake(s_write, portMAX_DELAY);
+    if (!home_held(&it->part[i])) {
+        set_state(it, i);
+    }
+    xSemaphoreGive(s_write);
 }
 
 // Whether it answers is only looked at when somebody reads it.
@@ -355,12 +368,14 @@ static int on_write(hap_write_data_t w[], int count, void *mark, void *write_pri
             ESP_LOGW(TAG, "%s/%u didn't get what the Home app asked for: %s", who.ieee, who.is.ep, why);
         }
     }
+    xSemaphoreTake(s_write, portMAX_DELAY);
     for (int i = 0; i < count; i++) {
         if (!why) {
             hap_char_update_val(w[i].hc, &w[i].val);
         }
         *w[i].status = why ? HAP_STATUS_COMM_ERR : HAP_STATUS_SUCCESS;
     }
+    xSemaphoreGive(s_write);
     return why ? HAP_FAIL : HAP_SUCCESS;
 }
 
@@ -611,15 +626,26 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+// What changes waits in a queue until the other apps and hubs are told, and the SDK
+// drops what finds no room: of a scene for 44 lamps they heard of 16. The one number
+// of its settings is the length of that queue, read by hap_start(), and how many go
+// into one message, read at each, which has room for no more than these.
+#define NEWS_WAITING 255
+#define NEWS_AT_ONCE 16
+
 static const char *hk_start(void)
 {
     if (!codes()) {
         return "storage"; // or the code would be another one after the next start
     }
+    s_write = xSemaphoreCreateMutex();
+    if (!s_write) {
+        return "memory";
+    }
     hap_cfg_t cfg;
     hap_get_config(&cfg);
     cfg.unique_param = UNIQUE_NONE;
-    cfg.max_event_notif_chars = 16;
+    cfg.max_event_notif_chars = NEWS_WAITING;
     cfg.task_stack_size = 6144;
     cfg.disable_config_num_update = true; // once for all that changes: hk_settle()
     hap_set_config(&cfg);
@@ -648,6 +674,10 @@ static const char *hk_open(void)
     if (hap_start() != HAP_SUCCESS) {
         return "memory";
     }
+    hap_cfg_t cfg;
+    hap_get_config(&cfg);
+    cfg.max_event_notif_chars = NEWS_AT_ONCE;
+    hap_set_config(&cfg);
     esp_event_handler_register(HAP_EVENT, HAP_EVENT_PAIRING_MODE_TIMED_OUT, on_event, NULL);
     s_open = true;
     nb_net_mdns_refresh(); // the SDK has just given the bridge a name of its own

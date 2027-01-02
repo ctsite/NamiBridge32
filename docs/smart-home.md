@@ -75,8 +75,10 @@ Neither was certified by Apple or the Connectivity Standards Alliance. The apps 
   | how far behind the newest a message may be | 32 | 256 | one that got lost was confirmed when it was sent again, and not carried out |
   | messages that wait for their turn | 40 | 96 | the SDK ends the program when there is no room, so packets beyond 64 are dropped before that |
 
-- **Its packets are in the PSRAM** (`__wrap_memp_malloc()`, `our_udp_came()`). Each answer takes 1.6 KB until it was confirmed, and what came in kept one of Wi-Fi's 32 buffers until its turn: a scene for 45 lamps left 1.5 KB of the internal memory.
-- **Its clusters are found by a table** (`known()`). The SDK goes through a list of them all, twice for each, whenever something is to be reported.
+- **Matter's packets are in the PSRAM** (`__wrap_memp_malloc()`, `our_udp_came()`). Each answer takes 1.6 KB until it was confirmed, and what came in kept one of Wi-Fi's 32 buffers until its turn: a scene for 45 lamps left 1.5 KB of the internal memory.
+- **HomeKit's other hubs and phones hear of a scene as a whole.** What changes waits for them in a queue, and the SDK drops what finds no room there: of 44 lamps they heard of 16. It holds 255 now (`NEWS_WAITING`). Eight of them can be connected at a time, which is as many as the SDK keeps sessions for.
+- **What a device was isn't told once somebody has asked for something else** (`home_held()`). Both are looked at under one lock, or a lamp that was switched off just then is on again in the app for three seconds.
+- **Matter's clusters are found by a table** (`known()`). The SDK goes through a list of them all, twice for each, whenever something is to be reported.
 - Most of the memory both need comes from the PSRAM.
 - Three crashes in a row within the first five minutes, and it stays off (`failed`, `crashes`) until the power was away or somebody restarts the bridge.
 

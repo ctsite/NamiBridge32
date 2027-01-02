@@ -89,6 +89,10 @@ bool home_who(uint16_t number, uint8_t ep, uint8_t what, home_who_t *out);
 // is held back until it is that, or some seconds have passed, so that the app
 // doesn't jump back and forth; then it is told how things are in any case.
 void home_wants(uint16_t number, uint8_t ep, uint8_t what, const zb_light_t *want, int open);
+// Whether somebody there has asked for something else since state() was called. Look
+// with whatever keeps an app's command and state() apart, or what the device was
+// before goes over what it is to be.
+bool home_held(const home_part_t *p);
 // The same, but one thing after the other: what comes within a moment goes out as
 // one command, by the home task.
 void home_asks(uint16_t number, const zb_light_t *want);

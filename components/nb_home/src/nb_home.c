@@ -700,6 +700,14 @@ void home_wants(uint16_t number, uint8_t ep, uint8_t what, const zb_light_t *wan
     xTaskNotifyGive(s.task);
 }
 
+bool home_held(const home_part_t *p)
+{
+    who_take();
+    const bool held = p->held && p->is.what != HM_COVER; // which is told where it is on its way
+    who_give();
+    return held;
+}
+
 void home_asks(uint16_t number, const zb_light_t *want)
 {
     home_item_t *it;

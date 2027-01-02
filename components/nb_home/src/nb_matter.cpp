@@ -1056,7 +1056,10 @@ void mt_state(home_item_t *it, int i)
     const home_part_t *p = &it->part[i];
     const zb_home_state_t *is = &p->state;
     const uint16_t ep = p->ep;
-    Lock lock(portMAX_DELAY);
+    Lock lock(portMAX_DELAY); // commands come with it as well
+    if (home_held(p)) {
+        return;
+    }
     switch (p->is.what) {
     case HM_LAMP:
         light(ep, p);
