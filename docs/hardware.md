@@ -24,7 +24,7 @@ On the SLZB-MR5U (`nb_led`); the other two boards leave theirs off.
 | | |
 |---|---|
 | Orange, GPIO45 | on as long as the firmware runs |
-| Blue, GPIO46 | Wi-Fi: on while it is joined, blinking slowly while it is being joined or looked for, blinking fast while the setup hotspot waits for somebody, off when no Wi-Fi is set up, as with a cable alone |
+| Blue, GPIO46 | Wi-Fi: on while it is joined, with a wink whenever the bridge sends something, blinking slowly while it is being joined or looked for, blinking fast while the setup hotspot waits for somebody, off when no Wi-Fi is set up, as with a cable alone |
 
 ## Firmware for the Zigbee radio
 
