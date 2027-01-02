@@ -273,6 +273,26 @@ Its page is short, since the bridge only carries: whose devices they are and who
 
 `threadEn` and `threadZh` in `test_page.mjs` go through all of it.
 
+## Smart Home
+
+Only where there is HomeKit or Matter ([smart-home.md](smart-home.md)). A row on the Bridge tab, between MQTT and the time, with which of the two is on.
+
+- **One setting with three choices**: off, HomeKit or Matter. Each way between them takes a restart, and the sheet before it says what stays and what has to be done in the app.
+- **Whom the app shows is chosen first, then it is switched on.** All are ticked at the beginning but those silent for 30 days, so most people go straight on with *Next*.
+- **It is the list of devices with a tick in place of the switch**: the same sections, marks and order. A wall switch has a tick for each key, on its plate, and the lamps that hang on a key hang there as well. Above them the same search, and *All*, *Shown* and *Not shown*.
+- **A heading's tick is for all below it.** With some of them ticked it has a dash, and a tap ticks the rest. Where nothing more fits, it lets go of them instead.
+- **A row stays where it is when it is ticked**, also under *Not shown*: that goes by what was ticked when the filter was chosen.
+- What can't be there stands at the end and says why, in grey but to be read.
+- **The line above the button always says how many of how many**, and what saving changes, devices and keys apart. At the limit a tick is refused with a word. Only a choice made for the other platform can be over it, and the button then says how many have to go.
+- **The bridge does the counting.** `items` in `GET home/devices` has what each device and key takes, and the page only adds up, so it knows nothing of either platform's categories.
+- **Asked about once**: when an app is paired and something is to leave it. Its room, scenes and automations go with it, and it comes back as a new accessory. Without an app there is nothing to lose, so nothing is asked.
+- **What was ticked outlives a bridge that goes away**, and goes on top of what another phone has stored meanwhile (`hmStore()`).
+- The code has a page of its own. It is asked for while that page is open and somebody looks at it, since with Matter asking lets apps in.
+
+A device's own page has the same as a switch, or one for each key, which works at once. After devices were added there is one tick for all the new ones, and *Done* stays on that page for it, even when they lack nothing else.
+
+`smartEn`, `smartZh`, `smartDevice` and `smartLost` in `test_page.mjs` go through all of it, and `--scenario board=mr5u,smart=homekit` shows it in the mock.
+
 ## Bluetooth lamps
 
 Lamps of the LampSmart Pro family (智光PRO) only listen. They take a new sender in the first seconds after power comes on, and all they ever say is a blink. So the person is the lamp's voice, and each screen asks for one thing they can see or do:

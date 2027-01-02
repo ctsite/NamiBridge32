@@ -2548,6 +2548,250 @@ async function threadPages(p, m, lang) {
   await p.until(`!!document.querySelector('[data-a=thCred]')`, 'and it runs');
 }
 
+// HomeKit and Matter: which devices an app shows, from choosing them to the
+// pairing code, and back.
+async function smartHome(p, m, lang) {
+  const zh = lang !== 'en', say = (e, z) => zh ? z : e, D = (n) => 'FADEC000A55A' + n, home = () => m.get('home'), list = (q = '') => m.get('home/devices' + q);
+  const at = (h, why) => p.until(`location.hash===${JSON.stringify(h)}`, why || h, 12000), has = (x, why) => p.until(`document.body.innerText.includes(${JSON.stringify(x)})`, why || x);
+  const click = async (q) => { await p.until(`(e=>e&&!e.disabled)(document.querySelector(${JSON.stringify(q)}))`, q); await p.run(`document.querySelector(${JSON.stringify(q)}).click()`); await sleep(80); };
+  const tick = (id) => click(`[data-a=hmTick][data-v="${id}"]`), on = (id) => p.run(`document.querySelector('[data-a=hmTick][data-v="${id}"]').getAttribute('aria-checked')==='true'`);
+  const dock = () => p.run(`document.querySelector('.hq').innerText`), go = () => p.run(`(b=>[b.innerText,b.disabled])(document.querySelector('[data-a=hmGo]'))`);
+  const shot = async (n) => {
+    await sleep(350);
+    ok(await p.run(`document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('main .b,.sheet .b,.seg button,.hk .nm,.code b')].every(e=>e.scrollWidth<=e.clientWidth+1)`), lang + ' ' + n + ' fits');
+    if (SHOTS) await p.shot(join(SHOTS, 'smart-' + n + '-' + lang + '.png'), !/ask/.test(n));
+  };
+  await m.api('PUT', '/api/lang', {lang});
+  await m.poke({smart: {quiet: {[D('1A03')]: 95, [D('2B05')]: 31}}});
+  await p.open(m.base + '/?' + lang + '#bridge');
+  await p.until(`/${say('Off', '關閉')}/.test(document.querySelector('[data-v="#smart"]')?.innerText)`, 'off on the Bridge page');
+  await click('[data-v="#smart"]');
+  await has(say('One of the two at a time', '一次只能開啟一種'));
+  await shot('off');
+  // First whom, then the restart.
+  await click('[data-a=hmPick][data-v=homekit]');
+  await at('#shown/homekit');
+  await p.until(`!!document.querySelector('.hq')`, 'the devices');
+  ok(!await on(D('1A03')) && !await on(D('2B05')) && await on(D('1A04')) && await on(D('2B01') + '/3'), 'who has been silent for long begins without a tick');
+  await has(say('Silent for 3 months, so not ticked', '3 個月沒有消息，先不勾選'));
+  await has(say('Has nothing to show there.', '沒有可以顯示的東西。'), 'and who can’t be there says why');
+  ok(!await p.run(`!!document.querySelector('.hp .t2.bad')`), 'there is nothing to lose yet');
+  const n = Number(/\d+/.exec(await dock())[0]);
+  await shot('first');
+  // All below a heading, then one of them again.
+  await click('[data-a=hmAll][data-v=remotes]');
+  await p.until(`/\\b${n - 2}\\b/.test(document.querySelector('.hq').innerText)`, 'two remotes less');
+  ok(!await on(D('2B01') + '/1') && !await on(D('2B02')), 'with every key');
+  await tick(D('2B02'));
+  ok(await p.run(`document.querySelector('[data-a=hmAll][data-v=remotes]').getAttribute('aria-checked')`) === 'mixed', 'a heading says that it is some of them');
+  await tick(D('1A03'));
+  await click('[data-a=hmGo]');
+  await has(say(`Once paired, the ${n} devices you ticked`, `勾選的 ${n} 個裝置`));
+  await shot('ask-on');
+  await click('[data-a=hmOnGo]');
+  await at('#pairing', 'after the restart it shows the code');
+  let b = await list(), h = await home();
+  ok(h.platform === 'homekit' && h.shown === n && !b.first, 'the bridge has the choice', h);
+  ok(b.out.join() === [D('2B01'), D('2B05')].join() || b.out.slice().sort().join() === [D('2B01'), D('2B05')].join(), 'a remote without a key is out as a whole', b.out);
+  await has('482-19-365');
+  ok(await p.run(`document.querySelector('svg.qr path').getAttribute('d').length`) > 500, 'and its QR code');
+  const drawn = await p.run(`(()=>{const s=document.querySelector('svg.qr'),v=s.viewBox.baseVal,c=document.createElement('canvas'),n=v.width;c.width=c.height=n;const x=c.getContext('2d');x.translate(4,4);x.fill(new Path2D(s.querySelector('path').getAttribute('d')));
+    const d=x.getImageData(0,0,n,n).data;let r='';for(let i=0;i<n*n;i++)r+=d[i*4+3]>127?1:0;return [n,r]})()`);
+  const qr = (await m.get('home/pairing')).qr, bits = Buffer.from(qr.modules, 'base64'), rb = Math.ceil(qr.size / 8);
+  let same = drawn[0] === qr.size + 8;
+  for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++) same = same && +drawn[1][(y + 4) * drawn[0] + x + 4] === (bits[y * rb + (x >> 3)] >> (7 - x % 8) & 1);
+  ok(same, 'each of its squares where the bridge has it, with white around it');
+  await shot('pair');
+  await m.poke({smart: {paired: 1}});
+  await has(say('Paired', '已配對'), 'it sees the app arrive');
+  // What is changed while nobody saves stays on the page.
+  await p.run(`location.hash='#smart'`);
+  await p.until(`/${n}/.test(document.querySelector('[data-v="#shown"]')?.innerText)`, 'how many are shown');
+  await shot('on');
+  await click('[data-v="#shown"]');
+  await p.until(`!!document.querySelector('.hq')`);
+  ok((await go()).join() === say('No Changes', '沒有變更') + ',true', 'nothing to save', await go());
+  await tick(D('1A0A') + '/3'); await tick(D('1A08')); await tick(D('2B05'));
+  await has(say('Will go', '不再顯示'));
+  ok(new RegExp(say('1 device more; 1 device and 1 key no longer shown', '多顯示 1 個裝置；不再顯示 1 個裝置、1 個按鍵')).test(await dock()), 'what saving does, in words', await dock());
+  await shot('change');
+  await click('[data-a=back]');
+  await p.until(`!!document.querySelector('.sheet')`, 'leaving asks');
+  await p.run(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await p.until(`!document.querySelector('.sheet')`);
+  ok(!await on(D('1A08')), 'and the ticks are still there');
+  // Listed by what was ticked when the filter was chosen.
+  await click('[data-a=hmFlt][data-v=out]');
+  const rows = `[...document.querySelectorAll('.hp')].map(r=>r.dataset.k.slice(-4)).sort().join()`;
+  ok(await p.run(rows) === '1A08,1A0A,2B01', 'not shown, or not with every key', await p.run(rows));
+  await tick(D('1A08'));
+  ok(await p.run(rows) === '1A08,1A0A,2B01' && await on(D('1A08')), 'a row stays when it is ticked');
+  await tick(D('1A08'));
+  await p.type('hm-q', 'study');
+  await p.until(rows + `==='1A0A'`, 'found by its name');
+  await p.type('hm-q', 'nothing like it');
+  await has(say('Nothing matches', '找不到符合'));
+  await p.type('hm-q', '');
+  // Somebody else changes something before it is saved: it goes on top of that.
+  await m.poke({smart: {change: 1}});
+  const mid = await list();
+  await m.api('PUT', '/api/home/devices', {rev: mid.rev, out: mid.out.concat(D('1A06'))}); // the trick takes this one
+  const again = await list();
+  ok((await m.api('PUT', '/api/home/devices', {rev: again.rev, out: again.out.concat(D('1A06'))})).error === undefined, 'another phone takes one out meanwhile');
+  await click('[data-a=hmGo]');
+  await p.until(`document.querySelectorAll('.names div').length===2`, 'who goes is named, once');
+  await has(say('as new accessories', '全新的配件'), 'and what goes with them');
+  await shot('ask-stop');
+  await m.poke({smart: {change: 1}});
+  await click('[data-a=hmStopGo]');
+  await at('#smart', 'saved, though it had changed twice');
+  b = await list(); h = await home();
+  ok(b.out.slice().sort().join() === [D('1A06'), D('1A08'), D('1A0A') + '/3', D('2B01')].sort().join(), 'both changes are there', b.out);
+  // The limit stops a tick, with HomeKit's count: devices.
+  await m.poke({smart: {max: h.shown}});
+  await p.run(`location.hash='#shown'`);
+  await has(say('Untick one to show another', '要再顯示別的，先取消一個'));
+  await tick(D('1A08'));
+  await has(say('Untick another first', '先取消別的'));
+  ok(!await on(D('1A08')), 'it stays as it was');
+  await tick(D('1A0A') + '/3');
+  ok(await on(D('1A0A') + '/3'), 'a key of a device that is there takes no room');
+  await shot('full');
+  await tick(D('1A0A') + '/3');
+  // The other one: this choice doesn't fit there, so it is made smaller first.
+  await m.poke({smart: {max: 12}});
+  await p.run(`location.hash='#smart'`);
+  await has(say('The limit of HomeKit is reached', '已達 HomeKit 的上限'));
+  await shot('limit');
+  await click('[data-a=hmSwitch]');
+  await at('#shown/matter');
+  await has(say('Matter takes 12 at most', 'Matter 最多 12 個'));
+  ok((await go())[1], 'nothing to go on with until it fits', await go());
+  await shot('over');
+  ok(await p.run(`document.querySelector('[data-a=hmAll][data-v=switches]').getAttribute('aria-checked')`) === 'mixed', 'some of the switches');
+  await click('[data-a=hmAll][data-v=switches]');
+  ok(!await on(D('1A01') + '/1') && !await on(D('1A06')), 'a heading lets go of them, since not all would fit');
+  const used = Number((await dock()).match(/\d+/)[0]);
+  ok(used <= 12 && !(await go())[1], 'now it does', await dock());
+  await click('[data-a=hmGo]');
+  await has(say('Switch to Matter?', '要切換到 Matter 嗎'));
+  await click('[data-a=hmOnGo]');
+  await at('#pairing');
+  await has('3497-011-2332');
+  h = await home();
+  ok(h.platform === 'matter' && h.shown === used, 'counted as the bridge counts: each key', [h, used]);
+  await m.poke({smart: {paired: 2, max: null}});
+  await has('Google Home', 'who has it');
+  await shot('apps');
+  await click('[data-a=hmUnpair1]');
+  await has(say('Remove the Pairing with', '要移除與'));
+  await click('[data-a=hmUnpairGo]');
+  await p.until(`!document.querySelector('.sheet')&&document.querySelectorAll('[data-a=hmUnpair1]').length===1`, 'one is out');
+  await click('[data-a=hmUnpair]');
+  await shot('ask-unpair');
+  await click('[data-a=hmUnpairGo]');
+  await p.until(`!document.querySelector('.sheet')&&!document.querySelector('[data-a=hmUnpair]')`, 'and all of them');
+  // Nobody who doesn't look keeps Matter's door open.
+  await p.run(`window.asked=[];const f=window.XMLHttpRequest.prototype.open;window.XMLHttpRequest.prototype.open=function(a,u){window.asked.push(a+u);return f.apply(this,arguments)};const g=window.fetch;window.fetch=function(u){window.asked.push(String(u));return g.apply(this,arguments)};Object.defineProperty(document,'hidden',{value:true,configurable:true})`);
+  await sleep(6500);
+  ok(!await p.run(`window.asked.some(x=>x.includes('home/pairing'))`), 'a page nobody looks at doesn’t ask for the code', await p.run('window.asked'));
+  await p.run(`delete document.hidden`);
+  // New ones, and off.
+  await p.run(`location.hash='#smart'`);
+  await click('[data-a=hmAuto]');
+  await p.until(`document.querySelector('[data-a=hmAuto]')?.getAttribute('aria-checked')==='false'`, 'new ones stay out');
+  ok((await list()).auto === false, 'on the bridge as well');
+  await click('[data-a=hmOff]');
+  await has(say('Turn Off Matter?', '要關閉 Matter 嗎'));
+  await shot('ask-off');
+  await click('[data-a=hmOffGo]');
+  await p.until(`!!document.querySelector('[data-a=hmPick]')`, 'it is off', 12000);
+  ok((await home()).platform === 'off', 'and stays so');
+  // It didn't start, or is about to.
+  await m.poke({smart: {platform: 'homekit', state: 'starting'}});
+  await has(say('HomeKit is starting', 'HomeKit 正在啟動'));
+  for (const e of ['crashes', 'memory', 'storage', 'start']) {
+    await m.poke({smart: {state: 'failed', error: e}});
+    await p.open(m.base + '/?' + e + '#smart');
+    await has(say('HomeKit Didn’t Start', 'HomeKit 沒有啟動'));
+    ok(!await p.run(`document.querySelector('.alert').innerText.includes('hm.')`), 'it says why: ' + e);
+  }
+  await shot('failed');
+  await p.run(`location.hash='#pairing'`);
+  await at('#smart', 'there is no code then');
+  await p.run(`location.hash='#bridge'`);
+  await p.until(`/${say('Didn’t Start', '沒有啟動')}/.test(document.querySelector('[data-v="#smart"]')?.innerText)`, 'and the Bridge page says so');
+}
+// On a device's own page, and after devices were added.
+async function smartDevice(p, m) {
+  const D = (n) => 'FADEC000A55A' + n, list = () => m.get('home/devices'), S = `document.querySelector('.sheet')`;
+  const click = async (q) => { await p.until(`(e=>e&&!e.disabled)(document.querySelector(${JSON.stringify(q)}))`, q); await p.run(`document.querySelector(${JSON.stringify(q)}).click()`); await sleep(80); };
+  const is = (u, on) => p.until(`document.querySelector('[data-a=hmDev][data-v="${u}"]')?.getAttribute('aria-checked')==='${on}'`, u + ' ' + on);
+  await p.open(m.base + '/#device/' + D('1A01'));
+  await p.until(`/Hall light/.test(document.body.innerText)`);
+  await sleep(600);
+  ok(!await p.run(`!!document.querySelector('[data-a=hmDev]')`), 'nothing of it while it is off');
+  await m.poke({smart: {platform: 'homekit', state: 'on', paired: 0, first: false}});
+  await p.open(m.base + '/?on#device/' + D('1A01'));
+  await is(D('1A01/1'), true);
+  await click(`[data-a=hmDev][data-v="${D('1A01/2')}"]`);
+  await is(D('1A01/2'), false);
+  ok((await list()).out.join() === D('1A01/2') && !await p.run('!!' + S), 'without an app it goes at once');
+  await click(`[data-a=hmDev][data-v="${D('1A01/1')}"]`);
+  await is(D('1A01/1'), false);
+  ok((await list()).out.join() === D('1A01'), 'without a key left the whole device is out', (await list()).out);
+  await click(`[data-a=hmDev][data-v="${D('1A01/1')}"]`);
+  await is(D('1A01/1'), true);
+  ok((await list()).out.join() === D('1A01/2'), 'one key back, and only that one', (await list()).out);
+  await m.poke({smart: {paired: 1}});
+  await p.open(m.base + '/?paired#device/' + D('1A01'));
+  await click(`[data-a=hmDev][data-v="${D('1A01/1')}"]`);
+  await p.until(`/Stop Showing “Hall light \\(Hall switch\\)”/.test(${S}?.innerText)`, 'an app has it: that is asked about');
+  await p.tap('Cancel');
+  await is(D('1A01/1'), true);
+  await click('[data-a=dvRm]');
+  await p.until(`/It leaves the Home app as well/.test(${S}?.innerText)`, 'removing it says what goes as well');
+  await p.tap('Cancel');
+  await p.open(m.base + '/?none#device/' + D('1A05'));
+  await p.until(`/Has nothing to show there/.test(document.body.innerText)`, 'a repeater has nothing');
+  // No room for another one.
+  await m.poke({smart: {out: [D('1A04')], max: 1}});
+  await p.open(m.base + '/?full#device/' + D('1A04'));
+  await p.until(`document.querySelector('[data-a=hmDev]')?.disabled&&/The limit of 1 is reached/.test(document.body.innerText)`, 'says that there is no room');
+  await m.poke({smart: {out: [], max: null}});
+  // A new one. There is nothing else to do for a sensor, and the page stays for this.
+  await lookOn(p, m, 'en', 'add');
+  await m.poke({found: [['sensor', 0x3D01]]});
+  await p.until(ROWS + `.join()==='3D01'`, 'one came');
+  await m.poke({known: 0x3D01});
+  await sleep(1500);
+  ok(!await p.run(`!!document.querySelector('[data-a=hmAlso]')`), 'nothing is asked while it looks');
+  await click('[data-a=adDone]');
+  await p.until(`document.querySelector('[data-a=hmAlso]')?.getAttribute('aria-checked')==='true'||!!${S}`, 'then there is a tick for it', 15000);
+  if (await p.run('!!' + S)) await p.run(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await p.until(`document.querySelector('[data-a=hmAlso]')?.getAttribute('aria-checked')==='true'`, 'ticked', 15000);
+  if (SHOTS) await p.shot(join(SHOTS, 'smart-added.png'), true);
+  await click('[data-a=hmAlso]');
+  await p.until(`document.querySelector('[data-a=hmAlso]')?.getAttribute('aria-checked')==='false'`, 'which can be taken away');
+  ok((await list()).out.length === 1, 'and the bridge knows at once', (await list()).out);
+  await click('[data-a=hmAlso]');
+  await p.until(`document.querySelector('[data-a=hmAlso]')?.getAttribute('aria-checked')==='true'`, 'and back');
+  ok(!(await list()).out.length, 'there again');
+}
+// The bridge goes away while somebody chooses, and there is nothing to choose from.
+async function smartLost(p, m) {
+  await m.poke({smart: {platform: 'matter', state: 'on', paired: 1, first: false}});
+  await p.open(m.base + '/#shown');
+  await p.until(`!!document.querySelector('.hq')`);
+  await p.run(`document.querySelector('[data-a=hmTick]').click();window.realXhr=window.XMLHttpRequest;window.realFetch=window.fetch;window.fetch=()=>Promise.reject(new TypeError('gone'));window.XMLHttpRequest=function(){const x=new window.realXhr(),o=x.open;x.open=function(a){return o.call(x,a,'http://127.0.0.1:9/')};return x}`);
+  await p.until(`/No answer from the bridge. Your ticks stay/.test(document.querySelector('.hq').innerText)&&document.querySelector('[data-a=hmGo]').disabled`, 'it says so, and saving waits', 25000);
+  await p.run(`window.fetch=window.realFetch;window.XMLHttpRequest=window.realXhr`);
+  await p.until(`!document.querySelector('[data-a=hmGo]').disabled&&!/No answer/.test(document.querySelector('.hq').innerText)`, 'back, with what was ticked', 15000);
+  ok(await p.run(`document.querySelector('[data-a=hmTick]').getAttribute('aria-checked')`) === 'false', 'still there');
+  for (const d of await m.get('devices').then(d => d.devices)) await m.api('DELETE', '/api/devices/' + d.ieee + '?force=1');
+  await p.run(`window.onbeforeunload=null;S.sheet=null`).catch(() => {});
+}
+
 const FLOWS = {
   pathEn: (p, m) => wifiPath(p, m, 'en'),
   pathZh: (p, m) => wifiPath(p, m, 'zh-Hant'),
@@ -4641,6 +4885,10 @@ const FLOWS = {
   },
   threadZh(p, m) { return threadPages(p, m, 'zh-Hant'); },
   threadEn(p, m) { return threadPages(p, m, 'en'); },
+  smartEn(p, m) { return smartHome(p, m, 'en'); },
+  smartZh(p, m) { return smartHome(p, m, 'zh-Hant'); },
+  smartDevice,
+  smartLost,
   async oldRadio(p, m) {
     await m.poke({radio: 'old_firmware'});
     for (const [lang, title, pick] of [['en', 'Update the Zigbee radio first', 'Choose the File'], ['zh-Hant', '請先更新 Zigbee 無線模組', '選擇檔案']]) {
@@ -4850,7 +5098,7 @@ try {
   if (!(part >= 1 && part <= parts)) throw new Error('--part is like 1/3');
   const left = Object.entries(FLOWS).filter(([n]) => !some.length || some.includes(n)).filter((x, i) => i % parts === part - 1);
   const one = async ([name, flow]) => {
-    const m = await mock(/^repeater/.test(name) ? 'mode=normal,admin=declined,board=zbgw03' : /^path/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,relay=near' : /^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(wake|moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : name === 'mr5u' || /^thread/.test(name) ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'threadZh' || name === 'driversOwn' || name === 'macs' || name === 'wakeZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'threadZh' || name === 'wakeZh' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
+    const m = await mock(/^repeater/.test(name) ? 'mode=normal,admin=declined,board=zbgw03' : /^path/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,relay=near' : /^wifi/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,lamp=' + {wifiEn: 'none', wifiZh: 'blocked', wifiGone: 'gone', wifiOnly: 'on,bluetooth=no'}[name] : /^guide/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : /^(updates|along|wantsHa)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,updates=on' : /^keys/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,keys=on' : /^(tuya|copies)/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,home=large' : /^(wake|moving|ahead|backup|taken|scale|scripts|driversOwn|macs|forms|messages|mesh|around[ZEC])/.test(name) ? 'mode=normal,admin=declined,board=zbbpro' : name === 'oldgroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=old' : name === 'manygroups' ? 'mode=normal,admin=declined,board=zbbpro,groups=many' : /^circuit/.test(name) ? 'mode=normal,admin=declined,board=zbbpro,circuits=' + (name === 'circuitKeys' ? 'many' : 'set') : /^smart/.test(name) ? 'mode=normal,admin=declined,board=mr5u,circuits=' + (name === 'smartLost' ? 'none' : 'set') : name === 'mr5u' || /^thread/.test(name) ? 'mode=normal,admin=declined,board=mr5u' : name === 'zigbeeOnly' || name === 'discovery' ? 'mode=normal,admin=declined,board=zbgw03' : name === 'signed' ? 'mode=normal,admin=set,board=zbbpro' : name === 'large' && 'mode=normal,admin=declined,home=large'), p = await b.page({width: name === 'everywhere' || name === 'threadZh' || name === 'smartZh' || name === 'driversOwn' || name === 'macs' || name === 'wakeZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'whites' || name === 'circuitsZh' || name === 'usageZh' || name === 'rescueGoneZh' || name === 'copiesZh' ? 320 : name === 'tuyaWide' || name === 'keysWide' || name === 'circuitKeys' ? 1100 : 390, calm: name === 'forms' || name === 'mesh', dark: name === 'groups' || name === 'threadZh' || name === 'smartZh' || name === 'wakeZh' || name === 'circuitsZh' || name === 'tuyaZh' || name === 'updatesZh' || name === 'wifiZh' || name === 'driversOwn' || name === 'keysEn' || name === 'scriptsEn' || name === 'movingZh' || name === 'backupZh' || name === 'taken' || name === 'copiesZh' || name === 'usageZh' || name === 'rescueGoneZh'});
     try { await flow(p, m); } catch (e) { ok(false, name, e.message); }
     ok(!p.errors.length, name + ': no script errors', p.errors.slice(0, 3));
     m.stop();

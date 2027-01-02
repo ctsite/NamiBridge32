@@ -41,13 +41,14 @@ function zbText(z) {
   return z.state === 'online' ? t('zb.chan', {n: z.channel}) : t({disabled: 'zbo.off', old_firmware: 'zb.old'}[z.state] || (RADIO_BAD[z.state] ? 'zb.down' : 'zb.wait'));
 }
 
-ENTER.bridge = function () { loadBridge().then(R); loadZb().then(R); if (can('thread')) loadTh().then(R); loadDrivers().then(R); loadBt().then(R); loadTz().then(R); };
-POLL.bridge = [5000, function () { return Promise.all([loadBridge(), loadZb(), loadBt(), can('thread') && loadTh()]); }];
+ENTER.bridge = function () { loadBridge().then(R); loadZb().then(R); if (can('thread')) loadTh().then(R); if (smart()) hmLoad().then(R); loadDrivers().then(R); loadBt().then(R); loadTz().then(R); };
+POLL.bridge = [5000, function () { return Promise.all([loadBridge(), loadZb(), loadBt(), can('thread') && loadTh(), smart() && hmLoad()]); }];
+function smart() { return can('homekit') || can('matter'); }
 V.bridge = function () {
   var b = S.bi || {}, w = b.network || {}, m = b.mqtt || {}, go2 = function (icon, k, v, h, cls, more) {
     return '<button type="button" class="r" data-a="nav" data-v="' + h + '"><span class="mg">' + ic(icon, 22) + '</span><span class="tx' + (more ? '"><span class="t1">' : ' t1">') + esc(k) + (more ? '</span><span class="t2 ok">' + esc(more) + '</span>' : '') + '</span><span class="v fx' + (cls ? ' ' + cls : '') + '">' + esc(v || '') + '</span>' + CHEV + '</button>';
   };
-  return '<h1 class="big">' + T('tab.bridge') + '</h1>' + (rpMode() ? '' : card(go2('map', t('tab.map'), '', '#map'), 'm16')) + card(go2('wifi', t('nt.title'), S.bi ? routeText(w) : '', '#net') + go2('mqtt', t('tab.mqtt'), S.bi ? te('ms.', m.state || 'off') : '', '#mqtt', mqCls(m.state)) +
+  return '<h1 class="big">' + T('tab.bridge') + '</h1>' + (rpMode() ? '' : card(go2('map', t('tab.map'), '', '#map'), 'm16')) + card(go2('wifi', t('nt.title'), S.bi ? routeText(w) : '', '#net') + go2('mqtt', t('tab.mqtt'), S.bi ? te('ms.', m.state || 'off') : '', '#mqtt', mqCls(m.state)) + (smart() ? hmRow(go2) : '') +
     go2('clock', t('tm.t'), tzNow() ? hm(tzMin(tzNow())) : '', '#time'), 'm16') +
     radiosCard() + card((rpMode() ? '' : go2('drivers', t('dr.title'), S.drv && S.drv.length ? String(S.drv.length) : '', '#drivers')) + go2('fw', t('tab.fw'), b.version, '#fw', '', S.upd && t('fwAvail', {v: S.upd})) + go2('logs', t('tab.logs'), '', '#logs') + go2('info', t('infoTitle'), '', '#info'), 'm16') +
     card(link(t('restart'), 'restartAsk') + (adm() === 'set' ? link(t('signOut'), 'logout') : ''), 'm16');

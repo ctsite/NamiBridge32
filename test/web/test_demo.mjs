@@ -34,7 +34,7 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const HOST = `http://127.0.0.1:${server.address().port}`, b = await browser();
 
 // What the page asks a bridge for, from its source.
-const DEVICE = '00124B0000000001', LEFT = /^\/api\/(usage$|thread|bluetooth\/keys|zigbee\/(repeater|near)|devices\/\w+\/(firmware|relay)|relays$)/;     // what this bridge doesn't have
+const DEVICE = '00124B0000000001', LEFT = /^\/api\/(usage$|home$|home\/|thread|bluetooth\/keys|zigbee\/(repeater|near)|devices\/\w+\/(firmware|relay)|relays$)/;     // what this bridge doesn't have
 const requests = readdirSync(join(ROOT, 'web/src')).filter(f => f.endsWith('.js')).flatMap(f =>
   [...readFileSync(join(ROOT, 'web/src', f), 'utf8').matchAll(/(?:api|open)\('([A-Z]+)', '(\/api\/[^'?]*)[^']*'(?: \+ [\w.()[\]]+)?(?: \+ '(\/\w+)')?/g)]
     .map(([, method, path, end]) => [method, path + (path.endsWith('drivers/') ? 'X.zb' : path.endsWith('/') ? DEVICE : '') + (end || '')])).filter(([, p]) => !LEFT.test(p));

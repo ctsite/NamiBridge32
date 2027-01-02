@@ -3,7 +3,7 @@
 // Start-up: where the page begins, the URL hash, and the DOM event wiring.
 
 // Screens reachable through the hash (#devices, #device/<address>, ...).
-var SET = {devices: 1, device: 1, circuit: 1, add: 1, lamp: 1, around: 1, keys: 1, topics: 1, tuya: 1, wake: 1, devfw: 1, yeelight: 1, restarts: 1, groups: 1, group: 1, triggers: 1, trigger: 1, link: 1, map: 1, bridge: 1, repeater: 1, rpnear: 1, rpinfo: 1, rprest: 1, time: 1, net: 1, info: 1, logs: 1, mqtt: 1, fw: 1, zigbee: 1, thread: 1, move: 1, drivers: 1};
+var SET = {devices: 1, device: 1, circuit: 1, add: 1, lamp: 1, around: 1, keys: 1, topics: 1, tuya: 1, wake: 1, devfw: 1, yeelight: 1, restarts: 1, groups: 1, group: 1, triggers: 1, trigger: 1, link: 1, map: 1, bridge: 1, repeater: 1, rpnear: 1, rpinfo: 1, rprest: 1, time: 1, net: 1, info: 1, logs: 1, mqtt: 1, fw: 1, zigbee: 1, thread: 1, smart: 1, shown: 1, pairing: 1, move: 1, drivers: 1};
 
 V.boot = function () { return wait(t('loading')); };
 V.offline = function () {
@@ -167,7 +167,7 @@ function moved() {
 window.addEventListener('beforeunload', function (e) { if (!S.wait && unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 // Pages with something to save, and whether it differs from what is stored.
 var DRAFTS = {trigger: drDirty, link: drDirty, group: drDirty, mqtt: function () { return S.mq && !S.busy.mq && mqNow() !== S.mqWas; }, time: tmDirty,
-  net: function () { return S.hnSet && !S.busy.hn && S.v.hn !== S.hnWas; }};
+  net: function () { return S.hnSet && !S.busy.hn && S.v.hn !== S.hnWas; }, shown: function () { return hmDirty(); }};
 
 // ---- Actions shared by every screen ----------------------------------------
 

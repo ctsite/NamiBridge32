@@ -56,7 +56,7 @@ LIMIT = 160
 # Concatenated in this order inside one function scope.
 JS_FILES = ("core.js", "views.js", "setup.js", "settings.js", "devices.js", "triggers.js", "map.js", "bridge.js",
             "time.js", "move.js", "around.js", "keys.js",
-            "topics.js", "tuya.js", "updates.js", "yeelight.js", "circuits.js", "restarts.js", "mqttlog.js", "ha.js", "usage.js", "relay.js", "wake.js", "repeater.js", "thread.js",
+            "topics.js", "tuya.js", "updates.js", "yeelight.js", "circuits.js", "restarts.js", "mqttlog.js", "ha.js", "usage.js", "relay.js", "wake.js", "repeater.js", "thread.js", "home.js",
             "homescreen.js", "main.js")
 # What some boards can't do, and their page leaves out: the script and the
 # prefix of its strings. Other scripts ask can('move') before they use it.
@@ -65,7 +65,8 @@ PARTS = {"move": ("move.js", "mv."), "around": ("around.js", "ar."), "keys": ("k
          "yeelight": ("yeelight.js", "yl."), "restarts": ("restarts.js", "rs."),
          "mqttlog": ("mqttlog.js", "ml."), "circuits": ("circuits.js", "ci."), "ha": ("ha.js", "ha."),
          "usage": ("usage.js", "us."), "relay": ("relay.js", "wp."), "wake": ("wake.js", "wk."),
-         "repeater": ("repeater.js", "rp."), "thread": ("thread.js", "th.")}
+         "repeater": ("repeater.js", "rp."), "thread": ("thread.js", "th."),
+         "home": ("home.js", "hm.")}
 
 # String lookups: t('key'), T(), tl(); tn('key', n) / Tn(), which pick
 # key0 (when present) or the plural form's key (key1, keyN, keyFew...) by

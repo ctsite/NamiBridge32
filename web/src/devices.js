@@ -510,7 +510,7 @@ ENTER.add = function () {
   });
 };
 LEAVE.add = function () { if (D.permit) permit(0); };
-POLL.add = [1000, function () { return Promise.all([loadDevices().then(adSync), S.nms && S.nms.waiting ? loadNames() : 0, loadBt()]); }];
+POLL.add = [1000, function () { return Promise.all([loadDevices().then(adSync), S.nms && S.nms.waiting ? loadNames() : 0, loadBt(), smart() && (!HM.ho || !D.permit) && hmHere(5000)]); }];
 function permit(s) {
   return api('POST', '/api/zigbee/permit', {seconds: s}).then(function (r) {
     var ad = S.add;
@@ -525,11 +525,12 @@ function permit(s) {
 }
 A.permit = function (v) { S.add.wait = true; S.add.done = false; permit(+v); };
 // Enough: the search ends, and the page says what the new ones still lack, or
-// leaves when that is nothing. An answer on its way may still say that pairing
-// is on: done counts until the next one.
+// leaves when that is nothing. What an app now shows is said there as well. An answer
+// on its way may still say that pairing is on: done counts until the next one.
 A.adDone = function () {
   var ad = S.add, on = D.permit;
-  if (!adThen()) return nav('#devices');
+  var shown = smart() && hmOn() && ad.order.some(function (id) { var d = D.by[id]; return d && d.ready && !ad.back[id] && !/relay|other/.test(kindOf(d)); });
+  if (!adThen() && !shown) return nav('#devices');
   ad.done = true;
   ad.until = D.permit = 0;
   if (on) permit(0);
@@ -625,6 +626,7 @@ V.add = function () {
   // Always there, so that nothing below it is taken for something else when the first one comes.
   h += '<div class="fnd" id="ad-f">' + (ids.length || open ? hd(t('adNew')) + '<div class="card t0">' + (ids.length ? ids.map(adRow).join('') + (!open && n ? link(t('adMore'), 'permit', 180) : '') :
     '<div class="r" data-k="slot"><span class="tile slot"></span><span class="tx">' + T('adSlot') + '</span></div>') + '</div>' : '') + '</div>';
+  if (sum && news && smart()) h += hmAlso(here.filter(function (id) { return !ad.back[id]; }));
   h += sum ? adThen() : open ? '<div class="card tips m16">' + tips().map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</div>' : '';
   h += nearby() + lanRow();
   var old = S.nms && S.nms.waiting ? S.old || [] : [];
@@ -1001,12 +1003,13 @@ ENTER.device = function () {
     S.unnamed = null;
     if (can('device_updates')) upSee();
     if (can('relay') && !zbOff()) loadRelays().then(R);
+    if (smart()) hmHere(0).then(R);
     R();
   });
   loadRules().then(R);
   loadGroups().then(R);
 };
-POLL.device = [function () { return S.sheet && S.sheet.listen ? 1000 : 1500; }, function () { return Promise.all([loadDevices().then(function () { return can('relay') && rlSync(); }), grPoll(), can('device_updates') && upSee(), can('relay') && rlPoll()]); }];
+POLL.device = [function () { return S.sheet && S.sheet.listen ? 1000 : 1500; }, function () { return Promise.all([loadDevices().then(function () { return can('relay') && rlSync(); }), grPoll(), can('device_updates') && upSee(), can('relay') && rlPoll(), smart() && hmHere(20000)]); }];
 
 // Its keys as they hang on the wall, small in the list.
 function keyPad(d, ks, small) {
@@ -1125,6 +1128,7 @@ V.device = function () {
   h += hd(t('dvDoes')) + card(uses.map(function (u) {
     return '<button type="button" class="r" data-a="nav" data-v="' + esc(u.to) + '"><span class="tx"><span class="t1">' + esc(u.name) + '</span><span class="t2">' + esc(u.text) + '</span></span>' + CHEV + '</button>';
   }).join('') + (ks.length && k !== 'remote' ? link(t('dvLink'), 'linkWith', d.ieee) : '') + link(t('dvTrig'), 'trigWith', d.ieee), 't0');
+  if (smart()) h += hmPart(d);
   if (can('tuya')) h += tuRow(d);
   var h2 = heard(d);
   // What it had over Zigbee says nothing while it is reached another way.
@@ -1159,7 +1163,7 @@ A.raw = function () {
   api('POST', '/api/devices/' + S.arg + '/command', {ep: +(S.v['rw-ep'] || 0), cmd: S.v['rw-cmd'].trim(), v: v}).then(function (r) { if (r.ok) toast(t('sent')); else fail(r); });
 };
 A.dvAsk = function (v) { api('POST', '/api/devices/' + v + '/interview').then(function (r) { if (!r.ok) return fail(r); if (can('device_updates')) return upAlong(v); toast(t('dvAsked')); loadDevices().then(R); }); };
-A.dvRm = function (v) { ask(t('dvRmTitle', {name: devName(D.by[v])}), t(D.by[v].lan ? 'yl.rmLead' : D.by[v].ble ? 'bl.rmLead' : 'dvRmLead'), t('remove'), 'dvRmGo', true); S.sheet.dev = v; };
+A.dvRm = function (v) { ask(t('dvRmTitle', {name: devName(D.by[v])}), t(D.by[v].lan ? 'yl.rmLead' : D.by[v].ble ? 'bl.rmLead' : 'dvRmLead') + (smart() ? hmRm(v) : ''), t('remove'), 'dvRmGo', true); S.sheet.dev = v; };
 A.dvRmGo = function () {
   var sh = S.sheet, id = S.arg;
   S.busy.ask = true;

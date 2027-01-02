@@ -600,3 +600,48 @@ textarea.in.ds { height: 124px; word-break: break-all; resize: none; }
 .sun div { position: relative; height: 52px; background: var(--foam); }
 .sun span { position: absolute; top: 0; transform: translateX(-50%); text-align: center; font-size: 13px; white-space: nowrap; color: var(--sub); }
 .sun span b { display: block; font-size: 17px; }
+
+/* Which devices a smart home's app shows: the list of devices with a tick where its switch is. A heading's tick is for
+   all below it; a switch's plate has one for each key. */
+.hg { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 10px; padding: 0 16px; border: 0; background: transparent; text-align: left; font-size: 13px; color: var(--sub); }
+.hg.top1 { margin-top: 6px; }
+.hg + .card { margin-top: 0; }
+.hg .tck { margin-left: auto; }
+.hg:focus-visible { outline-offset: -3px; border-radius: 12px; }
+.hp .lrb { min-height: 56px; padding-right: 0; }
+.hp .fl .lrb { padding-right: 0; }
+.hp .t2 { display: block; font-size: 13px; color: var(--sub); margin-top: 1px; }
+.hp [aria-checked=false] .t1 { color: var(--sub); }
+.hp [aria-checked=false] .tile { opacity: .5; }
+.hp div.lrb { min-height: 52px; padding-bottom: 6px; }
+[aria-checked=mixed] > .tck { border-color: var(--btn); color: var(--btn); }
+.tck { transition: background .2s, border-color .2s; }
+/* The limit is reached: what isn't ticked can't be, and the dock says why. */
+.hp.full [aria-checked=false] > .tck, .hg.full[aria-checked=false] > .tck { opacity: .38; }
+/* The plate as in the list of devices; a key's light is its tick here. */
+.plate.hks { margin-right: 0; }
+.hk { position: relative; min-width: 0; min-height: 58px; border: 0; border-radius: 10px; background: transparent; padding: 8px 2px 7px; display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; color: var(--sub); transition: background .2s; }
+.hk + .hk::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; border-left: 1px solid var(--sep); }
+.hk .tck { width: 20px; height: 20px; border-radius: 10px; }
+.hk .nm { font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.hk .so { font-size: 12px; line-height: 15px; font-weight: 600; }
+.hk .so.bad { color: var(--bad); }
+.hk[aria-checked=true] { background: var(--tint); color: var(--text); }
+.hk:focus-visible { outline-offset: -3px; }
+/* How many, of how many at most: always in sight, above the button. */
+.hq { font-size: 13px; line-height: 1.4; color: var(--sub); margin: 0 4px 10px; font-variant-numeric: tabular-nums; text-wrap: pretty; }
+.hq b { font-weight: 600; color: var(--text); }
+.hq .warn { color: var(--warn); font-weight: 600; }
+.hq .bad { color: var(--bad); font-weight: 600; }
+.hq .nx { display: block; }
+.gau { display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.gau i { display: block; height: 100%; border-radius: 2px; background: var(--mute); transition: width .3s; }
+.gau.warn i { background: var(--warn); } .gau.bad i { background: var(--bad); }
+.dock .fe { margin: 0 4px 10px; }
+/* A longer word on the right: Cancel takes what it needs, as in the dock. */
+.sheet .row2.lng > :first-child { flex: none; width: auto; min-width: 96px; }
+.sheet .note + .b { margin-top: 16px; }
+.names { padding: 4px 16px; } .names div { padding: 7px 0; font-size: 15px; } .names div + div { border-top: 1px solid var(--sep); } .names .more { color: var(--sub); }
+.code { padding: 18px 16px 16px; text-align: center; } .code small { display: block; font-size: 13px; color: var(--sub); } .code b { display: block; margin-top: 4px; white-space: nowrap; font: 700 min(30px, 8.6vw)/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; }
+svg.qr { display: block; padding: 0; }
+@media (prefers-reduced-motion: reduce) { .tck, .hk, .gau i { transition: none; } }

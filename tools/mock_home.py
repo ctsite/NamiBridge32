@@ -151,6 +151,7 @@ class Home:
         self.radio, self.board = "online", board
         self.zb_on, self.tight = True, False
         self.th = None      # Thread, see thread_begin()
+        self.smart = None   # HomeKit or Matter, tools/mock_smart.py
         self.after = None           # the old bridge that somebody has to have unplugged first
         self.rp = None      # as a repeater: what the radio does
         self.url, self.still = url, still
@@ -492,6 +493,8 @@ class Home:
 
     def poke(self, d):
         with self.lock:
+            if "smart" in d:
+                return self.smart.poke(d["smart"])
             if "thread" in d:   # {"thread": "off"}: see thread_begin()
                 return self.thread_begin(d["thread"])
             if "tight" in d:    # a ZB-GW03 on Wi-Fi: Zigbee or Bluetooth
@@ -1305,6 +1308,8 @@ class Home:
             return None
         if path == "zigbee/move":
             return self.moving(method, d)
+        if path.split("/")[0] == "home":
+            return self.smart.answer(what, query, d) if self.smart else (404, {"error": "not_found"})
         if path.startswith("thread"):
             return self.thread_answer(what, d, body) if self.th else ("bad_request" if method != "GET" else (404, {"error": "not_found"}))
         if what == ("POST", "zigbee/firmware"):

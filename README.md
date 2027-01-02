@@ -82,6 +82,8 @@ tools/build.sh zbbpro        # or zbgw03, mr5u
 
 The image is `~/esp/build/namibridge32/<board>/namibridge32.bin`; `NB_BUILD_ROOT` changes the folder. With Node.js the web page inside is made smaller; without it, it is only larger.
 
+The SLZB-MR5U also needs the SDKs of HomeKit and Matter, which `tools/setup_sdks.sh` fetches, several GB of them. [docs/smart-home.md](docs/smart-home.md#building-it) says how to build without.
+
 Without the project's signing key the image is unsigned. Tasmota takes it as it is. A bridge that runs NamiBridge32 takes it once **Official Versions Only** on its Firmware page is off, and takes the project's versions again afterwards.
 
 ## Trying it without a bridge
@@ -106,7 +108,7 @@ Without the project's signing key the image is unsigned. Tasmota takes it as it 
 
 ## Documents
 
-[Web page](docs/web-ui.md), [HTTP API](docs/http-api.md), [MQTT](docs/mqtt.md), [triggers](docs/triggers.md), [circuits](docs/circuits.md), [over Wi-Fi](docs/wifi-backup.md), [Thread](docs/thread.md), [drivers](docs/drivers.md), [moving in from Tasmota](docs/import.md), [updates](docs/firmware-update.md), [usage statistics](docs/usage-statistics.md), [web installer](docs/installer.md), [boards](docs/hardware.md).
+[Web page](docs/web-ui.md), [HTTP API](docs/http-api.md), [MQTT](docs/mqtt.md), [triggers](docs/triggers.md), [circuits](docs/circuits.md), [over Wi-Fi](docs/wifi-backup.md), [Thread](docs/thread.md), [Smart Home](docs/smart-home.md), [drivers](docs/drivers.md), [moving in from Tasmota](docs/import.md), [updates](docs/firmware-update.md), [usage statistics](docs/usage-statistics.md), [web installer](docs/installer.md), [boards](docs/hardware.md).
 
 ## Licence
 

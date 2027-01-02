@@ -35,6 +35,7 @@ WITHOUT = ("keys",                          # switched off in the releases, too
            "updates",                       # a demo has no device to update
            "relay",                         # nor a ZigRouter beside one
            "repeater",                      # and is a Bridge Pro, whose radio can't do that
+           "home",                          # and which hasn't the memory for HomeKit or Matter
            "usage")                         # a demo has nothing to report
 
 
