@@ -23,6 +23,7 @@ extern "C" {
 #include <app-common/zap-generated/attributes/Accessors.h>
 #include <app/EventLogging.h>
 #include <app/clusters/boolean-state-server/BooleanStateCluster.h>
+#include <app/clusters/network-commissioning/NetworkCommissioningCluster.h>
 #include <app/clusters/occupancy-sensor-server/OccupancySensingCluster.h>
 #include <app/clusters/power-source-server/power-source-server.h>
 #include <app/clusters/smoke-co-alarm-server/SmokeCoAlarmCluster.h>
@@ -34,6 +35,7 @@ extern "C" {
 #include <app/server/Server.h>
 #include <crypto/CHIPCryptoPAL.h>
 #include <data_model_provider/clusters/boolean_state/integration.h>
+#include <data_model_provider/clusters/general_commissioning/integration.h>
 #include <data_model_provider/clusters/illuminance_measurement/integration.h>
 #include <data_model_provider/clusters/occupancy_sensing/integration.h>
 #include <data_model_provider/clusters/pressure_measurement/integration.h>
@@ -43,13 +45,17 @@ extern "C" {
 #include <esp_matter.h>
 #include <esp_matter_providers.h>
 #include <platform/CommissionableDataProvider.h>
+#include <platform/DeviceControlServer.h>
 #include <platform/ESP32/ConfigurationManagerImpl.h>
+#include <platform/NetworkCommissioning.h>
 #include <platform/internal/GenericDeviceInstanceInfoProvider.h>
 #include <setup_payload/OnboardingCodesUtil.h>
 
 #include "esp_attr.h"
+#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_random.h"
 #include "nvs.h"
 extern "C" {
@@ -118,6 +124,25 @@ esp_err_t our_erase(uint16_t ep, uint32_t cluster, uint32_t attr)
 }
 } // namespace attribute
 } // namespace esp_matter
+
+// Wi-Fi is nb_net's alone. The SDK would set it up and change its mode at the start,
+// and connect by itself whenever it is lost.
+CHIP_ERROR no_stack() asm("__wrap__ZN4chip11DeviceLayer8Internal10ESP32Utils13InitWiFiStackEv");
+CHIP_ERROR no_wifi(void *) asm("__wrap__ZN4chip11DeviceLayer23ConnectivityManagerImpl8InitWiFiEv");
+void no_events(void *, const chip::DeviceLayer::ChipDeviceEvent *)
+    asm("__wrap__ZN4chip11DeviceLayer23ConnectivityManagerImpl19OnWiFiPlatformEventEPKNS0_15ChipDeviceEventE");
+
+CHIP_ERROR no_stack()
+{
+    return CHIP_NO_ERROR;
+}
+CHIP_ERROR no_wifi(void *)
+{
+    return CHIP_NO_ERROR;
+}
+void no_events(void *, const chip::DeviceLayer::ChipDeviceEvent *)
+{
+}
 
 namespace {
 
@@ -345,6 +370,69 @@ esp_err_t on_attribute(attribute::callback_type_t type, uint16_t ep, uint32_t cl
 esp_err_t on_identify(identification::callback_type_t, uint16_t, uint8_t, uint8_t, void *)
 {
     return ESP_OK;
+}
+
+// Somebody wants what the SDK takes for done already, and so it would do nothing. But
+// what the bridge has of a lamp may be old, after a power cut or a lost message: one
+// that is asked to be on gets that whatever it was.
+esp_err_t on_command(const chip::app::ConcreteCommandPath &path, chip::TLV::TLVReader &in, void *)
+{
+    zb_light_t want = ZB_LIGHT_NOTHING;
+    const uint16_t ep = path.mEndpointId;
+    bool on = false;
+    OnOff::Attributes::OnOff::Get(ep, &on);
+    if (path.mClusterId == OnOff::Id) {
+        want.on = path.mCommandId == OnOff::Commands::On::Id;
+        if (want.on != on) {
+            return ESP_OK; // on_attribute() hears of it
+        }
+    } else if (!on) {
+        return ESP_OK;
+    } else if (path.mClusterId == LevelControl::Id) {
+        namespace C = LevelControl::Commands;
+        C::MoveToLevel::DecodableType to;
+        C::MoveToLevelWithOnOff::DecodableType with;
+        chip::app::DataModel::Nullable<uint8_t> is;
+        const bool both = path.mCommandId == C::MoveToLevelWithOnOff::Id;
+        if ((both ? with.Decode(in) : to.Decode(in)) != CHIP_NO_ERROR) {
+            return ESP_OK; // the SDK says so
+        }
+        const uint8_t level = both ? with.level : to.level;
+        LevelControl::Attributes::CurrentLevel::Get(ep, is);
+        if (is.IsNull() || is.Value() != level || level < 2 || level > 254) { // 1 with it is off
+            return ESP_OK;
+        }
+        want.dim = level;
+        want.on = both ? 1 : -1;
+    } else {
+        ColorControl::Commands::MoveToColorTemperature::DecodableType to;
+        uint16_t is = 0;
+        ColorControl::Attributes::ColorTemperatureMireds::Get(ep, &is);
+        if (to.Decode(in) != CHIP_NO_ERROR || to.colorTemperatureMireds != is) {
+            return ESP_OK;
+        }
+        want.ct = (int16_t)is;
+    }
+    home_asks(ep, &want);
+    return ESP_OK;
+}
+
+void hear(endpoint_t *ep)
+{
+    static const struct {
+        uint32_t cluster, command;
+    } OF[] = {{OnOff::Id, OnOff::Commands::On::Id},
+              {OnOff::Id, OnOff::Commands::Off::Id},
+              {LevelControl::Id, LevelControl::Commands::MoveToLevel::Id},
+              {LevelControl::Id, LevelControl::Commands::MoveToLevelWithOnOff::Id},
+              {ColorControl::Id, ColorControl::Commands::MoveToColorTemperature::Id}};
+    for (const auto &of : OF) {
+        cluster_t *cluster = cluster::get(ep, of.cluster);
+        command_t *command = cluster ? command::get(cluster, of.command, COMMAND_FLAG_ACCEPTED) : NULL;
+        if (command) {
+            command::set_user_callback(command, on_command);
+        }
+    }
 }
 
 void open_window()
@@ -594,6 +682,7 @@ bool create(const home_item_t *it, const nb_bridge_home_t *d, int i, own_t *own)
     if (!above || !add_kind(ep, it, i, own)) {
         return false;
     }
+    hear(ep);
     endpoint::set_parent_endpoint(ep, above);
     if (endpoint::enable(ep) != ESP_OK) {
         return false;
@@ -928,6 +1017,66 @@ bool counted()
     return ok;
 }
 
+// ---- The network, which isn't Matter's ---------------------------------------------------
+
+// An app that pairs the bridge asks for a network and would give it one. It is told of
+// a cable that is plugged in already, so that it has nothing to do with that.
+class Network final : public chip::DeviceLayer::NetworkCommissioning::EthernetDriver {
+public:
+    uint8_t GetMaxNetworks() override { return 1; }
+    chip::DeviceLayer::NetworkCommissioning::NetworkIterator *GetNetworks() override { return chip::Platform::New<One>(); }
+
+private:
+    class One final : public chip::DeviceLayer::NetworkCommissioning::NetworkIterator {
+    public:
+        size_t Count() override { return 1; }
+        bool Next(chip::DeviceLayer::NetworkCommissioning::Network &n) override
+        {
+            static const char name[] = "home";
+            if (m_told) {
+                return false;
+            }
+            m_told = true;
+            n.networkIDLen = sizeof(name) - 1;
+            memcpy(n.networkID, name, n.networkIDLen);
+            n.connected = true;
+            return true;
+        }
+        void Release() override { chip::Platform::Delete(this); }
+
+    private:
+        bool m_told = false;
+    };
+};
+
+class Breadcrumb final : public BreadCrumbTracker {
+    void SetBreadCrumb(uint64_t v) override { GeneralCommissioning::Instance()->SetBreadCrumb(v); }
+};
+
+chip::app::LazyRegisteredServerCluster<NetworkCommissioningCluster> s_network;
+
+void network_up(chip::EndpointId ep)
+{
+    static Network driver;
+    static Breadcrumb breadcrumb;
+    if (!s_network.IsConstructed()) {
+        s_network.Create(ep, &driver, NetworkCommissioningCluster::Context{
+            .breadcrumbTracker = breadcrumb,
+            .failSafeContext = chip::Server::GetInstance().GetFailSafeContext(),
+            .platformManager = chip::DeviceLayer::PlatformMgr(),
+            .deviceControlServer = chip::DeviceLayer::DeviceControlServer::DeviceControlSvr(),
+        });
+    }
+    told(s_network.Cluster().Init(), ep);
+    told(data_model::provider::get_instance().registry().Register(s_network.Registration()), ep);
+}
+
+void network_down(chip::EndpointId ep, chip::app::ClusterShutdownType how)
+{
+    told(data_model::provider::get_instance().registry().Unregister(&s_network.Cluster(), how), ep);
+    s_network.Cluster().Deinit();
+}
+
 // It goes with Matter's lock held until the devices are there (mt_open()).
 const char *mt_start()
 {
@@ -946,9 +1095,11 @@ const char *mt_start()
     endpoint::aggregator::config_t holder_config;
     s_node = node::create(&node_config, on_attribute, on_identify);
     s_holder = s_node ? endpoint::aggregator::create(s_node, &holder_config, ENDPOINT_FLAG_NONE, NULL) : NULL;
-    if (!s_holder) {
+    cluster_t *network = s_node ? cluster::get(endpoint::get(s_node, 0), NetworkCommissioning::Id) : NULL;
+    if (!s_holder || !network) {
         return "memory";
     }
+    cluster::set_init_and_shutdown_callbacks(network, network_up, network_down);
     if (esp_matter::start(on_event) != ESP_OK) {
         return "start";
     }
@@ -956,9 +1107,23 @@ const char *mt_start()
     return NULL;
 }
 
+// What the SDK does when the bridge has another address, it did from what is wrapped
+// away here. The apps are told of the new one as before.
+void on_address(void *, esp_event_base_t, int32_t id, void *)
+{
+    if (id == IP_EVENT_STA_GOT_IP || id == IP_EVENT_GOT_IP6) {
+        chip::DeviceLayer::ChipDeviceEvent event;
+        event.Type = chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged;
+        event.InterfaceIpAddressChanged.Type =
+            id == IP_EVENT_GOT_IP6 ? chip::DeviceLayer::InterfaceIpChangeType::kIpV6_Assigned : chip::DeviceLayer::InterfaceIpChangeType::kIpV4_Assigned;
+        told(chip::DeviceLayer::PlatformMgr().PostEvent(&event), 0);
+    }
+}
+
 const char *mt_open()
 {
     chip::DeviceLayer::PlatformMgr().UnlockChipStack();
+    esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_address, NULL);
     nb_net_mdns_delegate();
     return NULL;
 }

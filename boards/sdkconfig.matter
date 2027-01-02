@@ -2,8 +2,12 @@
 # It is added over the home's network, not over Bluetooth, and it is the bridge that
 # is added: what hangs on it are endpoints.
 CONFIG_ENABLE_CHIPOBLE=n
+# The SDK isn't built without one of its networks, but the network is nb_net's alone:
+# nb_matter.cpp puts one of its own in the place, and its CMakeLists.txt wraps away
+# what would change the mode of Wi-Fi and connect by itself.
 CONFIG_ENABLE_WIFI_AP=n
 CONFIG_ENABLE_WIFI_STATION=y
+CONFIG_SUPPORT_WIFI_NETWORK_DIAGNOSTICS_CLUSTER=n
 CONFIG_ENABLE_MATTER_OVER_THREAD=n
 CONFIG_ESP_MATTER_ENABLE_OPENTHREAD=n
 CONFIG_USE_MINIMAL_MDNS=n
