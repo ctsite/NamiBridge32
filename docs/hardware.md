@@ -9,13 +9,22 @@ One source tree, three builds. What a board has no hardware for isn't in its ima
 | Radio UART | TX GPIO2, RX GPIO4 | TX GPIO19, RX GPIO23 | TX GPIO17, RX GPIO18, RTS GPIO14, CTS GPIO15 |
 | Radio reset, bootloader | GPIO13, GPIO12 | GPIO15, GPIO22 | GPIO21, GPIO16 |
 | Ethernet | LAN8720: MDC 23, MDIO 18, power 16, clock out on 17, PHY address 1 | none | W5500: MISO 41, MOSI 39, SCLK 42, CS 2, INT 38, reset 40 |
-| LEDs | red GPIO15, green GPIO14 | GPIO2, GPIO21 | GPIO46, GPIO45 |
+| LEDs | red GPIO15, green GPIO14 | GPIO2, GPIO21 | GPIO46, GPIO45 ([what they say](#lights)) |
 | Button | GPIO34, no internal pull-up | GPIO27 | GPIO0 |
 | Bluetooth | not used: the memory is for Zigbee | yes | yes |
 | USB for data | none | none | USB-C |
 | Pins from | [esphome-zb-gw03](https://github.com/syssi/esphome-zb-gw03) | Tasmota's template for it | [slzb-esphome](https://github.com/smlight-tech/slzb-esphome/blob/HEAD/hw_defs/mrxu/r1_73.yaml) |
 
-Resets, bootloader pins and LEDs are active low.
+Resets, bootloader pins and LEDs are active low, but for the two LEDs of the SLZB-MR5U, which are on when high, whatever its maker's file says.
+
+### Lights
+
+On the SLZB-MR5U (`nb_led`); the other two boards leave theirs off.
+
+| | |
+|---|---|
+| Orange, GPIO45 | on as long as the firmware runs |
+| Blue, GPIO46 | Wi-Fi: on while it is joined, blinking slowly while it is being joined or looked for, blinking fast while the setup hotspot waits for somebody, off when no Wi-Fi is set up, as with a cable alone |
 
 ## Firmware for the Zigbee radio
 

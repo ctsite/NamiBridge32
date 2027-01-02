@@ -22,6 +22,7 @@
 # test_zb_bsl does the same with a simulated CC2652P.
 # test_rules covers the triggers of nb_rules against the Berry scripts they replace.
 # test_radios covers which radios run together.
+# test_led covers when the light for Wi-Fi is on.
 # test_ring covers the ring that keeps the log and MQTT's messages; test_topics
 # the values that are sent alone, and what a new name does to them.
 # test_ha covers what Home Assistant is told of the devices, and what it asks of
@@ -62,7 +63,7 @@ THREAD := ../../components/nb_thread/src
 ZB := $(ROOT)/components/nb_zigbee
 CJSON := $(ROOT)/managed_components/espressif__cjson/cJSON
 
-TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_rcp test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_walk test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_topics test_ha test_home test_home_list test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
+TESTS := test_ota_rules test_pbkdf2 test_tasmota test_zb_attr test_zb_xmodem test_rcp test_zb_bsl test_zb_radio test_zb_znp test_zb_tasmota test_zb_router test_zb_walk test_zb_net test_rules test_ble_adv test_ble_adv_plain test_mi_cloud test_lamp test_yeelight test_yeelamps test_radios test_time test_ring test_led test_topics test_ha test_home test_home_list test_circuits test_usage test_news test_relay test_relays test_twins test_ways test_cases test_near_names test_carry test_relays_carry test_ways_carry test_cases_carry
 SCRIPTS := test_tasmota_convert test_pages
 
 .PHONY: all clean $(TESTS) $(SCRIPTS)
@@ -199,6 +200,10 @@ LOG := $(ROOT)/components/nb_log
 $(BUILD)/test_ring: test_ring.c check.h $(LOG)/src/nb_ring.c $(LOG)/include/nb_ring.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(LOG)/include -o $@ test_ring.c $(LOG)/src/nb_ring.c -lm
+
+$(BUILD)/test_led: test_led.c check.h $(ROOT)/components/nb_led/include/nb_led.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ROOT)/components/nb_led/include -o $@ test_led.c -lm
 
 $(BUILD)/test_topics: test_topics.c check.h esp_err.h nb_features.h $(BR_DIR)/nb_topics.c $(BUILD)/cJSON.o $(TOPICS) $(wildcard $(ZB)/include/*.h $(ZB)/src/*.h $(ZB)/src/*.inc $(BR_DIR)/*.h)
 	@mkdir -p $(dir $@)

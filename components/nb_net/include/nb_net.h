@@ -68,6 +68,7 @@ bool nb_net_current_ssid(char *out, size_t len); // the network the station is o
 bool nb_net_connected(void);              // Ethernet or Wi-Fi has an address
 void nb_net_trouble(char *out, size_t len); // why it has none, for a log line
 bool nb_net_wifi_connected(void);
+bool nb_net_wifi_wanted(void);            // it is being joined, or is joined again when it is lost
 bool nb_net_eth_connected(void);          // and is then the preferred route
 // The bridge's address on the interface that carries its traffic.
 // The interface that counts now: the cable while it has an address, or Wi-Fi.

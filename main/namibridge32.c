@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 #include "nb_bridge.h"
 #include "nb_button.h"
+#include "nb_led.h"
 #include "nb_fs.h"
 #include "nb_home.h"
 #include "nb_log.h"
@@ -143,8 +144,15 @@ static void on_button_reset(void)
     nb_net_reset_ipv4();
 }
 
+static nb_led_wifi_t wifi_light(void)
+{
+    return nb_net_wifi_connected() ? NB_LED_WIFI_JOINED : nb_net_hotspot_on() ? NB_LED_WIFI_SETUP
+           : nb_net_wifi_wanted() ? NB_LED_WIFI_JOINING : NB_LED_WIFI_UNUSED;
+}
+
 void app_main(void)
 {
+    nb_led_power();
     heap_caps_register_failed_alloc_callback(on_alloc_failed);
     nb_log_init();
     // Without readable settings the bridge still starts, as a new one, so
@@ -162,6 +170,7 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(nb_net_init());
+    nb_led_start(wifi_light);
     bool done = setup_done();
     ESP_ERROR_CHECK(nb_net_start(done, nb_bridge_bluetooth_wants_cable()));
     nb_net_improv_start(CONFIG_NB_FIRMWARE_NAME, nb_ota_version(), nb_ota_chip_name());

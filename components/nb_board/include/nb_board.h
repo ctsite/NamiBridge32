@@ -69,8 +69,9 @@
 #define NB_ETH_INT 38
 #define NB_ETH_RESET 40
 
-#define NB_LED_LINK 46         // on when low
-#define NB_LED_STATUS 45       // on when low
+// Both on when high (nb_led), as seen on the board; the maker's file says low.
+#define NB_LED_POWER 45        // orange
+#define NB_LED_WIFI 46         // blue
 #define NB_BUTTON 0
 
 #elif CONFIG_NB_BOARD_EMULATOR

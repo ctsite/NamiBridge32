@@ -413,6 +413,11 @@ bool nb_net_wifi_connected(void)
     return g_net.got_ip;
 }
 
+bool nb_net_wifi_wanted(void)
+{
+    return g_net.on_saved || g_net.phase == NB_WIFI_JOINING || g_net.phase == NB_WIFI_DHCP;
+}
+
 bool nb_net_eth_connected(void)
 {
     return g_net.eth_ip;
