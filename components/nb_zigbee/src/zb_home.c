@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "zb_home.h"
 
+#include <math.h>
+
 #ifdef USE_HOME
 
-#include <math.h>
 #include <string.h>
 
 // A cluster or a kind of zone promises a reading before the first one comes. One
