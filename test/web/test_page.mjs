@@ -4783,7 +4783,9 @@ const FLOWS = {
     await p.tapNow('Use Bluetooth');
     await has('The bridge is restarting');
     await has('Listening for sensors', 'Bluetooth runs after one restart');
-    ok(await checked('zbSet') === 'false' && await checked('btSet') === 'true', 'and Zigbee is off');
+    // The two switches come with answers of their own, one after the other.
+    await p.until(`document.querySelector('[data-a=zbSet]').getAttribute('aria-checked')==='false'`, 'and Zigbee is off', 20000);
+    ok(await checked('btSet') === 'true', 'and Bluetooth is on');
     for (const [lang, off, on] of [['zh-Hant', 'Zigbee 已關閉', '開啟 Zigbee'], ['en', 'Zigbee is off', 'Turn On Zigbee']]) {
       await m.api('PUT', '/api/lang', {lang});
       await p.open(m.base + '/?' + lang + '#bridge');
