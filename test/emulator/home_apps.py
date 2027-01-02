@@ -22,6 +22,8 @@ class AppError(Exception):
 
 
 class App:
+    host = "127.0.0.1"              # a board has an address
+
     def __init__(self, cmd, **more):
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **more)
         self.parts = {}             # of look(), by device
@@ -61,7 +63,7 @@ class HomeKit(App):
     PRESS = {0: "single", 1: "double", 2: "hold"}
 
     def __init__(self, port):
-        super().__init__([os.environ.get("NB_HAP_PYTHON", sys.executable), str(HERE / "hap_controller.py"), "127.0.0.1", str(port)])
+        super().__init__([os.environ.get("NB_HAP_PYTHON", sys.executable), str(HERE / "hap_controller.py"), self.host, str(port)])
 
     def pair(self, pairing):
         self.ask("pair", code=pairing["code"])
@@ -128,7 +130,7 @@ class Matter(App):
         self.open()
 
     def open(self):
-        super().__init__(["node", str(HERE / "matter_controller.mjs"), "127.0.0.1", str(self.port), self.kept.name])
+        super().__init__(["node", str(HERE / "matter_controller.mjs"), self.host, str(self.port), self.kept.name])
 
     @staticmethod
     def hundredth(cluster):
