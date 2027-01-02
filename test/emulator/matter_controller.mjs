@@ -5,10 +5,12 @@
 //
 //     matter_controller.mjs <address> <port> <folder for what it keeps>
 //
-// home_apps.py starts it. Nothing is looked for in the network, since the emulator
-// can't be found there: it is paired at its address, and found there again.
+// home_apps.py starts it. Nothing is looked for in the network: it is paired at its
+// address, and found there again. What the emulator announces does get out of QEMU, but
+// with addresses that only count inside, and an app that heard it in time went by those.
 
 import { createRequire } from "node:module";
+import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
 
 // matter.js is in the folder of NB_MATTER_JS, not beside this file.
@@ -25,6 +27,8 @@ const PATIENCE = 100_000;      // the emulator counts for its keys many times lo
 Logger.level = process.env.DEBUG ? LogLevel.DEBUG : LogLevel.FATAL;
 Logger.destinations.default.write = text => process.stderr.write(text + "\n");     // stdout is for the answers
 Environment.default.vars.set("storage.path", FOLDER);
+// It listens to this computer alone.
+Environment.default.vars.set("mdns.networkInterface", Object.entries(networkInterfaces()).find(([, all]) => all.some(i => i.internal))[0]);
 
 // Once paired a bridge is looked for by what it announces. So it is told where that is.
 const there = { type: "udp", ip: HOST, port: +PORT }, find = PeerSet.prototype.for;
