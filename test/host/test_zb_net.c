@@ -2776,6 +2776,74 @@ static void to_first_only(const zb_aps_out_t *m)
     to_sim(m);
 }
 
+// One that is read anew keeps what it was until all of it is read again: what shows
+// it elsewhere would take it for gone meanwhile, and one that sleeps may take days.
+static void read_anew(void)
+{
+    static const uint16_t in[] = {0x0000, 0x0006}, out[] = {0x0019}, meter[] = {0x0702, 0x0006};
+    begin();
+    sim_t *d = add_sim(0x3D01, false, "Made up", "Two");
+    add_ep(d, 1, in, 2, out, 1);
+    add_ep(d, 2, in, 2, out, 1);
+    zb_dev_t *z = join(d);
+    CHECK(z && z->ready && z->known && z->n_ep == 2);
+    if (!z) {
+        return;
+    }
+    // It says that it has one endpoint less and two others, and falls asleep.
+    d->ep[1].id = 5;
+    add_ep(d, 9, meter, 2, out, 0);
+    zb_net_permit(60);
+    run(200);
+    ncp_joined(10, d->node, d->ieee, 1, 0);
+    for (int i = 0; i < 6000 && (z->ready || z->iv.stage < 3); i++) {
+        run(1);
+    }
+    d->sleeping = true;
+    run(60000);
+    CHECK(!z->ready && z->known && z->iv.stage == 3 && z->n_ep == 4);
+    for (int i = 0; i < z->n_ep; i++) {
+        const uint8_t id = z->ep[i].id;
+        CHECK(id == "\1\2\5\11"[i] && (id > 2 || zb_ep_has(&z->ep[i], 0x0006, false)));
+    }
+    // A restart finds all of it again.
+    cJSON *j = zb_dev_json(z, true);
+    zb_dev_t *copy = zb_dev_from_json(j);
+    CHECK(copy && !copy->ready && copy->known && copy->n_ep == 4 && zb_ep_has(&copy->ep[1], 0x0006, false));
+    cJSON_Delete(j);
+    zb_dev_free(copy);
+    // Awake, it is read to the end, and only then what it doesn't have any more goes.
+    d->sleeping = false;
+    sim_join(d);
+    run(9000);
+    CHECK(z->ready && z->n_ep == 3 && z->ep[1].id == 5 && zb_ep_has(&z->ep[1], 0x0006, false) && zb_ep_has(&z->ep[2], 0x0702, false));
+    j = zb_dev_json(z, true);
+    CHECK(!cJSON_GetObjectItem(j, "known")); // it says so already
+    cJSON_Delete(j);
+
+    // One with a name of its own stays, with nothing in it.
+    CHECK(zb_name_set(&z->ep[1].name, "Lamp"));
+    d->ep[1].id = 2;
+    CHECK(join(d) == z && z->ready && z->n_ep == 4 && z->ep[2].id == 5 && !z->ep[2].n_in && !z->ep[2].n_out && zb_ep_has(&z->ep[1], 0x0006, false));
+
+    // Says it has none: that is no answer.
+    d->n_ep = 0;
+    join(d);
+    CHECK(!z->ready && z->n_ep == 4 && zb_ep_has(&z->ep[0], 0x0006, false));
+
+    // No room for the old ones beside the new: those go that weren't spoken of.
+    sim_t *k = add_sim(0x3D02, false, "_TZ3000_jhqcsfp3", "TS1002");
+    add_ep(k, 1, in, 2, out, 1);
+    zb_dev_t *y = join(k);
+    CHECK(y && y->ready && y->n_ep == 8);
+    if (y) {
+        add_ep(k, 11, in, 2, out, 1);
+        k->model = "Other";
+        CHECK(join(k) == y && y->ready && zb_dev_ep(y, 1) && zb_dev_ep(y, 11) && zb_ep_has(zb_dev_ep(y, 11), 0x0006, false));
+    }
+    zb_net_stop();
+}
+
 static void one_endpoint(void)
 {
     static const uint16_t in[] = {0x0001, 0x0003, 0x0004, 0x1000, 0xE001, 0x0000}, out[] = {0x0005, 0x0006, 0x0008, 0x0300};
@@ -3511,7 +3579,9 @@ static void sleeping_ones(void)
     doze(r, true);
     x->ready = false;
     memset(&x->iv, 0, sizeof(x->iv));
-    zb_dev_forget_eps(x);
+    while (x->n_ep) {
+        zb_dev_forget_ep(x, x->n_ep - 1);
+    }
     CHECK(!x->n_ep);
     r->mum = true;
     CHECK(!zb_net_later_begin(x, ALL, 4, false));
@@ -3896,6 +3966,7 @@ int main(int argc, char **argv)
         return report("test_zb_net");
     }
     joining();
+    read_anew();
     opening();
     lending();
     talking();

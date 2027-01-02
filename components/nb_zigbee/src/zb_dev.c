@@ -221,19 +221,17 @@ void zb_dev_shape_keys(zb_dev_t *d)
     }
 }
 
-void zb_dev_forget_eps(zb_dev_t *d)
+void zb_dev_forget_ep(zb_dev_t *d, int i)
 {
-    for (int i = d->n_ep - 1; i >= 0; i--) {
-        zb_ep_t *e = &d->ep[i];
-        if (e->name) {
-            zb_ep_set_clusters(e, NULL, 0, NULL, 0);
-            continue;
-        }
-        free_ep(e);
-        memmove(e, e + 1, sizeof(*e) * (size_t)(d->n_ep - i - 1));
-        d->n_ep--;
-        memset(&d->ep[d->n_ep], 0, sizeof(*e));
+    zb_ep_t *e = &d->ep[i];
+    if (e->name) {
+        zb_ep_set_clusters(e, NULL, 0, NULL, 0);
+        return;
     }
+    free_ep(e);
+    memmove(e, e + 1, sizeof(*e) * (size_t)(d->n_ep - i - 1));
+    d->n_ep--;
+    memset(&d->ep[d->n_ep], 0, sizeof(*e));
 }
 
 // ---- What it is ----------------------------------------------------------------
@@ -491,6 +489,9 @@ cJSON *zb_dev_json(zb_dev_t *d, bool values)
     }
     cJSON_AddBoolToObject(o, "sleepy", d->sleepy);
     cJSON_AddBoolToObject(o, "ready", d->ready);
+    if (d->known && !d->ready) {
+        cJSON_AddTrueToObject(o, "known");
+    }
     if (d->lan) {
         cJSON_AddStringToObject(o, "lan", d->lan);
     } else if (d->ble) {
@@ -658,6 +659,7 @@ zb_dev_t *zb_dev_from_json(const cJSON *o)
     d->type = !strcmp(type, "router") ? ZB_TYPE_ROUTER : !strcmp(type, "end") ? ZB_TYPE_END : ZB_TYPE_UNKNOWN;
     d->sleepy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "sleepy"));
     d->ready = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ready"));
+    d->known = d->ready || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "known"));
     const cJSON *lan = cJSON_GetObjectItemCaseSensitive(o, "lan");
     d->lan = cJSON_IsString(lan) ? strdup(lan->valuestring) : NULL;
     d->ble = d->lan || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ble"));

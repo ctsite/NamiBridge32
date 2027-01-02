@@ -560,12 +560,19 @@ static void server_goes(void)
     CHECK_STR(OF(gang, "1"), "{\"state\":\"ON\"}");
 }
 
+static void no_eps(zb_dev_t *d)
+{
+    for (int i = d->n_ep - 1; i >= 0; i--) {
+        zb_dev_forget_ep(d, i);
+    }
+}
+
 static void things_go(void)
 {
     // One that is paired anew keeps what it was until it has said what it is.
     const char *was = strdup(OF(gang, "config"));
     gang->ready = false;
-    zb_dev_forget_eps(gang);
+    no_eps(gang);
     gang->rev++;
     ticks(5);
     CHECK_STR(OF(gang, "config"), was);
@@ -711,7 +718,7 @@ static void broken_ones(void)
     CHECK(about(d) == 4);
     const int before = n_kept;
     d->ready = false;
-    zb_dev_forget_eps(d);
+    no_eps(d);
     d->rev++;
     ticks(5);
     CHECK(n_kept == before);
@@ -724,7 +731,7 @@ static void broken_ones(void)
     ep(d, 1, 256, "0 6", "");
     ticks(20);
     CHECK(n_kept == before - 1);
-    zb_dev_forget_eps(d);
+    no_eps(d);
     ep(d, 1, 256, "0", "");
     d->rev++;
     ticks(20);

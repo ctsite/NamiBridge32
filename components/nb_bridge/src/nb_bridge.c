@@ -1745,15 +1745,16 @@ static void home_copy(const zb_dev_t *d, zb_home_app_t app, bool rests, nb_bridg
     strlcpy(out->name, d->name ? d->name : "", sizeof(out->name));
     strlcpy(out->model, d->model, sizeof(out->model));
     strlcpy(out->manuf, d->manuf, sizeof(out->manuf));
-    out->ready = d->ready;
+    const bool known = d->ready || d->known; // one that is read anew stays what it was
+    out->ready = known;
     out->zigbee = !d->ble;
     // As for Home Assistant: one that sleeps isn't away, nor a lamp without power.
     out->there = !rests && (!d->failed || d->sleepy || dark);
     out->battery = (int8_t)zb_home_battery(d);
     const int64_t quiet = utc && d->seen ? (utc - d->seen) / 86400 : -1;
     out->quiet = (int16_t)(quiet > INT16_MAX ? INT16_MAX : quiet < -1 ? 0 : dark ? 0 : quiet);
-    out->n = d->ready ? (uint8_t)zb_home_parts(d, app, parts) : 0;
-    out->no = d->ready && !out->n ? zb_home_why_not(d) : NULL;
+    out->n = known ? (uint8_t)zb_home_parts(d, app, parts) : 0;
+    out->no = known && !out->n ? zb_home_why_not(d) : NULL;
     for (int i = 0; i < out->n; i++) {
         const zb_ep_t *e = zb_dev_ep((zb_dev_t *)d, parts[i].ep);
         out->part[i].is = parts[i];

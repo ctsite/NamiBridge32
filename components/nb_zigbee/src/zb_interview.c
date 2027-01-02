@@ -51,9 +51,24 @@ enum {
     ST_COUNT = ST_STATE + 3,
 };
 
+static bool absent(const zb_dev_t *d, int i)
+{
+    return d->iv.absent >> i & 1;
+}
+
 static uint8_t basic_ep(zb_dev_t *d)
 {
-    return zb_net_ep_for(d, 0x0000);
+    for (int i = 0; i < d->n_ep; i++) {
+        if (!absent(d, i) && zb_ep_has(&d->ep[i], 0x0000, false)) {
+            return d->ep[i].id;
+        }
+    }
+    for (int i = 0; i < d->n_ep; i++) {
+        if (!absent(d, i)) {
+            return d->ep[i].id;
+        }
+    }
+    return 1;
 }
 
 static bool ask_zcl(zb_dev_t *d, uint8_t ep, uint16_t cluster, bool specific, uint8_t cmd, const zb_wr_t *w)
@@ -150,13 +165,26 @@ static int setup_step(zb_dev_t *d, zb_ep_t *e, uint8_t step)
 
 static void finish(zb_dev_t *d)
 {
+    uint8_t gone[ZB_EP_MAX], n_gone = 0;
+    for (int i = 0; i < d->n_ep; i++) {
+        if (absent(d, i)) {
+            gone[n_gone++] = d->ep[i].id;
+            zb_ep_set_clusters(&d->ep[i], NULL, 0, NULL, 0);
+        }
+    }
     memset(&d->iv, 0, sizeof(d->iv));
     d->iv.stage = IV_DONE;
-    d->ready = true;
+    d->ready = d->known = true;
     zb_dev_shape_keys(d);
     if (ts_knows(d)) {
         ts_shape(d);
         ts_ask(d);
+    }
+    // Not before now: the ones it was just given by us it never speaks of.
+    for (int i = d->n_ep - 1; i >= 0; i--) {
+        if (memchr(gone, d->ep[i].id, n_gone) && !d->ep[i].n_in && !d->ep[i].n_out) {
+            zb_dev_forget_ep(d, i);
+        }
     }
     zn_log('I', "0x%04X is ready: %s %s, %d endpoints", d->node, d->manuf[0] ? d->manuf : "?",
            d->model[0] ? d->model : "?", d->n_ep);
@@ -185,7 +213,7 @@ static void ask(zb_dev_t *d)
         sent = zn_zdo(d->node, ZDO_ACTIVE_EP, &w);
         break;
     case IV_SIMPLE:
-        if (d->ep[iv->ep].id < 16 && iv->absent >> d->ep[iv->ep].id & 1) {
+        if (absent(d, iv->ep)) {
             next(d);
             return;
         }
@@ -209,7 +237,7 @@ static void ask(zb_dev_t *d)
     case IV_SETUP:
         while (iv->ep < d->n_ep) {
             int r = 0;
-            while (iv->step < ST_COUNT && !(r = setup_step(d, &d->ep[iv->ep], iv->step))) {
+            while (!absent(d, iv->ep) && iv->step < ST_COUNT && !(r = setup_step(d, &d->ep[iv->ep], iv->step))) {
                 iv->step++;
             }
             if (r == 2) {
@@ -336,6 +364,16 @@ void iv_tick(zb_dev_t *list)
     }
 }
 
+// How many endpoints there are with these.
+static int added(zb_dev_t *d, const uint8_t *id, int n)
+{
+    int all = d->n_ep;
+    for (int i = 0; i < n; i++) {
+        all += !zb_dev_ep(d, id[i]);
+    }
+    return all;
+}
+
 void iv_zdo(zb_dev_t *d, uint16_t cluster, zb_rd_t *r)
 {
     zb_iv_t *iv = &d->iv;
@@ -367,25 +405,28 @@ void iv_zdo(zb_dev_t *d, uint16_t cluster, zb_rd_t *r)
         }
         next(d);
     } else if (cluster == (ZDO_RSP | ZDO_ACTIVE_EP) && iv->stage == IV_EPS) {
-        const uint8_t n = zb_u8(r);
-        zb_rd_t list = *r;
-        zb_dev_forget_eps(d);
-        for (int i = 0; i < n && !r->bad; i++) {
-            uint8_t ep = zb_u8(r);
-            if (!r->bad) {
-                zb_dev_add_ep(d, ep);
+        uint8_t id[32], n = zb_u8(r), has = 0;
+        for (int i = 0; i < n && has < sizeof(id); i++) {
+            const uint8_t ep = zb_u8(r);
+            if (!r->bad && ep) {
+                id[has++] = ep;
             }
+        }
+        // What it had until now stays until all of it was read again, which one that
+        // sleeps may take days for: only where there is no room for the new ones it goes.
+        for (int i = d->n_ep - 1; i >= 0 && has && added(d, id, has) > ZB_EP_MAX; i--) {
+            if (!memchr(id, d->ep[i].id, has)) {
+                zb_dev_forget_ep(d, i);
+            }
+        }
+        for (int i = 0; i < has; i++) {
+            zb_dev_add_ep(d, id[i]);
         }
         iv->absent = 0;
-        for (int i = 0; i < d->n_ep; i++) {
-            zb_rd_t l = list;
-            bool there = false;
-            for (int k = 0; k < n && !l.bad; k++) {
-                there |= zb_u8(&l) == d->ep[i].id;
-            }
-            iv->absent |= (uint16_t)(!there && d->ep[i].id < 16 ? 1u << d->ep[i].id : 0);
+        for (int i = 0; i < d->n_ep && has; i++) {
+            iv->absent |= (uint8_t)(!memchr(id, d->ep[i].id, has) << i);
         }
-        if (d->n_ep) {
+        if (has) {
             next(d);
         } else {
             iv->waiting = false;

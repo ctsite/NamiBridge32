@@ -29,7 +29,7 @@ typedef struct {
     uint8_t ep, step;
     uint8_t tries, rounds;
     bool waiting, stalled;
-    uint16_t absent;            // a bit for each endpoint kept for its name, which the device doesn't have
+    uint8_t absent;             // a bit for each of ep[] that the device no longer speaks of
     uint32_t due_ms;
 } zb_iv_t;
 
@@ -116,6 +116,7 @@ typedef struct zb_dev {
     zb_type_t type;
     bool sleepy;                // its radio is off between polls
     bool ready;                 // interviewed
+    bool known;                 // it was, once: what it can do stays while it is read anew
     bool ble;                   // not of this network: a Bluetooth sensor or lamp, or one of `lan`
     cJSON *lamp;                // what its host keeps about a Bluetooth lamp
     char *lan;                  // the address of a lamp on the home's network, or NULL
@@ -170,7 +171,7 @@ zb_ep_t *zb_dev_ep(zb_dev_t *d, uint8_t id);        // NULL when it has none
 zb_ep_t *zb_dev_add_ep(zb_dev_t *d, uint8_t id);    // or finds it
 bool zb_ep_has(const zb_ep_t *e, uint16_t cluster, bool out);
 void zb_ep_set_clusters(zb_ep_t *e, const uint16_t *in, uint8_t n_in, const uint16_t *out, uint8_t n_out);
-void zb_dev_forget_eps(zb_dev_t *d);                // but not their names
+void zb_dev_forget_ep(zb_dev_t *d, int i);          // ep[i], but not its name
 // Gives a remote an endpoint for each key that it doesn't have one for
 // (zb_attr_keys()). Nothing may be sent to those.
 void zb_dev_shape_keys(zb_dev_t *d);
