@@ -65,7 +65,19 @@ Neither was certified by Apple or the Connectivity Standards Alliance. The apps 
 - **A device whose shape changes is made anew** under its number: one more endpoint, or a lamp that turns out to have colours. HomeKit does the same for a name, since its server may be sending the old one just then.
 - **Matter's network is ours.** The SDK's own code sets Wi-Fi up, changes its mode and connects by itself. That is wrapped away (`CMakeLists.txt`), and an app that asks for the bridge's network is told of a cable that is plugged in.
 - **A bridged device's values aren't stored.** The SDK would write the flash at every switching of a lamp, and keep four entries for each endpoint in `nvs`, which a large home would fill.
-- What both need of memory comes from the PSRAM.
+- **An app sends a scene as one command for each lamp, all at once**, and Matter's SDK is made for a device that is one lamp. Five of its limits are wider here, each found by a scene that went wrong (`boards/sdkconfig.matter`, `chip_project_config.h`):
+
+  | | the SDK's | here | what happened at the limit |
+  |---|---|---|---|
+  | commands under way | 8 | 64 | the others were refused, and the app's subscription ended with it, so that it heard nothing more |
+  | answers that wait to be confirmed | 15 | 64 | the lamp was switched, and the app never told |
+  | things that have changed since the last report | 8 | 192 | everything was told anew, which took 7 seconds with 80 parts |
+  | how far behind the newest a message may be | 32 | 256 | one that got lost was confirmed when it was sent again, and not carried out |
+  | messages that wait for their turn | 40 | 96 | the SDK ends the program when there is no room, so packets beyond 64 are dropped before that |
+
+- **Its packets are in the PSRAM** (`__wrap_memp_malloc()`, `our_udp_came()`). Each answer takes 1.6 KB until it was confirmed, and what came in kept one of Wi-Fi's 32 buffers until its turn: a scene for 45 lamps left 1.5 KB of the internal memory.
+- **Its clusters are found by a table** (`known()`). The SDK goes through a list of them all, twice for each, whenever something is to be reported.
+- Most of the memory both need comes from the PSRAM.
 - Three crashes in a row within the first five minutes, and it stays off (`failed`, `crashes`) until the power was away or somebody restarts the bridge.
 
 **Who answers in the network has to be known there.** A bridge that had just started didn't know the hardware address of who wrote to it over IPv6, and on some access points its question for it got lost, for up to a minute. So `neighbors.c` in `components/nb_net` takes it from the packet that came in. Without that, pairing with Matter soon after a start mostly failed there.

@@ -136,6 +136,43 @@ static void choice(void)
     home_list_free(&l);
 }
 
+// What becomes by itself of those nobody has decided about.
+static const char *offered(const home_list_t *l, int max)
+{
+    static char text[400];
+    cJSON *o = cJSON_Parse("{\"items\":[{\"id\":\"00124B0000000001\",\"n\":1},{\"id\":\"00124B0000000001/1\",\"n\":1},{\"id\":\"00124B0000000001/2\",\"n\":1},"
+                           "{\"id\":\"00124B0000000002\",\"n\":2},{\"id\":\"00124B0000000003\",\"n\":1,\"quiet\":31},{\"id\":\"00124B0000000004\",\"no\":\"kind\"}]}");
+    home_list_json(l, o);
+    home_list_propose(l, o, max);
+    cJSON_PrintPreallocated(cJSON_GetObjectItem(o, "out"), text, sizeof(text), false);
+    cJSON_Delete(o);
+    return text;
+}
+
+static void offer(void)
+{
+    home_list_t l;
+    home_list_load(&l, NULL, 0, 0);
+    CHECK_STR(offered(&l, 149), "[\"00124B0000000003\"]");
+    CHECK_STR(offered(&l, 5), "[\"00124B0000000003\"]");
+    CHECK_STR(offered(&l, 4), "[\"00124B0000000002\",\"00124B0000000003\"]");
+    CHECK_STR(offered(&l, 2), "[\"00124B0000000001\",\"00124B0000000003\"]");
+    // Of one that somebody has decided about it says nothing new, and its keys that
+    // aren't shown take no room.
+    home_list_know(&l, B, false);
+    home_list_know(&l, C, false);
+    CHECK_STR(offered(&l, 5), "[\"00124B0000000001\"]");
+    home_list_know(&l, A, false);
+    put(&l, "{\"out\":[\"00124B0000000001/2\"]}");
+    CHECK_STR(offered(&l, 1), "[\"00124B0000000001/2\"]");
+    home_list_forget(&l, B);
+    CHECK_STR(offered(&l, 5), "[\"00124B0000000001/2\"]");
+    CHECK_STR(offered(&l, 4), "[\"00124B0000000001/2\",\"00124B0000000002\"]");
+    put(&l, "{\"auto\":false}");
+    CHECK_STR(offered(&l, 149), "[\"00124B0000000001/2\",\"00124B0000000002\"]");
+    home_list_free(&l);
+}
+
 // Whenever memory ends, what was chosen is there as before or as wished, never
 // half of it, and no number goes to two.
 static void no_memory(void)
@@ -201,6 +238,7 @@ int main(void)
 {
     numbers();
     choice();
+    offer();
     no_memory();
     anything();
     return report("test_home_list");

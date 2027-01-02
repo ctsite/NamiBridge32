@@ -288,3 +288,37 @@ void home_list_json(const home_list_t *l, cJSON *o)
         }
     }
 }
+
+void home_list_propose(const home_list_t *l, cJSON *o, int max)
+{
+    cJSON *out = get(o, "out");
+    const cJSON *i;
+    int used = 0;
+    // First what those take that somebody has decided about.
+    for (int known = 1; known >= 0; known--) {
+        cJSON_ArrayForEach(i, get(o, "items"))
+        {
+            char ieee[17];
+            if (id_of(get(i, "id"), ieee) || get(i, "no") || home_list_known(l, ieee) != known) {
+                continue;
+            }
+            int n = get(i, "n") ? get(i, "n")->valueint : 0;
+            // Its keys are behind it.
+            for (const cJSON *k = i->next; k; k = k->next) {
+                char same[17];
+                const int ep = id_of(get(k, "id"), same);
+                if (ep <= 0 || strcmp(same, ieee)) {
+                    break;
+                }
+                n += home_list_out(l, ieee, (uint8_t)ep) || !get(k, "n") ? 0 : get(k, "n")->valueint;
+            }
+            if (known) {
+                used += home_list_out(l, ieee, 0) ? 0 : n;
+            } else if (!home_list_auto(l) || get(i, "quiet") || used + n > max) {
+                cJSON_AddItemToArray(out, cJSON_CreateString(ieee));
+            } else {
+                used += n;
+            }
+        }
+    }
+}

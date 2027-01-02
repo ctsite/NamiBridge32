@@ -682,7 +682,7 @@ static void hk_pairing(cJSON *o)
     cJSON_AddStringToObject(o, "code", s_code);
     char *uri = esp_hap_get_setup_payload(s_code, s_id, false, HAP_CID_BRIDGE);
     if (uri) {
-        cJSON_AddStringToObject(o, "qr", uri);
+        cJSON_AddStringToObject(o, "uri", uri);
         free(uri);
     }
     if (s_shut && !hk_paired()) {

@@ -25,7 +25,7 @@ class App:
     host = "127.0.0.1"              # a board has an address
 
     def __init__(self, cmd, **more):
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **more)
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.environ.get("NB_APP_LOG", os.devnull), "a"), text=True, **more)
         self.parts = {}             # of look(), by device
         self.wrong = []             # what it was last told of what it wanted
         self.answer()
@@ -184,7 +184,10 @@ class Matter(App):
         return self.call([[p["number"], "onOff", "on" if on else "off", None] for p in parts])
 
     def call(self, calls):
-        self.wrong = [x for x in self.ask("call", calls=calls) if x]
+        """A scene for a room is sent all at once, and one for a whole home as Matter has it, five
+        under way: each message has a number, what is 32 older than the newest counts for
+        nothing, and so what was lost on the way can't be sent again if there are many."""
+        self.wrong = [x for x in self.ask("call", calls=calls, many=int(os.environ.get("NB_AT_ONCE", len(calls) if len(calls) <= 16 else 5))) if x]
         return not self.wrong
 
     def presses(self):

@@ -144,6 +144,13 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.2.0
+  espressif/qrcode:
+    component_hash: 3b493771bc5d6ad30cbf87c25bf784aada8a08c941504355b55d6b75518ed7bc
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.1.0~2
   espressif/usb:
     component_hash: aea02ec226fdd661ab7fed4e760436e5409773f23a70a42127df97508040a379
     dependencies:
@@ -259,9 +266,10 @@ direct_dependencies:
 - espressif/libsodium
 - espressif/mdns
 - espressif/mqtt
+- espressif/qrcode
 - espressif/w5500
 - idf
 - joltwallet/littlefs
-manifest_hash: 02be41bce939bc6bee118868af1cb26164ca8b9af98569bbc03263f1db33d786
+manifest_hash: 8fbe05c4a8829ab28a5cc86f3e55e3c5e73dcbc187717ffda0c7ba5e3d927759
 target: esp32s3
 version: 3.0.0

@@ -165,7 +165,7 @@ Only with the feature `homekit` or `matter` ([smart-home.md](smart-home.md)), an
 | `PUT home` | `{"platform"}`. The answer's `restart` says whether the bridge restarts for it |
 | `GET home/devices` | what can be shown, for the platform that is on, or for `?for=homekit` or `?for=matter` before it is |
 | `PUT home/devices` | `{"rev", "out", "auto"}`, each of the last two only when it is to change, and `"for"` as above. `changed`: the devices or the choice aren't what they were at `rev`; read them again. Nothing has to restart |
-| `GET home/pairing` | `platform`, `paired`, the `code` and what its QR code says (`qr`), with Matter also the apps that have the bridge (`apps`: `id` and `name`). Asking opens Matter's pairing for a quarter of an hour |
+| `GET home/pairing` | `platform`, `paired`, the `code`, what its QR code says (`uri`) and that one as a picture (`qr`: `size` and `modules`, in base64, row by row, one bit for each, the highest first, each row in whole bytes), with Matter also the apps that have the bridge (`apps`: `id`, `vendor`, its number at the Connectivity Standards Alliance, and `name`). Asking opens Matter's pairing for a quarter of an hour |
 | `DELETE home/pairing` | puts every app out; `removed`, and `restart` when one follows |
 | `DELETE home/pairing/<id>` | puts out one of Matter's `apps` |
 
@@ -177,7 +177,7 @@ Only with the feature `homekit` or `matter` ([smart-home.md](smart-home.md)), an
            {"id": "a4c1380000000007/1", "n": 0}, {"id": "a4c1380000000007/2", "n": 0}, {"id": "a4c1380000000009", "no": "none"}, {"id": "a4c138000000000b", "n": 1, "quiet": 41}]}
 ```
 
-- `out` are those that aren't shown: a device, or one key of it. `first` is there until somebody has chosen; then `out` is empty, and all are shown but the `quiet` ones.
+- `out` are those that aren't shown: a device, or one key of it. `first` is there until somebody has chosen. Of a device nobody has decided about yet it says what would become of it by itself: it isn't shown when it is `quiet`, when there is no room for it, or without `auto`.
 - `n` is how much of `max` it takes. Of a device with several keys there is a line for each: with HomeKit the device counts and its keys don't, with Matter each key counts, and the device for what it has besides. `no` says why it can't be shown: `none`, there is nothing to it, `kind`, the app knows no such thing, or `wait`, it wasn't read to the end yet.
 - `quiet`: days without a word from it, from 30 on.
 - `auto`: new devices are shown by themselves.

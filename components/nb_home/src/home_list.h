@@ -53,3 +53,7 @@ uint16_t home_list_ep_had(const home_list_t *l, const char *ieee, uint8_t ep, ui
 // kept: know them first.
 const char *home_list_put(home_list_t *l, const cJSON *body);
 void home_list_json(const home_list_t *l, cJSON *o); // the same, for the page
+// Adds to "out" each of "items" nobody has decided about yet and that wouldn't be
+// shown by itself: new ones aren't, it has been silent for long ("quiet"), or there is
+// no room for it below max.
+void home_list_propose(const home_list_t *l, cJSON *o, int max);

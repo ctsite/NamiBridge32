@@ -9,3 +9,8 @@ dependencies:
     version: "^1.7.0"
     rules:
       - if: "${NB_MATTER} == 1"
+  # The picture of the pairing code.
+  espressif/qrcode:
+    version: "^0.1.0"
+    rules:
+      - if: "${NB_HOMEKIT} == 1 || ${NB_MATTER} == 1"

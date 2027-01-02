@@ -27,8 +27,10 @@
 #include "freertos/task.h"
 #include "home_app.h"
 #include "home_list.h"
+#include "mbedtls/base64.h"
 #include "nb_fs.h"
 #include "nb_settings.h"
+#include "qrcode.h"
 
 static const char *TAG = "home";
 
@@ -58,7 +60,7 @@ typedef struct {
 } event_t;
 
 static struct {
-    SemaphoreHandle_t lock, who;
+    SemaphoreHandle_t lock, who, put;   // put: the settings are changed, and it may be asked for with lock held
     TaskHandle_t task;
     const home_app_t *app;              // the one that runs, or was to
     volatile run_t run;
@@ -164,14 +166,21 @@ bool home_setting(const char *key, char *out, size_t len)
     return nb_settings_get_str(DOC, key, out, len) && out[0];
 }
 
+// The web server and the home task both change something in the one document: without
+// s.put the older of the two takes the other's change away again.
 bool home_setting_put(const char *const keys[], const char *const values[], int n)
 {
+    if (!s.put) {
+        return false;
+    }
+    xSemaphoreTake(s.put, portMAX_DELAY);
     cJSON *doc = s.erased ? NULL : nb_settings_load_obj(DOC);
     for (int i = 0; doc && i < n; i++) {
         nb_json_set_str(doc, keys[i], values[i]);
     }
     const bool ok = doc && nb_settings_save(DOC, doc) == ESP_OK;
     cJSON_Delete(doc);
+    xSemaphoreGive(s.put);
     return ok;
 }
 
@@ -838,11 +847,13 @@ void nb_home_start(void)
     s_kept.mark = MARK;
     s_kept.running = 0;
     s.who = xSemaphoreCreateMutex();
-    SemaphoreHandle_t lock = xSemaphoreCreateBinary(); // is held through the writing of a file
-    if (!s.who || !lock) {
+    SemaphoreHandle_t lock = xSemaphoreCreateBinary(); // both are held through the writing of a file
+    s.put = xSemaphoreCreateBinary();
+    if (!s.who || !lock || !s.put) {
         return;
     }
     xSemaphoreGive(lock);
+    xSemaphoreGive(s.put);
     s.lock = lock;
     char id[12] = "";
     home_setting("platform", id, sizeof(id));
@@ -867,7 +878,9 @@ void nb_home_erase(void)
 {
     if (s.lock) {
         take();
+        xSemaphoreTake(s.put, portMAX_DELAY);
         s.erased = true;
+        xSemaphoreGive(s.put);
         give();
     }
 }
@@ -1011,6 +1024,7 @@ const char *nb_home_devices_json(const char *platform, cJSON **out)
         cJSON_AddNumberToObject(o, "paired", s.run == H_ON ? s.app->paired() : 0);
         cJSON_AddNumberToObject(o, "max", app->max);
         cJSON_AddItemToObject(o, "items", p.items);
+        home_list_propose(&s.list, o, app->max);
         *out = o;
     } else {
         cJSON_Delete(o);
@@ -1063,6 +1077,44 @@ const char *nb_home_devices_put(const cJSON *body)
     return why;
 }
 
+// A QR code for the page to draw: row by row, one bit for each module, the highest
+// first, each row in whole bytes.
+static cJSON *s_qr;
+
+static void qr_done(esp_qrcode_handle_t qr)
+{
+    const int size = esp_qrcode_get_size(qr), row = (size + 7) / 8;
+    const size_t n = (size_t)(row * size), room = (n + 2) / 3 * 4 + 1;
+    uint8_t *bits = calloc(1, n);
+    char *text = malloc(room);
+    for (int i = 0; bits && i < size * size; i++) {
+        const int x = i % size, y = i / size;
+        bits[y * row + x / 8] |= (uint8_t)(esp_qrcode_get_module(qr, x, y) ? 0x80 >> (x % 8) : 0);
+    }
+    size_t len = 0;
+    if (bits && text && !mbedtls_base64_encode((unsigned char *)text, room, &len, bits, n)) {
+        cJSON_AddNumberToObject(s_qr, "size", size);
+        cJSON_AddStringToObject(s_qr, "modules", text);
+    }
+    free(text);
+    free(bits);
+}
+
+// By the web server's task alone.
+static void qr_add(cJSON *o)
+{
+    const cJSON *uri = cJSON_GetObjectItem(o, "uri");
+    esp_qrcode_config_t c = ESP_QRCODE_CONFIG_DEFAULT();
+    c.display_func = qr_done;
+    c.max_qrcode_version = 6; // the smallest that has room for the text is taken
+    c.qrcode_ecc_level = ESP_QRCODE_ECC_MED;
+    s_qr = uri ? cJSON_AddObjectToObject(o, "qr") : NULL;
+    if (s_qr) {
+        esp_log_level_set("QRCODE", ESP_LOG_NONE); // it would write the code to the log
+        esp_qrcode_generate(&c, uri->valuestring);
+    }
+}
+
 const char *nb_home_pairing_json(cJSON **out)
 {
     if (s.run != H_ON) {
@@ -1072,6 +1124,7 @@ const char *nb_home_pairing_json(cJSON **out)
     cJSON_AddStringToObject(*out, "platform", s.app->id);
     cJSON_AddNumberToObject(*out, "paired", s.app->paired());
     s.app->pairing(*out);
+    qr_add(*out);
     return NULL;
 }
 

@@ -23,6 +23,7 @@ from("@matter/nodejs");
 const [HOST, PORT, FOLDER] = process.argv.slice(2);
 const PATIENCE = 100_000;      // the emulator counts for its keys many times longer than a chip does
 Logger.level = process.env.DEBUG ? LogLevel.DEBUG : LogLevel.FATAL;
+Logger.destinations.default.write = text => process.stderr.write(text + "\n");     // stdout is for the answers
 Environment.default.vars.set("storage.path", FOLDER);
 
 // Once paired a bridge is looked for by what it announces. So it is told where that is.
@@ -79,9 +80,16 @@ const DO = {
         }
         return all;
     },
-    async call({ calls }) {
-        const r = await Promise.allSettled(calls.map(async ([n, cluster, name, args]) => at(n).commands[cluster][name](args ?? undefined)));
-        return r.map(x => x.status === "fulfilled" ? null : String(x.reason?.message ?? x.reason));
+    async call({ calls, many }) {
+        const out = calls.map(() => null);
+        let next = 0;
+        await Promise.all(Array.from({ length: many }, async () => {
+            while (next < calls.length) {
+                const i = next++, [n, cluster, name, args] = calls[i];
+                try { await at(n).commands[cluster][name](args ?? undefined); } catch (e) { out[i] = String(e?.message ?? e); }
+            }
+        }));
+        return out;
     },
     async heard() { return events.splice(0); },
     async unpair() { await peer.decommission(); },

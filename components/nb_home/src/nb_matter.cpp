@@ -18,6 +18,7 @@ extern "C" {
 #include <stdlib.h>
 #include <string.h>
 
+#include <atomic>
 #include <new>
 
 #include <app-common/zap-generated/attributes/Accessors.h>
@@ -44,6 +45,8 @@ extern "C" {
 #include <data_model_provider/esp_matter_data_model_provider.h>
 #include <esp_matter.h>
 #include <esp_matter_providers.h>
+#include <inet/EndpointQueueFilter.h>
+#include <inet/UDPEndPointImpl.h>
 #include <platform/CommissionableDataProvider.h>
 #include <platform/DeviceControlServer.h>
 #include <platform/ESP32/ConfigurationManagerImpl.h>
@@ -54,6 +57,9 @@ extern "C" {
 #include "esp_attr.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
+#include "lwip/memp.h"
+#include "lwip/pbuf.h"
+#include "lwip/udp.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_random.h"
@@ -80,6 +86,7 @@ static const char *TAG = "matter";
 #define BATTERY_EMPTY 5
 
 static_assert(CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT >= MAX_PARTS + 2, "boards/sdkconfig.matter");
+static_assert(CONFIG_MAX_EXCHANGE_CONTEXTS >= 32, "a scene of an app's takes one for each lamp: boards/sdkconfig.matter");
 
 extern "C" char nb_matter_device_name[33];
 char nb_matter_device_name[33];
@@ -95,6 +102,81 @@ extern "C" void *__wrap__Z21esp_matter_mem_callocjj(size_t n, size_t size)
 extern "C" void *__wrap__Z22esp_matter_mem_reallocPvj(void *p, size_t size)
 {
     return heap_caps_realloc_prefer(p, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+// Every message it sends takes a packet of the largest size from lwIP, and keeps it
+// until the other end has confirmed it: a scene for 45 lamps took 70 KB of the internal
+// memory, which is all there is. Nobody else asks for many of this kind.
+#if CONFIG_NB_BOARD_EMULATOR
+#define PACKETS_IN_PSRAM 0      // QEMU's SHA doesn't read from there as the chip's does, and no app can sign in
+#else
+#define PACKETS_IN_PSRAM 1
+#endif
+extern "C" void *__real_memp_malloc(memp_t type);
+extern "C" void *__wrap_memp_malloc(memp_t type)
+{
+    void *p = NULL;
+#if MEMP_MEM_MALLOC && !MEMP_STATS && !MEMP_OVERFLOW_CHECK
+    if (type == MEMP_PBUF_POOL && PACKETS_IN_PSRAM) { // is given back by free()
+        p = heap_caps_malloc(LWIP_MEM_ALIGN_SIZE(memp_pools[type]->size), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+#else
+#error "look at lwIP's memp.c again"
+#endif
+    return p ? p : __real_memp_malloc(type);
+}
+
+// And what came in waits for its turn in the buffer that Wi-Fi received it into, of
+// which there are 32. It gets a copy instead, and Wi-Fi has its own back at once.
+// lwIP's task; the SDK's own function, by its C++ name.
+extern "C" void _ZN4chip4Inet19UDPEndPointImplLwIP21LwIPReceiveUDPMessageEPvP7udp_pcbP4pbufPK7ip_addrt(
+    void *arg, udp_pcb *pcb, pbuf *p, const ip_addr_t *from, u16_t port);
+#define sdk_udp_came _ZN4chip4Inet19UDPEndPointImplLwIP21LwIPReceiveUDPMessageEPvP7udp_pcbP4pbufPK7ip_addrt
+
+static void our_udp_came(void *arg, udp_pcb *pcb, pbuf *p, const ip_addr_t *from, u16_t port)
+{
+    pbuf *copy = p ? pbuf_alloc(PBUF_RAW, p->tot_len, PBUF_POOL) : NULL;
+    if (copy && !copy->next && pbuf_copy(copy, p) == ERR_OK) {
+        pbuf_free(p);
+        p = copy;
+    } else if (copy) {
+        pbuf_free(copy);
+    }
+    sdk_udp_came(arg, pcb, p, from, port);
+}
+
+// The SDK ends the program when its queue has no room for one more. Without a copy
+// Wi-Fi's 32 buffers keep it from that, and a cable nothing: anybody in the home's
+// network who sends many at once would make the bridge start anew. So beyond this many
+// they are dropped, and whoever means it sends again.
+#define WAITING_MAX 64
+static_assert(CONFIG_MAX_EVENT_QUEUE_SIZE >= WAITING_MAX + 32, "its own events need room beside them: boards/sdkconfig.matter");
+
+class Waiting : public chip::Inet::EndpointQueueFilter {
+public:
+    FilterOutcome FilterBeforeEnqueue(const void *, const chip::Inet::IPPacketInfo &, const chip::System::PacketBufferHandle &) override
+    {
+        if (n_.load() >= WAITING_MAX) {
+            return kDropPacket;
+        }
+        n_++;
+        return kAllowPacket;
+    }
+    FilterOutcome FilterAfterDequeue(const void *, const chip::Inet::IPPacketInfo &, const chip::System::PacketBufferHandle &) override
+    {
+        n_--;
+        return kAllowPacket;
+    }
+
+private:
+    std::atomic<int> n_{0};
+};
+static Waiting s_waiting;
+
+extern "C" void __real_udp_recv(udp_pcb *pcb, udp_recv_fn came, void *arg);
+extern "C" void __wrap_udp_recv(udp_pcb *pcb, udp_recv_fn came, void *arg)
+{
+    __real_udp_recv(pcb, came == sdk_udp_came ? our_udp_came : came, arg);
 }
 
 // What a device is at is for the device to say, and it says so after every start.
@@ -124,6 +206,89 @@ esp_err_t our_erase(uint16_t ep, uint32_t cluster, uint32_t attr)
 }
 } // namespace attribute
 } // namespace esp_matter
+
+// The SDK keeps the clusters of all devices in one list and looks for each from its
+// beginning, twice for every cluster there is whenever anything that changed is told.
+// With 80 parts that was so slow that an app gave up waiting for an answer. So where each
+// was found is remembered, and what isn't there as well. With Matter's lock held.
+namespace {
+
+using Registry = chip::app::ServerClusterInterfaceRegistry;
+using chip::app::ConcreteClusterPath;
+using chip::app::ServerClusterInterface;
+
+struct Known {
+    chip::ClusterId cluster;
+    chip::EndpointId ep;
+    bool used;
+    ServerClusterInterface *what;       // NULL: there is none
+};
+constexpr size_t KNOWN = 2048;          // 130 parts have some 900
+Known s_known[KNOWN];
+size_t s_known_n;
+
+Known *known(const ConcreteClusterPath &path)
+{
+    size_t i = (path.mClusterId * 0x9E3779B1u + path.mEndpointId * 0x85EBCA77u) >> 21;
+    while (s_known[i].used && (s_known[i].cluster != path.mClusterId || s_known[i].ep != path.mEndpointId)) {
+        i = (i + 1) % KNOWN;
+    }
+    return &s_known[i];
+}
+
+void know(const ConcreteClusterPath &path, ServerClusterInterface *what)
+{
+    Known *k = known(path);
+    if (!k->used && s_known_n >= KNOWN / 4 * 3) {       // the numbers of devices that are gone stay in it
+        memset(s_known, 0, sizeof(s_known));
+        s_known_n = 0;
+        k = known(path);
+    }
+    s_known_n += !k->used;
+    *k = {path.mClusterId, path.mEndpointId, true, what};
+}
+
+} // namespace
+
+ServerClusterInterface *real_find(Registry *, const ConcreteClusterPath &) asm("__real__ZN4chip3app30ServerClusterInterfaceRegistry3GetERKNS0_19ConcreteClusterPathE");
+ServerClusterInterface *our_find(Registry *, const ConcreteClusterPath &) asm("__wrap__ZN4chip3app30ServerClusterInterfaceRegistry3GetERKNS0_19ConcreteClusterPathE");
+CHIP_ERROR real_enter(Registry *, chip::app::ServerClusterRegistration &) asm("__real__ZN4chip3app30ServerClusterInterfaceRegistry8RegisterERNS0_25ServerClusterRegistrationE");
+CHIP_ERROR our_enter(Registry *, chip::app::ServerClusterRegistration &) asm("__wrap__ZN4chip3app30ServerClusterInterfaceRegistry8RegisterERNS0_25ServerClusterRegistrationE");
+CHIP_ERROR real_strike(Registry *, ServerClusterInterface *, chip::app::ClusterShutdownType)
+    asm("__real__ZN4chip3app30ServerClusterInterfaceRegistry10UnregisterEPNS0_22ServerClusterInterfaceENS0_19ClusterShutdownTypeE");
+CHIP_ERROR our_strike(Registry *, ServerClusterInterface *, chip::app::ClusterShutdownType)
+    asm("__wrap__ZN4chip3app30ServerClusterInterfaceRegistry10UnregisterEPNS0_22ServerClusterInterfaceENS0_19ClusterShutdownTypeE");
+
+ServerClusterInterface *our_find(Registry *all, const ConcreteClusterPath &path)
+{
+    const Known *k = known(path);
+    if (k->used) {
+        return k->what;
+    }
+    ServerClusterInterface *what = real_find(all, path);
+    know(path, what);
+    return what;
+}
+CHIP_ERROR our_enter(Registry *all, chip::app::ServerClusterRegistration &r)
+{
+    const CHIP_ERROR err = real_enter(all, r);
+    if (err == CHIP_NO_ERROR) {
+        for (const ConcreteClusterPath &path : r.serverClusterInterface->GetPaths()) {
+            know(path, r.serverClusterInterface);
+        }
+    }
+    return err;
+}
+CHIP_ERROR our_strike(Registry *all, ServerClusterInterface *what, chip::app::ClusterShutdownType how)
+{
+    const CHIP_ERROR err = real_strike(all, what, how);
+    if (err == CHIP_NO_ERROR) {
+        for (const ConcreteClusterPath &path : what->GetPaths()) {
+            know(path, NULL);
+        }
+    }
+    return err;
+}
 
 // Wi-Fi is nb_net's alone. The SDK would set it up and change its mode at the start,
 // and connect by itself whenever it is lost.
@@ -1084,8 +1249,9 @@ const char *mt_start()
     if (!counted() || !load_codes()) {
         return "storage";
     }
-    // Of every attribute that is told, and of every router's advertisement.
+    // Of every attribute that is told, every command, and of every router's advertisement.
     esp_log_level_set("esp_matter_attribute", ESP_LOG_WARN);
+    esp_log_level_set("esp_matter_command", ESP_LOG_WARN);
     esp_log_level_set("ROUTE_HOOK", ESP_LOG_WARN);
     home_cut(nb_matter_device_name, sizeof(nb_matter_device_name), nb_net_display_name());
     set_custom_commissionable_data_provider(&s_codes);
@@ -1100,6 +1266,7 @@ const char *mt_start()
         return "memory";
     }
     cluster::set_init_and_shutdown_callbacks(network, network_up, network_down);
+    chip::Inet::UDPEndPointImpl::SetQueueFilter(&s_waiting);
     if (esp_matter::start(on_event) != ESP_OK) {
         return "start";
     }
@@ -1171,7 +1338,7 @@ void mt_pairing(cJSON *o)
         snprintf(shown, sizeof(shown), "%.4s-%.3s-%.4s", code, code + 4, code + 7);
         cJSON_AddStringToObject(o, "code", shown);
     }
-    cJSON_AddStringToObject(o, "qr", qr);
+    cJSON_AddStringToObject(o, "uri", qr);
     cJSON *list = cJSON_AddArrayToObject(o, "apps");
     for (const chip::FabricInfo &f : chip::Server::GetInstance().GetFabricTable()) {
         cJSON *a = cJSON_CreateObject();

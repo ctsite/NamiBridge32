@@ -29,7 +29,7 @@ import ha_entities
 import lamp_codec
 from bench import BUILD, GUEST, HOST, NAMES, ApiError, Bench, ieee
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
-from home_apps import HomeKit, Matter
+from home_apps import AppError, HomeKit, Matter
 from mi_cloud import Cloud
 from mini_broker import Broker
 
@@ -73,7 +73,7 @@ def soon(what, f, timeout=4):
 def names(b):
     b.name_all()
     d = b.devices()
-    check(len(d) == 16 and all(x["ready"] for x in d.values()), "16 devices are ready")
+    check(len(d) == 16 * b.copies and all(x["ready"] for x in d.values()), "all devices are ready")
     check(d[ieee(0x1A0A)]["name"] == "Study switch" and d[ieee(0x1A0A)]["eps"][2]["name"] == "Fan", "names are kept")
     check(d[ieee(0x2B05)]["type"] == "end" and d[ieee(0x1A01)]["type"] == "router", "types")
     one = "devices/" + ieee(0x1A06)
@@ -4032,8 +4032,21 @@ def reads(b):
     check(b.api("GET", "bridge")["longest_ms"] < 3000, "the bridge went on meanwhile")
 
 
-def in_app(b, platform):
-    """The devices in the app of a smart home, by HomeKit or Matter."""
+def room_of(d):
+    """How much of its room is taken, from `GET home/devices`, as web/src/home.js counts."""
+    out, n = set(d["out"]), 0
+    for i in d["items"]:
+        if "/" in i["id"] or "no" in i or i["id"] in out:
+            continue
+        keys = [k for k in d["items"] if k["id"].startswith(i["id"] + "/")]
+        there = [k for k in keys if k["id"] not in out]
+        n += i["n"] + sum(k["n"] for k in there) if there or not keys else 0
+    return n
+
+
+def in_app(b, platform, fresh=True):
+    """The devices in the app of a smart home, by HomeKit or Matter. fresh: nobody has
+    chosen on this bridge before."""
     names(b)
     key = lambda node, ep: f"{ieee(node)}/{ep}"
     home = lambda: b.api("GET", "home")
@@ -4049,7 +4062,7 @@ def in_app(b, platform):
     refused(b, "PUT", "home", {"platform": "siri"}, "bad_request")
     d = b.api("GET", f"home/devices?for={platform}")
     items = {i["id"]: i for i in d["items"]}
-    check(d["first"] and d["auto"] and not d["out"], "nobody has chosen", d["first"], d["auto"], d["out"])
+    check(d.get("first", False) == fresh and d["auto"] and not d["out"], "nobody has chosen", d)
     check(items[ieee(0x1A05)] == {"id": ieee(0x1A05), "no": "none"} and key(0x1A02, 2) in items and key(0x1A06, 1) not in items,
           "what can be chosen: the keys of a switch with several, and not a repeater")
     out = [key(0x1A02, 2), ieee(0x2B04)]
@@ -4061,16 +4074,23 @@ def in_app(b, platform):
     Bench.until(lambda: home()["state"] == "on", 60, platform)
     print("  free with it:", free(b), home(), flush=True)
     check(home()["platform"] == platform and home()["paired"] == 0 and home()["shown"] > 10, "it runs", home())
+    d = b.api("GET", "home/devices")
+    check(room_of(d) == home()["shown"], "the page counts as the bridge does", room_of(d), home())
 
     app = {"homekit": HomeKit, "matter": Matter}[platform](b.port + 3)
     try:
         code = b.api("GET", "home/pairing")
+        qr, wide = code["qr"], (code["qr"]["size"] + 7) // 8
+        rows = [base64.b64decode(qr["modules"])[y * wide:(y + 1) * wide] for y in range(qr["size"])]
+        eye = [r[0] & 0xFE for r in rows[:7]]
+        check(qr["size"] % 4 == 1 and len(rows[-1]) == wide and eye == [0xFE, 0x82, 0xBA, 0xBA, 0xBA, 0x82, 0xFE], "a QR code, with its corner", qr)
+        check(code["uri"].startswith({"homekit": "X-HM://", "matter": "MT:"}[platform]), "which says what an app looks for")
         t = time.monotonic()
         app.pair(code)
         print(f"  paired in {time.monotonic() - t:.1f} s:", free(b), flush=True)
         check(home()["paired"] == 1, "the bridge knows that somebody is paired", home())
         devices = app.look()
-        check(len(devices) == 14 and ieee(0x1A05) not in devices and ieee(0x2B04) not in devices, "the devices that were chosen", sorted(devices))
+        check(len(devices) == 15 * b.copies - 1 and ieee(0x1A05) not in devices and ieee(0x2B04) not in devices, "the devices that were chosen", sorted(devices))
         check([p["name"] for p in devices[ieee(0x1A02)]] == ["Ceiling light", "Corner lamp"], "and the keys", devices[ieee(0x1A02)])
         part = app.of(ieee(0x1A03), app.OUTLET)
         check((part["name"], part["maker"], part["model"]) == ("Desk plug", "_TZ3000_madeup04", "TS011F"), "who made it", part)
@@ -4085,11 +4105,21 @@ def in_app(b, platform):
 
         # From the app, and by hand.
         porch = app.of(ieee(0x1A01), "switch", 1)
-        for on in (True, False, True):
+        # An app that has just been paired is told everything first, and news after that.
+        for on in (True, False):
+            app.set(porch, on=on)
+            soon(f"the first command, {on}", lambda: powers(b, 0x1A01)[1] == on)
+        b.ask("flip 1a01 2")
+        t = time.monotonic()
+        soon("the app has the whole home, and hears what changes", lambda: app.value(porch, "on") is True, 40)
+        print(f"  after the pairing the app has everything within {time.monotonic() - t:.1f} s", flush=True)
+        for on in (False, True):
             check(app.set(porch, on=on), "a key is switched in the app", app.wrong)
             soon(f"and is {on}", lambda: powers(b, 0x1A01)[1] == on and app.value(porch, "on") == on)
+        t = time.monotonic()
         b.ask("flip 1a01 2")
         soon("by hand", lambda: app.value(porch, "on") is False)
+        print(f"  by hand, and in the app after {time.monotonic() - t:.2f} s", flush=True)
         lamp, light = app.of(ieee(0x1A04), "lamp"), lambda: [int(x) for x in b.ask("state 1a04").split()[0].split(":")[1:]]
         check(app.set(lamp, on=True, dim=40, ct=300), "a lamp is set", app.wrong)
         soon("on, its brightness and its white", lambda: light()[0] == 1 and abs(light()[1] - 102) <= 1 and light()[2] == 300)
@@ -4106,6 +4136,13 @@ def in_app(b, platform):
             check(app.set_all(every, on), f"all {len(every)} at once", app.wrong)
             soon(f"and all are {on}", lambda: all(v == on for n in (0x1A01, 0x1A03, 0x1A04, 0x1A06, 0x1A07, 0x1A08, 0x1A0A) for v in powers(b, n)), 10)
             print(f"  {len(every)} at once in {time.monotonic() - t:.1f} s", flush=True)
+
+        # Somebody in the home's network who sends many at once, and nothing that means anything.
+        if platform == "matter":
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as many:
+                for _ in range(600):
+                    many.sendto(b"\x00" * 60, (app.host, app.port))
+            check(app.set(porch, on=False) and app.set(porch, on=True), "it goes on beside many packets at once", app.wrong)
 
         # What sensors say.
         b.ask("set 2b03 temperature 2150")
@@ -4176,7 +4213,7 @@ def in_app(b, platform):
         b.api("DELETE", "devices/" + ieee(0x1A07))
         soon("a device that is removed goes", lambda: not shown(0x1A07), 15)
         b.api("POST", "zigbee/permit", {"seconds": 60})
-        time.sleep(0.5)
+        b.until(lambda: b.ask("permit") != "0", 5, "the radio to take devices")
         b.ask("join 1a07")
         soon("it is paired again", lambda: b.devices().get(ieee(0x1A07), {}).get("ready"), 20)
         b.api("POST", "zigbee/permit", {"seconds": 0})
@@ -4196,13 +4233,23 @@ def in_app(b, platform):
             b.online()
             Bench.until(lambda: home()["state"] == "on", 60, platform)
             check(home()["paired"] == 1, what + ": it is still paired", home())
-            soon("the app finds it again", lambda: app.again() or numbers() == now, 60)
+
+            def found_again():
+                try:
+                    app.again()
+                except AppError:      # its connection from before, which is gone
+                    return False
+                return numbers() == now
+            t = time.monotonic()
+            soon("the app finds it again", found_again, 60)
+            print(f"  after {what} the app finds it within {time.monotonic() - t:.1f} s", flush=True)
             # After the power cut the bridge has it as it was at the restart, which is wrong
             # since then. What is asked for has to be done all the same.
             was, t = powers(b, 0x1A01)[1], time.monotonic()
             soon("and switches", lambda: app.set(app.of(ieee(0x1A01), "switch", 1), on=not was) and powers(b, 0x1A01)[1] != was, 60)
             print(f"  after {what} the app switches within {time.monotonic() - t:.1f} s", flush=True)
         print("  free after it:", free(b), home(), flush=True)
+        check(not any(x in b.console() for x in (code["code"], code["code"].replace("-", ""), code["uri"])), "the code is in no line of the log")
 
         # Somebody else has the bridge.
         putting = lambda: b.api("DELETE", "home/pairing")
@@ -4223,12 +4270,38 @@ def in_app(b, platform):
         app.close()
 
 
+def forgets(b, platform):
+    """A factory reset forgets who was paired, and the next owner has another code."""
+    home = lambda: b.api("GET", "home")
+    def switched_on():
+        b.restarted(lambda: b.api("PUT", "home", {"platform": platform}))
+        Bench.until(lambda: home()["state"] == "on", 60, platform)
+    switched_on()
+    was = b.api("GET", "home/pairing")
+    app = {"homekit": HomeKit, "matter": Matter}[platform](b.port + 3)
+    try:
+        app.pair(was)
+        check(home()["paired"] == 1, "somebody is paired again", home())
+        b.restarted(lambda: b.api("POST", "factory-reset", {"bridge_id": b.api("GET", "info")["bridge_id"]}))
+    finally:
+        app.close()
+    b.set_up()
+    check(home() == {"platform": "off", "state": "off"}, "nothing is left of it", home())
+    d = b.api("GET", f"home/devices?for={platform}")
+    check(d["first"] and not d["out"] and not d["items"], "nor of what was chosen", d)
+    switched_on()
+    now = b.api("GET", "home/pairing")
+    check(home()["paired"] == 0 and now["code"] != was["code"] and now["uri"] != was["uri"], "nor of who was paired, and the code is another", home())
+
+
 def homekit(b):
     in_app(b, "homekit")
+    forgets(b, "homekit")
 
 
 def matter(b):
     in_app(b, "matter")
+    forgets(b, "matter")
 
 
 def maker(b):
@@ -4273,7 +4346,8 @@ def run(name):
     part, port = PARTS[name]
     start = time.monotonic()
     with tempfile.TemporaryDirectory() as work:
-        b = Bench(work, port=port, radio=port + 1, control=port + 2)
+        # NB_COPIES=3: three such homes in one, for what only a large one shows.
+        b = Bench(work, port=port, radio=port + 1, control=port + 2, copies=int(os.environ.get("NB_COPIES", 1)) if name in HOME else 1)
         b.tested = {"radio": 8192, "roles": 50000, "maker": 8192}.get(name, 0)
         b.half = name == "maker"
         try:

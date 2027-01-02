@@ -5,7 +5,6 @@ CONFIG_ENABLE_CHIPOBLE=n
 # The SDK isn't built without one of its networks, but the network is nb_net's alone:
 # nb_matter.cpp puts one of its own in the place, and its CMakeLists.txt wraps away
 # what would change the mode of Wi-Fi and connect by itself.
-CONFIG_ENABLE_WIFI_AP=n
 CONFIG_ENABLE_WIFI_STATION=y
 CONFIG_SUPPORT_WIFI_NETWORK_DIAGNOSTICS_CLUSTER=n
 CONFIG_ENABLE_MATTER_OVER_THREAD=n
@@ -24,10 +23,8 @@ CONFIG_USE_TCPIP_CORE_LOCK_FOR_THREAD_SAFETY=n
 CONFIG_ENABLE_ROUTE_HOOK=n
 # The bridge itself, what gathers the devices, and 130 of them (HOME_MATTER_MAX).
 CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=132
-CONFIG_ESP_MATTER_AGGREGATOR_ENDPOINT_COUNT=1
 # One place for everything that is stored.
 CONFIG_ESP_MATTER_NVS_PART_NAME="nvs"
-CONFIG_ESP_MATTER_BRIDGE_INFO_PART_NAME="nvs"
 CONFIG_CHIP_FACTORY_NAMESPACE_PARTITION_LABEL="nvs"
 # The code, and who the bridge says it is, are its own (nb_matter.cpp).
 CONFIG_CUSTOM_COMMISSIONABLE_DATA_PROVIDER=y
@@ -36,3 +33,12 @@ CONFIG_CHIP_PROJECT_CONFIG="components/nb_home/chip_project_config.h"
 # Without it ESP-IDF's crypto has no AES-CCM on a chip with AES in hardware, and
 # Matter speaks nothing else.
 CONFIG_MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER=y
+# An app sends a scene as one command for each lamp, all at once, and each is under way
+# until its answer was confirmed. Of the SDK's 8 a scene of 14 took all: the others were
+# refused, and with them the report of what had changed, which ends the subscription.
+CONFIG_MAX_EXCHANGE_CONTEXTS=64
+# What waits for its turn (WAITING_MAX in nb_matter.cpp).
+CONFIG_MAX_EVENT_QUEUE_SIZE=96
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=32
+# A line for every message that comes or goes is all the log would have.
+CONFIG_CHIP_LOG_DEFAULT_LEVEL_ERROR=y
