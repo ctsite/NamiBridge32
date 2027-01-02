@@ -98,3 +98,7 @@ NB_EMULATOR=emulator-s3 NB_BUILD_ROOT=<the same> test/emulator/test_home.py home
 ```
 
 They add the bridge as an app does, by its address instead of looking for it. What they need is at the beginning of `test/emulator/home_apps.py`.
+
+Most of what is listed above only shows in a large home, so run them with `NB_COPIES=3` before it as well: three homes in one, 44 devices, 78 parts with Matter. Up to 16 commands are sent at once there and five at a time beyond that, as Matter's rules ask of an app. `NB_AT_ONCE` sets another number, and `NB_APP_LOG=<file>` with `DEBUG=1` keeps what matter.js says.
+
+QEMU's hardware for SHA doesn't read from the PSRAM as the chip's does, so Matter's packets stay in internal memory there. That they are in the PSRAM only runs on a board.
