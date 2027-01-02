@@ -155,6 +155,33 @@ Only with the feature `thread` ([thread.md](thread.md)).
 
 `thread_offline`: Thread doesn't run. `busy`: an update, or the request before, isn't done.
 
+## Smart Home
+
+Only with the feature `homekit` or `matter` ([smart-home.md](smart-home.md)), and for somebody signed in.
+
+| Request | |
+|---|---|
+| `GET home` | `platform` (`off`, `homekit`, `matter`) and `state` (`off`, `starting`, `on`, `failed` with `error`: `crashes`, `memory`, `storage` or `start`). Once it is on also `shown` and `max`, devices with HomeKit and parts with Matter, and `paired`, how many apps have the bridge |
+| `PUT home` | `{"platform"}`. The answer's `restart` says whether the bridge restarts for it |
+| `GET home/devices` | what can be shown, for the platform that is on, or for `?for=homekit` or `?for=matter` before it is |
+| `PUT home/devices` | `{"rev", "out", "auto"}`, each of the last two only when it is to change, and `"for"` as above. `changed`: the devices or the choice aren't what they were at `rev`; read them again. Nothing has to restart |
+| `GET home/pairing` | `platform`, `paired`, the `code` and what its QR code says (`qr`), with Matter also the apps that have the bridge (`apps`: `id` and `name`). Asking opens Matter's pairing for a quarter of an hour |
+| `DELETE home/pairing` | puts every app out; `removed`, and `restart` when one follows |
+| `DELETE home/pairing/<id>` | puts out one of Matter's `apps` |
+
+`not_running`: it isn't on. `GET home/devices`:
+
+```json
+{"rev": 1186312, "platform": "homekit", "paired": 1, "max": 149, "auto": true, "out": ["a4c1380000000003", "a4c1380000000007/2"],
+ "items": [{"id": "a4c1380000000003", "n": 1}, {"id": "a4c1380000000007", "n": 1},
+           {"id": "a4c1380000000007/1", "n": 0}, {"id": "a4c1380000000007/2", "n": 0}, {"id": "a4c1380000000009", "no": "none"}, {"id": "a4c138000000000b", "n": 1, "quiet": 41}]}
+```
+
+- `out` are those that aren't shown: a device, or one key of it. `first` is there until somebody has chosen; then `out` is empty, and all are shown but the `quiet` ones.
+- `n` is how much of `max` it takes. Of a device with several keys there is a line for each: with HomeKit the device counts and its keys don't, with Matter each key counts, and the device for what it has besides. `no` says why it can't be shown: `none`, there is nothing to it, `kind`, the app knows no such thing, or `wait`, it wasn't read to the end yet.
+- `quiet`: days without a word from it, from 30 on.
+- `auto`: new devices are shown by themselves.
+
 ## Map, triggers, groups, drivers
 
 | Request | |

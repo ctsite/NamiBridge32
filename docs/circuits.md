@@ -14,7 +14,7 @@ Zigbee lamps often hang on a circuit that a wall switch cuts off. While it is of
 | | `"fed": {"plain": true}` | a wall switch the bridge knows nothing of |
 | the switch | `"others": [1]` | keys that have ordinary bulbs, too |
 
-With the lamp, so it has one source at most, and there is no document of its own with a `rev`. Nothing is kept in the switch's endpoints: asking a device anew takes them away for a while. The source stays while its switch is away, and counts again once that is paired; until then the lamp is as one without.
+With the lamp, so it has one source at most, and there is no document of its own with a `rev`. Nothing is kept in the switch's endpoints: one that the device no longer speaks of goes when it is asked anew. The source stays while its switch is away, and counts again once that is paired; until then the lamp is as one without.
 
 `PATCH /api/devices/<ieee>` with `{"fed": {…}}` or `{"fed": null}` on the lamp, `{"others": [1]}` on the switch. Refused (`fed`): a lamp that is neither a Zigbee device with cluster 6 nor a Bluetooth lamp, a source without such an endpoint, one that is the lamp itself or is fed by something, and a source for a device that feeds others.
 
