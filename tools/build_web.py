@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bundle the web UI into one gzipped HTML file.
 
-    python3 tools/build_web.py [--out DIR] [--i18n DIR] [--langs CODES] [--default-lang CODE] [--without PART] [--warn-size] [--quick]
+    python3 tools/build_web.py [--out DIR] [--i18n DIR] [--langs CODES] [--default-lang CODE] [--without PART] [--limit KB] [--warn-size] [--quick]
 
 Reads web/src/ and the language data in i18n/ (the registry languages.json
 and the string tables ui/<code>.json, through tools/i18n.py), inlines the
@@ -12,8 +12,8 @@ DIR/index.html.gz (default DIR: web/dist/). --langs builds in only the
 listed languages, and --default-lang picks the one the page falls back to.
 The build fails when the language data is inconsistent, a script uses a
 key no table has, a key is used by no script, or the gzipped page is
-larger than 160 KB (only a warning with --warn-size, which
-tools/i18n.py selftest uses).
+larger than --limit, 160 KB unless told (only a warning with --warn-size,
+which tools/i18n.py selftest uses).
 
 Standard library only, so the firmware build needs nothing beyond the Python
 that ESP-IDF already provides. With Node.js the page gets a seventh smaller:
@@ -48,10 +48,11 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "web" / "src"
 DEFAULT_OUT = ROOT / "web" / "dist"
 
-# 160 KB gzipped: the page is sent from flash, so its size costs no RAM,
-# only flash and load time over the setup hotspot. Every board has the room
-# since it has two slots.
-LIMIT = 160 << 10
+# KB gzipped: the page is sent from flash, so its size costs no RAM, only flash
+# and load time over the setup hotspot. A board of 4 MB has the room for that
+# since it has two slots, and one with more flash may have a larger page
+# (--limit).
+LIMIT = 160
 # Concatenated in this order inside one function scope.
 JS_FILES = ("core.js", "views.js", "setup.js", "settings.js", "devices.js", "triggers.js", "map.js", "bridge.js",
             "time.js", "move.js", "around.js", "keys.js",
@@ -434,6 +435,8 @@ def main(argv=None):
                     help="the language the page falls back to (default: the registry's, if built in)")
     ap.add_argument("--without", action="append", default=[], choices=sorted(PARTS),
                     help="leave out what the board can't do")
+    ap.add_argument("--limit", type=int, default=LIMIT, metavar="KB",
+                    help="how large the gzipped page may be (default: %d)" % LIMIT)
     ap.add_argument("--warn-size", action="store_true",
                     help="only warn when the page is over the budget")
     ap.add_argument("--quick", action="store_true",
@@ -445,11 +448,12 @@ def main(argv=None):
     except (BuildError, OSError) as e:
         print("build_web: error: %s" % e, file=sys.stderr)
         return 1
+    limit = args.limit << 10
     print("build_web: index.html %d bytes, gzip %d bytes (%.1f%% of %d)"
-          % (len(raw), len(packed), 100.0 * len(packed) / LIMIT, LIMIT))
-    if len(packed) > LIMIT:
+          % (len(raw), len(packed), 100.0 * len(packed) / limit, limit))
+    if len(packed) > limit:
         print("build_web: %s: the gzipped page is over the %d byte budget"
-              % ("warning" if args.warn_size else "error", LIMIT), file=sys.stderr)
+              % ("warning" if args.warn_size else "error", limit), file=sys.stderr)
         if not args.warn_size:
             return 1
     out = Path(args.out).resolve()

@@ -14,6 +14,10 @@ set(page_dir "${CMAKE_CURRENT_BINARY_DIR}/page")
 set(page "${page_dir}/index.html.gz")
 file(GLOB_RECURSE page_sources CONFIGURE_DEPENDS
     "${PROJECT_DIR}/web/src/*" "${PROJECT_DIR}/web/icon.svg" "${PROJECT_DIR}/web/touch-icon.png" "${PROJECT_DIR}/i18n/ui/*")
+set(limit)
+if(CONFIG_IDF_TARGET_ESP32S3) # the SLZB-MR5U, with 16 MB of flash
+    set(limit --limit 256)
+endif()
 set(without)
 if(NOT CONFIG_NB_ZIGBEE_MOVE)
     set(without --without move)
@@ -68,7 +72,7 @@ if(CONFIG_NB_BOARD_EMULATOR)
 endif()
 add_custom_command(
     OUTPUT "${page}"
-    COMMAND ${python} "${PROJECT_DIR}/tools/build_web.py" --out "${page_dir}" ${without}
+    COMMAND ${python} "${PROJECT_DIR}/tools/build_web.py" --out "${page_dir}" ${limit} ${without}
     DEPENDS ${page_sources} "${PROJECT_DIR}/i18n/languages.json" "${PROJECT_DIR}/tools/build_web.py"
             "${PROJECT_DIR}/tools/i18n.py" "${PROJECT_DIR}/tools/shrink_page.mjs"
     COMMENT "Building the web UI"
