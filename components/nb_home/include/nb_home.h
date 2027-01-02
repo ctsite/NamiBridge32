@@ -27,5 +27,5 @@ const char *nb_home_devices_put(const cJSON *body);
 // Shown to whoever may see it: with the code anybody can add the bridge. Asking
 // for it opens pairing for a while.
 const char *nb_home_pairing_json(cJSON **out);
-// One app's (Matter), or with -1 all of them; *restart as above.
+// One app's (Matter), or with -1 all of them; *restart: the bridge does it by itself.
 const char *nb_home_unpair(int id, int *removed, bool *restart);

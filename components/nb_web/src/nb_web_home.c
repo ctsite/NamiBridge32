@@ -22,17 +22,11 @@ static cJSON *body(web_ctx_t *ctx, size_t max)
     return o;
 }
 
-static esp_err_t restarts(web_ctx_t *ctx, bool restart, int removed)
+static cJSON *restarts(bool restart)
 {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "restart", restart);
-    if (removed >= 0) {
-        cJSON_AddNumberToObject(o, "removed", removed);
-    }
-    if (restart) {
-        web_restart_later("restart");
-    }
-    return web_json(ctx->req, 200, o);
+    return o;
 }
 
 static esp_err_t platform(web_ctx_t *ctx)
@@ -41,7 +35,13 @@ static esp_err_t platform(web_ctx_t *ctx)
     cJSON *b = body(ctx, 256);
     const char *why = nb_home_set(b, &restart);
     cJSON_Delete(b);
-    return why ? web_answer(ctx, why) : restarts(ctx, restart, -1);
+    if (why) {
+        return web_answer(ctx, why);
+    }
+    if (restart) {
+        web_restart_later("restart");
+    }
+    return web_json(ctx->req, 200, restarts(restart));
 }
 
 static esp_err_t devices(web_ctx_t *ctx)
@@ -78,7 +78,12 @@ static esp_err_t unpair(web_ctx_t *ctx, const char *id)
         return web_answer(ctx, "bad_request");
     }
     const char *why = nb_home_unpair((int)n, &removed, &restart);
-    return why ? web_answer(ctx, why) : restarts(ctx, restart, removed);
+    if (why) {
+        return web_answer(ctx, why);
+    }
+    cJSON *o = restarts(restart);
+    cJSON_AddNumberToObject(o, "removed", removed);
+    return web_json(ctx->req, 200, o);
 }
 
 bool api_home(web_ctx_t *ctx, esp_err_t *result)

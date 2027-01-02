@@ -31,6 +31,7 @@
 #include "home_app.h"
 #include "nb_net.h"
 #include "nb_ota.h"
+#include "nb_settings.h"
 
 static const char *TAG = "homekit";
 
@@ -388,13 +389,15 @@ static bool finish(hap_acc_t *acc, hap_serv_t *s, uint8_t ep, uint8_t what, uint
         hap_serv_delete(s);
         return false;
     }
+    // Adding it counts through the accessory's services, and ours are to stay who they
+    // are when another key is shown or isn't. So these come after it.
+    hap_acc_add_serv(acc, s);
     int32_t iid = number_of(ep, what);
     hap_serv_set_iid(s, iid);
     for (hap_char_t *c = hap_serv_get_first_char(s); c; c = hap_char_get_next(c)) {
         hap_char_set_iid(c, ++iid);
     }
     hap_serv_set_priv(s, mark_of(aid, ep, what));
-    hap_acc_add_serv(acc, s);
     return true;
 }
 
@@ -689,15 +692,18 @@ static void hk_pairing(cJSON *o)
 }
 
 // Who is paired is the business of the Home app, which HomeKit gives no list of. All
-// at once the bridge forgets its own identity as well, and the SDK restarts it.
+// at once the bridge forgets its own identity as well, and the SDK restarts it some
+// two seconds from now: nobody else may, or nothing is forgotten yet.
 static const char *hk_unpair(int id, int *removed, bool *restart)
 {
     if (id >= 0) {
         return "not_supported";
     }
     *removed = hk_paired();
-    *restart = true;
-    return hap_reset_pairings() == HAP_SUCCESS ? NULL : "storage";
+    nb_sys_set_restart_reason("restart");
+    nb_bridge_save();
+    *restart = hap_reset_pairings() == HAP_SUCCESS;
+    return *restart ? NULL : "memory";
 }
 
 const home_app_t home_homekit = {
