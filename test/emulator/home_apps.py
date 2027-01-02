@@ -66,7 +66,16 @@ class HomeKit(App):
         super().__init__([os.environ.get("NB_HAP_PYTHON", sys.executable), str(HERE / "hap_controller.py"), self.host, str(port)])
 
     def pair(self, pairing):
-        self.ask("pair", code=pairing["code"])
+        # One pairing in a hundred fails with aiohomekit: it fills a number that begins with a
+        # zero up to its length before it takes the hash, where the SDK and Apple's own ADK
+        # leave the zeros out. The next one has other numbers.
+        try:
+            self.ask("pair", code=pairing["code"])
+        except AppError as e:
+            if "AuthenticationError" not in str(e):
+                raise
+            print("  the pairing needed a second try:", e, flush=True)
+            self.ask("pair", code=pairing["code"])
         self.again()
 
     def look(self):
