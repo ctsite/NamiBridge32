@@ -29,6 +29,7 @@ import ha_entities
 import lamp_codec
 from bench import BUILD, GUEST, HOST, NAMES, ApiError, Bench, ieee
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+from home_apps import HomeKit, Matter
 from mi_cloud import Cloud
 from mini_broker import Broker
 
@@ -4031,6 +4032,205 @@ def reads(b):
     check(b.api("GET", "bridge")["longest_ms"] < 3000, "the bridge went on meanwhile")
 
 
+def in_app(b, platform):
+    """The devices in the app of a smart home, by HomeKit or Matter."""
+    names(b)
+    key = lambda node, ep: f"{ieee(node)}/{ep}"
+    home = lambda: b.api("GET", "home")
+    shown = lambda node: app.look().get(ieee(node), [])
+    if platform not in b.api("GET", "info")["features"]:
+        check(False, f"build it with NB_OPTIONS=CONFIG_NB_{platform.upper()}=y")
+        return
+    print("  free without it:", free(b), flush=True)
+
+    # Off until somebody wants it, and chosen before it is switched on.
+    check(home() == {"platform": "off", "state": "off"}, "it is off at first", home())
+    refused(b, "GET", "home/pairing", None, "not_running")
+    refused(b, "PUT", "home", {"platform": "siri"}, "bad_request")
+    d = b.api("GET", f"home/devices?for={platform}")
+    items = {i["id"]: i for i in d["items"]}
+    check(d["first"] and d["auto"] and not d["out"], "nobody has chosen", d["first"], d["auto"], d["out"])
+    check(items[ieee(0x1A05)] == {"id": ieee(0x1A05), "no": "none"} and key(0x1A02, 2) in items and key(0x1A06, 1) not in items,
+          "what can be chosen: the keys of a switch with several, and not a repeater")
+    out = [key(0x1A02, 2), ieee(0x2B04)]
+    refused(b, "PUT", "home/devices", {"for": platform, "rev": d["rev"] ^ 1, "out": out}, "changed")
+    b.api("PUT", "home/devices", {"for": platform, "rev": d["rev"], "out": out})
+    d = b.api("GET", f"home/devices?for={platform}")
+    check(not d.get("first") and sorted(d["out"]) == sorted(out), "what somebody took out", d["out"])
+    b.restarted(lambda: b.api("PUT", "home", {"platform": platform}))
+    Bench.until(lambda: home()["state"] == "on", 60, platform)
+    print("  free with it:", free(b), home(), flush=True)
+    check(home()["platform"] == platform and home()["paired"] == 0 and home()["shown"] > 10, "it runs", home())
+
+    app = {"homekit": HomeKit, "matter": Matter}[platform](b.port + 3)
+    try:
+        code = b.api("GET", "home/pairing")
+        t = time.monotonic()
+        app.pair(code)
+        print(f"  paired in {time.monotonic() - t:.1f} s:", free(b), flush=True)
+        check(home()["paired"] == 1, "the bridge knows that somebody is paired", home())
+        devices = app.look()
+        check(len(devices) == 14 and ieee(0x1A05) not in devices and ieee(0x2B04) not in devices, "the devices that were chosen", sorted(devices))
+        check([p["name"] for p in devices[ieee(0x1A02)]] == ["Ceiling light", "Corner lamp"], "and the keys", devices[ieee(0x1A02)])
+        part = app.of(ieee(0x1A03), app.OUTLET)
+        check((part["name"], part["maker"], part["model"]) == ("Desk plug", "_TZ3000_madeup04", "TS011F"), "who made it", part)
+        def numbers():
+            out = {}
+            for x, d in app.look().items():
+                for p in d:
+                    k = (x, p["name"], p["kind"])
+                    out[(*k, len([1 for q in out if q[:3] == k]))] = p["number"]
+            return out
+        first = numbers()
+
+        # From the app, and by hand.
+        porch = app.of(ieee(0x1A01), "switch", 1)
+        for on in (True, False, True):
+            check(app.set(porch, on=on), "a key is switched in the app", app.wrong)
+            soon(f"and is {on}", lambda: powers(b, 0x1A01)[1] == on and app.value(porch, "on") == on)
+        b.ask("flip 1a01 2")
+        soon("by hand", lambda: app.value(porch, "on") is False)
+        lamp, light = app.of(ieee(0x1A04), "lamp"), lambda: [int(x) for x in b.ask("state 1a04").split()[0].split(":")[1:]]
+        check(app.set(lamp, on=True, dim=40, ct=300), "a lamp is set", app.wrong)
+        soon("on, its brightness and its white", lambda: light()[0] == 1 and abs(light()[1] - 102) <= 1 and light()[2] == 300)
+        soon("and the app has it so", lambda: (app.value(lamp, "on"), app.value(lamp, "dim"), app.value(lamp, "ct")) == (True, 40, 300))
+        for on in (False, True):
+            app.set(lamp, on=on)
+            soon(f"switched {on}", lambda: light()[0] == on)
+            time.sleep(1.5)
+            check(light() == [int(on), light()[1], 300] and abs(light()[1] - 102) <= 1 and app.value(lamp, "on") is on,
+                  "it is as bright as before, and stays so", light())
+        every = [p for d in app.parts.values() for p in d if p["kind"] in ("switch", "outlet", "lamp")]
+        for on in (False, True):
+            t = time.monotonic()
+            check(app.set_all(every, on), f"all {len(every)} at once", app.wrong)
+            soon(f"and all are {on}", lambda: all(v == on for n in (0x1A01, 0x1A03, 0x1A04, 0x1A06, 0x1A07, 0x1A08, 0x1A0A) for v in powers(b, n)), 10)
+            print(f"  {len(every)} at once in {time.monotonic() - t:.1f} s", flush=True)
+
+        # What sensors say.
+        b.ask("set 2b03 temperature 2150")
+        b.ask("set 2b03 humidity 4800")
+        soon("a thermometer", lambda: app.value(app.of(ieee(0x2B03), "temperature"), "temperature") == 21.5)
+        soon("and how damp it is", lambda: app.value(app.of(ieee(0x2B03), "humidity"), "humidity") == 48)
+        b.ask("set 2b03 temperature -550")
+        soon("below zero", lambda: app.value(app.of(ieee(0x2B03), "temperature"), "temperature") == -5.5)
+        b.ask("set 2b03 battery 62")
+        soon("its battery", lambda: app.value(app.of(ieee(0x2B03), "battery"), "battery") == 31)
+        for zone in (1, 0):
+            b.ask(f"set 2b05 zone {zone}")
+            soon("a door", lambda: app.value(app.of(ieee(0x2B05), "contact"), "open") == bool(zone))
+            b.ask(f"set 2b06 zone {zone}")
+            soon("somebody moves", lambda: app.value(app.of(ieee(0x2B06), "motion"), "motion") == bool(zone))
+
+        # A remote.
+        app.presses()
+        for k, how in ((3, "single"), (1, "double"), (4, "hold"), (3, "single")):
+            b.ask(f"press 2b01 {k} {how}")
+            time.sleep(0.5)
+        got = []
+        soon("each press of a remote, once", lambda: got.extend(app.presses()) or len(got) >= 4)
+        check(got == [(ieee(0x2B01), k - 1, how) for k, how in ((3, "single"), (1, "double"), (4, "hold"), (3, "single"))], "in their order", got)
+
+        # One without power.
+        b.ask("mute 1a06 1")
+        bath = app.of(ieee(0x1A06), "switch")
+        app.set(bath, on=False)
+        soon("one that doesn't answer can't be reached", lambda: not app.reached(bath), 30)
+        check(app.reached(porch), "but the others can")
+        b.ask("mute 1a06 0")
+        b.ask("flip 1a06 1")
+        soon("until it does", lambda: app.reached(bath), 10)
+
+        # A lamp behind the key of a wall switch that is off has no power, which isn't a fault.
+        b.api("PATCH", "devices/" + ieee(0x1A04), {"fed": {"dev": ieee(0x1A01), "ep": 2}})
+        b.ask("fed 1a04 1a01 2 900")
+        if not powers(b, 0x1A01)[1]:
+            b.ask("flip 1a01 2")
+        soon("a lamp behind a wall switch", lambda: app.value(lamp, "on") is True)
+        b.ask("flip 1a01 2")
+        soon("goes off with its key", lambda: app.value(porch, "on") is False and app.value(lamp, "on") is False)
+        time.sleep(3)
+        check(app.reached(lamp), "and isn't called broken")
+        check(app.set(lamp, on=True), "switched on in the app")
+        soon("its key goes on, and then the lamp", lambda: powers(b, 0x1A01)[1] == 1 and light()[0] == 1 and app.value(porch, "on") is True and app.value(lamp, "on") is True, 10)
+        b.ask("fed 1a04 0 0")
+        b.api("PATCH", "devices/" + ieee(0x1A04), {"fed": None})
+
+        # Another choice while it runs: what stays keeps its number.
+        def choose(*ids):
+            b.api("PUT", "home/devices", {"rev": b.api("GET", "home/devices")["rev"], "out": list(ids)})
+        choose(key(0x1A02, 3), ieee(0x2B04))
+        soon("another key is taken out", lambda: [p["name"] for p in shown(0x1A02)] == ["Ceiling light", "Wall lights"])
+        check(all(first[k] == n for k, n in numbers().items() if k in first), "the others are who they were")
+        app.set(app.of(ieee(0x1A02), "switch", 1), on=False)
+        soon("and it is the right one", lambda: powers(b, 0x1A02)[1] == 0)
+        choose(ieee(0x1A04))
+        soon("a lamp goes", lambda: not shown(0x1A04))
+        choose(ieee(0x2B04))
+        soon("and comes back", lambda: len(shown(0x1A04)) == 1 and len(shown(0x1A02)) == 3)
+        check(all(numbers().get(k) == n for k, n in first.items()), "with the numbers they had", first, numbers())
+
+        # Names, and devices that come and go.
+        b.api("PATCH", "devices/" + ieee(0x1A06), {"name": "Büro 書房"})
+        soon("another name", lambda: [p["name"] for p in shown(0x1A06)] == ["Büro 書房"])
+        b.api("DELETE", "devices/" + ieee(0x1A07))
+        soon("a device that is removed goes", lambda: not shown(0x1A07), 15)
+        b.api("POST", "zigbee/permit", {"seconds": 60})
+        time.sleep(0.5)
+        b.ask("join 1a07")
+        soon("it is paired again", lambda: b.devices().get(ieee(0x1A07), {}).get("ready"), 20)
+        b.api("POST", "zigbee/permit", {"seconds": 0})
+        b.api("PATCH", "devices/" + ieee(0x1A07), {"name": "Stairs switch", "eps": {"1": "Stairs down", "2": "Stairs up"}})
+        soon("a new one is shown once it has a name", lambda: [p["name"] for p in shown(0x1A07)] == ["Stairs down", "Stairs up"], 20)
+        now = numbers()
+        own = [n for k, n in now.items() if k[2] != "battery"]      # which Matter has beside the first of a device
+        check(len(set(own)) == len(own) and not set(p["number"] for p in shown(0x1A07)) & set(first.values()), "under a number nobody had", now)
+
+        # Starts: one that was meant, and the power gone.
+        for what in ("a restart", "the power was gone"):
+            if what == "a restart":
+                b.restarted(lambda: b.api("POST", "restart", {}))
+            else:
+                b.stop_qemu()
+                b.start()
+            b.online()
+            Bench.until(lambda: home()["state"] == "on", 60, platform)
+            check(home()["paired"] == 1, what + ": it is still paired", home())
+            soon("the app finds it again", lambda: app.again() or numbers() == now, 60)
+            # After the power cut the bridge has it as it was at the restart, which is wrong
+            # since then. What is asked for has to be done all the same.
+            was, t = powers(b, 0x1A01)[1], time.monotonic()
+            soon("and switches", lambda: app.set(app.of(ieee(0x1A01), "switch", 1), on=not was) and powers(b, 0x1A01)[1] != was, 60)
+            print(f"  after {what} the app switches within {time.monotonic() - t:.1f} s", flush=True)
+        print("  free after it:", free(b), home(), flush=True)
+
+        # Somebody else has the bridge.
+        putting = lambda: b.api("DELETE", "home/pairing")
+        r = b.restarted(putting) if platform == "homekit" else putting()
+        check(r == {"removed": 1, "restart": platform == "homekit"}, "all are put out", r)
+        Bench.until(lambda: home()["state"] == "on", 60, platform)
+        check(home()["paired"] == 0, "nobody is paired", home())
+        app.close()
+        app = type(app)(b.port + 3)
+        app.pair(b.api("GET", "home/pairing"))
+        check(numbers() == now, "and somebody new finds the same")
+        app.leave()
+        soon("who leaves is forgotten", lambda: home()["paired"] == 0, 10)
+        b.restarted(lambda: b.api("PUT", "home", {"platform": "off"}))
+        check(home() == {"platform": "off", "state": "off"}, "it is switched off", home())
+        check(b.api("GET", "home/devices")["out"] == [ieee(0x2B04)], "and the choice is kept")
+    finally:
+        app.close()
+
+
+def homekit(b):
+    in_app(b, "homekit")
+
+
+def matter(b):
+    in_app(b, "matter")
+
+
 def maker(b):
     """The radio came with a network and told only half of it at first (came_with())."""
     had = b.api("GET", "zigbee/network")
@@ -4041,7 +4241,8 @@ def maker(b):
     check((now["key"], now["ext_pan"], now["pan"]) == (had["key"], had["ext_pan"], had["pan"]), "the same network after a restart", had["pan"], now["pan"])
 
 
-PARTS = {"talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
+HOME = ("homekit", "matter")    # only in a build that has them (docs/smart-home.md)
+PARTS = {"homekit": (homekit, 8300), "matter": (matter, 8310), "talk": (talk, 8052), "radio": (radio, 8056), "sensors": (sensors, 8060), "clock": (clock, 8088), "scripts": (scripts, 8100), "mi": (mi, 8092), "keys": (keys, 8096), "choice": (choice, 8064),
          "lamps": (lamps, 8068), "repeater": (repeater, 8072), "roles": (roles, 8076), "move": (move, 8080), "backup": (backup, 8084), "ahead": (ahead, 8104), "wifi": (wifi, 8108), "tuya": (tuya, 8112), "circuits": (circuits, 8116), "usage": (usage, 8120), "ha": (ha, 8128), "news": (news, 8146), "waits": (waits, 8156), "relay": (relay, 8160), "carry": (carry, 8164), "reads": (reads, 8168), "maker": (maker, 8172)}
 
 
@@ -4107,7 +4308,7 @@ def run(name):
 
 
 if __name__ == "__main__":
-    chosen = [a for a in sys.argv[1:] if a in PARTS] or list(PARTS)
+    chosen = [a for a in sys.argv[1:] if a in PARTS] or [p for p in PARTS if p not in HOME or f"CONFIG_NB_{p.upper()}=y" in (BUILD / "sdkconfig").read_text()]
     if len(chosen) == 1:
         web, m = Web(), Broker()
         sys.exit(run(chosen[0]))
